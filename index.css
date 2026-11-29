@@ -4225,10 +4225,6 @@ textarea {
   margin-bottom: 30px;
 }
 
-.resources-title-main .highlight-emerald {
-  color: #1A96C8;
-}
-
 .resources-tabs-container {
   display: flex;
   justify-content: center;
@@ -4798,10 +4794,6 @@ textarea {
   letter-spacing: -0.02em;
 }
 
-.team-title-main .highlight-emerald {
-  color: #1A96C8;
-}
-
 .team-subtitle-text {
   color: #64748B;
   font-size: 1.05rem;
@@ -5054,10 +5046,6 @@ textarea {
   color: #0E3458;
   margin-bottom: 12px;
   letter-spacing: -0.02em;
-}
-
-.act-title-main .highlight-emerald {
-  color: #1A96C8;
 }
 
 .act-subtitle-text {
