@@ -1,4 +1,5 @@
 import { apiRequest } from '../api.js';
+import { mountMediaPicker } from './mediaPicker.js';
 
 const EDITOR_REGISTRY = new WeakMap();
 
@@ -317,16 +318,12 @@ export function mountRichEditor(hostEl, options = {}) {
     drawer.innerHTML = `
       <div class="rte-drawer-stack">
         <div class="rte-drawer-bar">
-          <input type="text" data-d="imgUrl" placeholder="Image path (images/...) or https://...">
+          <input type="text" data-d="imgUrl" placeholder="Or paste custom URL / path (images/... or https://...)">
           <input type="text" data-d="imgAlt" placeholder="Alt description">
           <button type="button" class="btn btn-primary btn-sm" data-d-insert>Insert Image</button>
           <button type="button" class="btn btn-outline btn-sm" data-d-close>Close</button>
         </div>
-        <div class="rte-media-bar">
-          <input type="search" data-d="mediaSearch" placeholder="Filter Media Library..." style="max-width:220px;">
-          <span class="metric-sub">Or click an image below from your Media Library:</span>
-        </div>
-        <div class="rte-media-grid" data-d="mediaGrid">Loading Media Library...</div>
+        <div data-d="mediaPickerHost"></div>
       </div>
     `;
     drawer.querySelector('[data-d-close]').addEventListener('click', closeDrawer);
@@ -340,39 +337,16 @@ export function mountRichEditor(hostEl, options = {}) {
       closeDrawer();
     });
 
-    const loadImgs = async (q = '') => {
-      const grid = drawer.querySelector('[data-d="mediaGrid"]');
-      try {
-        const res = await apiRequest(`/admin/media?resourceType=IMAGE&limit=18${q ? `&q=${encodeURIComponent(q)}` : ''}`);
-        const assets = res.assets || [];
-        if (!assets.length) {
-          grid.innerHTML = '<span class="metric-sub">No images found.</span>';
-          return;
-        }
-        grid.innerHTML = assets.map((a) => {
-          const url = a.legacyLocalPath || a.secureUrl || '';
-          return `<button type="button" class="rte-media-thumb-btn" data-url="${escapeHtml(url)}" data-alt="${escapeHtml(a.altText || a.title || '')}"><img src="${escapeHtml(normalizeImagePreview(url))}" alt=""></button>`;
-        }).join('');
-        grid.querySelectorAll('.rte-media-thumb-btn').forEach((btn) => {
-          btn.addEventListener('click', () => {
-            const url = btn.getAttribute('data-url');
-            const alt = btn.getAttribute('data-alt');
-            const safeSrc = url.startsWith('http') || url.startsWith('/') ? url : `/${url}`;
-            insertHtmlAtCursor(`<img src="${escapeHtml(safeSrc)}" alt="${escapeHtml(alt)}" style="max-width:100%; border-radius:8px;">`);
-            closeDrawer();
-          });
-        });
-      } catch (err) {
-        grid.innerHTML = `<span class="metric-sub">${escapeHtml(err.message)}</span>`;
-      }
-    };
-    drawer.querySelector('[data-d="mediaSearch"]').addEventListener('keydown', (e) => {
-      if (e.key === 'Enter') {
-        e.preventDefault();
-        loadImgs(e.target.value.trim());
-      }
+    const pickerHost = drawer.querySelector('[data-d="mediaPickerHost"]');
+    mountMediaPicker(pickerHost, {
+      title: 'Insert Image from Media Library',
+      onSelect: ({ url, alt }) => {
+        const safeSrc = url.startsWith('http') || url.startsWith('/') ? url : `/${url}`;
+        insertHtmlAtCursor(`<img src="${escapeHtml(safeSrc)}" alt="${escapeHtml(alt || '')}" style="max-width:100%; border-radius:8px;">`);
+        closeDrawer();
+      },
+      onClose: closeDrawer
     });
-    loadImgs('');
   }
 
   function openFindDrawer() {

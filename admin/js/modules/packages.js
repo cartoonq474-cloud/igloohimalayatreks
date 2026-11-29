@@ -1,5 +1,6 @@
 import { apiRequest, parseJsonResponse, showToast } from '../api.js';
 import { mountRichEditor, getRichEditorHtml } from '../components/richEditor.js';
+import { mountMediaPicker } from '../components/mediaPicker.js';
 
 function escapeHtml(str) {
   if (str === null || str === undefined) return '';
@@ -226,6 +227,37 @@ export async function renderPackagesModule(container, { hasPerm }) {
       </div>`;
   }
 
+  const SIDEBAR_SPARKLE_SVG = '<svg width="15" height="15" viewBox="0 0 24 24" fill="#1A96C8" style="flex-shrink: 0;"><path d="M12 2l2.4 7.2L21.6 12l-7.2 2.4L12 21.6l-2.4-7.2L2.4 12l7.2-2.4z"/></svg>';
+
+  function renderSidebarTierRowHtml(item = {}) {
+    const labelVal = item.label ?? item.title ?? '';
+    const priceVal = item.price ?? item.text ?? '';
+    const isBest = /best/i.test(String(priceVal));
+    return `
+      <div class="admin-sb-tier-row ${isBest ? 'is-best' : ''}" data-sidebar-tier-row>
+        <input type="text" data-k="a" value="${escapeHtml(labelVal)}" placeholder="Group Label (e.g. 2–4 people)">
+        <input type="text" data-k="b" value="${escapeHtml(priceVal)}" placeholder="Price (e.g. USD 1,445 / person (Best Rate))">
+        <div class="admin-sb-row-actions">
+          <button type="button" class="admin-itin-mini-btn admin-sb-tier-up" title="Move Up">&uarr;</button>
+          <button type="button" class="admin-itin-mini-btn admin-sb-tier-down" title="Move Down">&darr;</button>
+          <button type="button" class="admin-itin-mini-btn danger pkg-remove-row" title="Remove Rate Row">&times;</button>
+        </div>
+      </div>`;
+  }
+
+  function renderSidebarBulletRowHtml(text = '') {
+    return `
+      <div class="admin-sb-bullet-row" data-sidebar-bullet-row>
+        <span class="admin-sb-sparkle" aria-hidden="true">${SIDEBAR_SPARKLE_SVG}</span>
+        <input type="text" data-k="text" value="${escapeHtml(text)}" placeholder="e.g. Trek Leading by well trained Team">
+        <div class="admin-sb-row-actions">
+          <button type="button" class="admin-itin-mini-btn admin-sb-bullet-up" title="Move Up">&uarr;</button>
+          <button type="button" class="admin-itin-mini-btn admin-sb-bullet-down" title="Move Down">&darr;</button>
+          <button type="button" class="admin-itin-mini-btn danger pkg-remove-row" title="Remove Bullet">&times;</button>
+        </div>
+      </div>`;
+  }
+
   function renderSimplePairHtml(attrName, item = {}, idx = 0, labelA = 'Title', labelB = 'Description') {
     const valA = typeof item === 'string' ? item : (item.title || item.label || item.category || '');
     const valB = typeof item === 'string' ? '' : (item.text || item.desc || item.price || item.status || '');
@@ -421,167 +453,335 @@ export async function renderPackagesModule(container, { hasPerm }) {
       </div>`;
   }
 
-  function renderDetailTopicHtml(t = {}, idx = 0) {
+  function adminDetailIconSvg(key = '') {
+    const k = String(key || '').toLowerCase();
+    const base = 'width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"';
+    if (k.includes('difficulty') || k.includes('fitness')) {
+      return `<svg ${base}><polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/></svg>`;
+    }
+    if (k.includes('altitude') || k.includes('acclimat')) {
+      return `<svg ${base}><path d="m8 3 4 8 5-5 5 15H2L8 3z"/></svg>`;
+    }
+    if (k.includes('insurance') || k.includes('medical')) {
+      return `<svg ${base}><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><path d="M12 8v8"/><path d="M8 12h8"/></svg>`;
+    }
+    if (k.includes('accommodation') || k.includes('room') || k.includes('lodge') || k.includes('hotel')) {
+      return `<svg ${base}><path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><polyline points="9 22 9 12 15 12 15 22"/></svg>`;
+    }
+    if (k.includes('food') || k.includes('diet') || k.includes('meal')) {
+      return `<svg ${base}><path d="M3 2v7c0 1.1.9 2 2 2h4a2 2 0 0 0 2-2V2"/><path d="M7 2v20"/><path d="M21 15V2a5 5 0 0 0-5 5v6c0 1.1.9 2 2 2h3zm0 0v7"/></svg>`;
+    }
+    if (k.includes('water') || k.includes('drink')) {
+      return `<svg ${base}><path d="M12 2.69l5.66 5.66a8 8 0 1 1-11.31 0z"/></svg>`;
+    }
+    if (k.includes('guide') || k.includes('porter')) {
+      return `<svg ${base}><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>`;
+    }
+    if (k.includes('shower') || k.includes('charg') || k.includes('comm')) {
+      return `<svg ${base}><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>`;
+    }
+    if (k.includes('flight') || k.includes('transport') || k.includes('delay')) {
+      return `<svg ${base}><path d="M17.8 19.2 16 11l3.5-3.5C21 6 21.5 4 21 3c-1-.5-3 0-4.5 1.5L13 8 4.8 6.2c-.5-.1-.9.1-1.1.5l-.3.5c-.2.5-.1 1 .3 1.3L9 12l-2 3H4l-1 1 3 2 2 3 1-1v-3l3-2 3.5 5.3c.3.4.8.5 1.3.3l.5-.2c.4-.3.6-.7.5-1.2z"/></svg>`;
+    }
+    return `<svg ${base}><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/></svg>`;
+  }
+
+  function renderDetailTopicHtml(t = {}, idx = 0, isOpen = idx === 0) {
+    const idStr = t.id || `topic-${idx + 1}`;
+    const hasContent = Boolean(String(t.contentHtml || '').replace(/<[^>]+>/g, '').trim());
     return `
-      <div class="pkg-repeater-card" data-detail-row>
-        <div class="pkg-repeater-head">
-          <span class="pkg-repeater-title">Topic #${idx + 1}</span>
-          <button type="button" class="btn btn-outline btn-sm pkg-remove-row">Remove</button>
+      <div class="admin-detail-card ${isOpen ? 'is-open' : ''} ${hasContent ? 'is-ready' : ''}" data-detail-row>
+        <div class="admin-detail-header" role="button" tabindex="0" aria-expanded="${isOpen ? 'true' : 'false'}">
+          <div class="admin-detail-header-left">
+            <div class="admin-detail-icon-box">
+              <span data-detail-icon>${adminDetailIconSvg(idStr || t.title)}</span>
+              <div class="admin-detail-check-bubble" title="Briefing status">
+                <svg width="8" height="8" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>
+              </div>
+            </div>
+            <div class="admin-detail-title-meta">
+              <h5 class="admin-detail-title-preview">${escapeHtml(t.title || `Topic #${idx + 1}`)}</h5>
+              <span class="admin-detail-id-chip">${escapeHtml(idStr)}</span>
+            </div>
+          </div>
+          <div class="admin-itin-header-right">
+            <button type="button" class="admin-itin-mini-btn admin-detail-up" title="Move Topic Up">&uarr;</button>
+            <button type="button" class="admin-itin-mini-btn admin-detail-down" title="Move Topic Down">&darr;</button>
+            <button type="button" class="admin-itin-mini-btn danger pkg-remove-row" title="Remove Topic">Remove</button>
+            <span class="admin-detail-chevron" aria-hidden="true">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="6 9 12 15 18 9"/></svg>
+            </span>
+          </div>
         </div>
-        <div class="form-row-2">
-          <div class="form-field"><label>Topic Key ID</label><input type="text" data-k="id" value="${escapeHtml(t.id || `topic-${idx + 1}`)}"></div>
-          <div class="form-field"><label>Heading Title</label><input type="text" data-k="title" value="${escapeHtml(t.title || '')}"></div>
+        <div class="admin-detail-body">
+          <div class="form-row-2">
+            <div class="form-field"><label>Topic Key ID</label><input type="text" data-k="id" value="${escapeHtml(idStr)}" placeholder="e.g. difficulty"></div>
+            <div class="form-field"><label>Heading Title</label><input type="text" data-k="title" value="${escapeHtml(t.title || '')}" placeholder="e.g. Trek Difficulty and Fitness"></div>
+          </div>
+          <div class="form-field" style="margin-top:10px;"><label>Topic Briefing Content</label><div class="pkg-rte-host" data-k="contentHtml" data-rte-compact="1" data-initial-html="${escapeHtml(t.contentHtml || '')}"></div></div>
         </div>
-        <div class="form-field" style="margin-top:8px;"><label>Topic Briefing Content</label><div class="pkg-rte-host" data-k="contentHtml" data-rte-compact="1" data-initial-html="${escapeHtml(t.contentHtml || '')}"></div></div>
       </div>`;
   }
 
+  function parseAltMeters(val) {
+    const num = parseInt(String(val || '').replace(/,/g, ''), 10);
+    return Number.isFinite(num) && num > 0 ? num : null;
+  }
+
+  function getAltBadgeMeta(meters) {
+    if (!meters) return { cls: 'admin-alt-val-low', label: 'Standard' };
+    if (meters >= 3800) return { cls: 'admin-alt-val-high', label: 'High Pass' };
+    if (meters >= 2500) return { cls: 'admin-alt-val-med', label: 'Alpine Zone' };
+    return { cls: 'admin-alt-val-low', label: 'Valley Stage' };
+  }
+
   function renderAltTableRowHtml(r = {}) {
+    const meters = parseAltMeters(r.altitude);
+    const meta = getAltBadgeMeta(meters);
     return `
-      <div data-alt-row style="display:grid; grid-template-columns:120px minmax(0,1fr) 160px auto; gap:8px; align-items:center; margin-top:6px;">
-        <input type="text" data-k="day" value="${escapeHtml(r.day || '')}" placeholder="Day / Zone" style="padding:7px 9px; border:1px solid #CBD5E1; border-radius:6px;">
-        <input type="text" data-k="stop" value="${escapeHtml(r.stop || '')}" placeholder="Location / Stop" style="padding:7px 9px; border:1px solid #CBD5E1; border-radius:6px;">
-        <input type="text" data-k="altitude" value="${escapeHtml(r.altitude || '')}" placeholder="4,410 m" style="padding:7px 9px; border:1px solid #CBD5E1; border-radius:6px;">
-        <button type="button" class="btn btn-outline btn-sm pkg-remove-alt-row">&times;</button>
+      <div class="admin-alt-row" data-alt-row>
+        <input type="text" data-k="day" value="${escapeHtml(r.day || '')}" placeholder="Day 1">
+        <input type="text" data-k="stop" value="${escapeHtml(r.stop || '')}" placeholder="Overnight Stop / Location">
+        <input type="text" data-k="altitude" value="${escapeHtml(r.altitude || '')}" placeholder="3,850 m">
+        <span class="admin-alt-val-badge ${meta.cls}" data-alt-tier-badge>${escapeHtml(meta.label)}</span>
+        <div style="display:flex; gap:4px; justify-content:flex-end;">
+          <button type="button" class="admin-itin-mini-btn admin-alt-up" title="Move Up">&uarr;</button>
+          <button type="button" class="admin-itin-mini-btn admin-alt-down" title="Move Down">&darr;</button>
+          <button type="button" class="admin-itin-mini-btn danger pkg-remove-alt-row" title="Remove Stop">&times;</button>
+        </div>
       </div>`;
   }
 
   function renderHigherPlaceRowHtml(hp = {}, idx = 0) {
+    const isFirst = idx % 2 === 0;
+    const iconSvg = isFirst
+      ? '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m8 3 4 8 5-5 5 15H2L8 3z"/></svg>'
+      : '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/></svg>';
+    const tagCls = isFirst ? 'amber' : 'sky';
+    const iconBg = isFirst ? '#FFF7ED' : '#F0F9FF';
+    const iconColor = isFirst ? '#D97706' : '#0284C7';
+    const featStroke = isFirst ? '#1A96C8' : '#10B981';
     return `
-      <div class="pkg-repeater-card" data-hp-row>
-        <div class="pkg-repeater-head">
-          <span class="pkg-repeater-title">Highlight Point #${idx + 1}</span>
-          <button type="button" class="btn btn-outline btn-sm pkg-remove-row">Remove</button>
+      <article class="admin-hp-card" data-hp-row>
+        <div class="admin-hp-top">
+          <input type="text" class="admin-hp-tag-input ${tagCls}" data-k="tag" value="${escapeHtml(hp.tag || '')}" placeholder="${isFirst ? 'Day 4 • High Pass' : 'Day 3 • Alpine Settlement'}">
+          <input type="text" class="admin-hp-alt-input" data-k="altitude" value="${escapeHtml(hp.altitude || '')}" placeholder="3,850 m">
+          <button type="button" class="admin-itin-mini-btn danger pkg-remove-row" title="Remove Place">&times;</button>
         </div>
-        <div class="form-row-3">
-          <div class="form-field"><label>Badge Tag</label><input type="text" data-k="tag" value="${escapeHtml(hp.tag || '')}"></div>
-          <div class="form-field"><label>Title</label><input type="text" data-k="title" value="${escapeHtml(hp.title || '')}"></div>
-          <div class="form-field"><label>Elevation Text</label><input type="text" data-k="altitude" value="${escapeHtml(hp.altitude || '')}"></div>
+        <div class="admin-hp-title-wrap">
+          <span class="admin-hp-icon-box" style="background:${iconBg}; color:${iconColor};">${iconSvg}</span>
+          <input type="text" data-k="title" value="${escapeHtml(hp.title || '')}" placeholder="Milestone / Viewpoint Title">
         </div>
-        <div class="form-row-2" style="margin-top:8px;">
-          <div class="form-field"><label>Description</label><input type="text" data-k="desc" value="${escapeHtml(hp.desc || '')}"></div>
-          <div class="form-field"><label>Footer Highlight Tag</label><input type="text" data-k="featureTag" value="${escapeHtml(hp.featureTag || '')}"></div>
+        <textarea data-k="desc" rows="2" placeholder="Describe panoramic views, acclimatisation role, or trail milestone...">${escapeHtml(hp.desc || '')}</textarea>
+        <div class="admin-hp-feature-row">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="${featStroke}" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12s3-7 10-7 10 7 10 7-3 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/></svg>
+          <input type="text" data-k="featureTag" value="${escapeHtml(hp.featureTag || '')}" placeholder="${isFirst ? 'Scenic Himalayan Vista' : 'Safe Ascent Profile'}">
         </div>
-      </div>`;
+      </article>`;
   }
+
+  const SEASON_STAT_THEMES = [
+    {
+      tagBg: '#FEF3C7', tagColor: '#B45309', iconBg: '#FFFBEB', iconColor: '#D97706',
+      icon: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg>'
+    },
+    {
+      tagBg: '#ECFDF5', tagColor: '#059669', iconBg: '#ECFDF5', iconColor: '#10B981',
+      icon: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="5"/><line x1="12" y1="1" x2="12" y2="3"/><line x1="12" y1="21" x2="12" y2="23"/><line x1="4.22" y1="4.22" x2="5.64" y2="5.64"/><line x1="18.36" y1="18.36" x2="19.78" y2="19.78"/></svg>'
+    },
+    {
+      tagBg: '#EFF6FF', tagColor: '#1D4ED8', iconBg: '#EFF6FF', iconColor: '#2563EB',
+      icon: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 17.58A5 5 0 0 0 18 8h-1.26A8 8 0 1 0 4 16.25"/><line x1="8" y1="16" x2="8.01" y2="16"/><line x1="12" y1="18" x2="12.01" y2="18"/><line x1="16" y1="16" x2="16.01" y2="16"/></svg>'
+    },
+    {
+      tagBg: '#F0FDFA', tagColor: '#0F766E', iconBg: '#F0FDFA', iconColor: '#0D9488',
+      icon: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2.69l5.66 5.66a8 8 0 1 1-11.31 0z"/></svg>'
+    }
+  ];
 
   function renderSeasonCardHtml(sc = {}, idx = 0) {
+    const theme = SEASON_STAT_THEMES[idx % SEASON_STAT_THEMES.length];
     return `
-      <div class="pkg-repeater-card" data-season-card>
-        <div class="pkg-repeater-head">
-          <span class="pkg-repeater-title">Season Card #${idx + 1}</span>
-          <button type="button" class="btn btn-outline btn-sm pkg-remove-row">Remove</button>
+      <div class="admin-alt-stat-card" data-season-card>
+        <div class="admin-alt-stat-header">
+          <input type="text" data-k="tag" value="${escapeHtml(sc.tag || '')}" placeholder="Peak Season" style="flex:1; min-width:0; border:0; border-radius:999px; background:${theme.tagBg}; color:${theme.tagColor}; font-size:0.7rem; font-weight:800; text-transform:uppercase; padding:3px 9px; outline:none;">
+          <span class="admin-alt-stat-icon" style="background:${theme.iconBg}; color:${theme.iconColor};">${theme.icon}</span>
+          <button type="button" class="admin-itin-mini-btn danger pkg-remove-row" title="Remove Card">&times;</button>
         </div>
-        <div class="form-row-3">
-          <div class="form-field"><label>Ribbon Tag</label><input type="text" data-k="tag" value="${escapeHtml(sc.tag || '')}" placeholder="Peak Season"></div>
-          <div class="form-field"><label>Season Title</label><input type="text" data-k="season" value="${escapeHtml(sc.season || '')}" placeholder="Autumn (Sep–Nov)"></div>
-          <div class="form-field"><label>Summary Label</label><input type="text" data-k="rangeDesc" value="${escapeHtml(sc.rangeDesc || '')}"></div>
+        <input type="text" data-k="season" value="${escapeHtml(sc.season || '')}" placeholder="Autumn (Sep–Nov)" style="width:100%; border:1px solid #CBD5E1; border-radius:7px; padding:6px 8px; font-weight:700; font-size:0.9rem; color:#0E3458;">
+        <input type="text" data-k="rangeDesc" value="${escapeHtml(sc.rangeDesc || '')}" placeholder="Crisp skies & festive trails" style="width:100%; border:1px solid #E2E8F0; border-radius:6px; padding:5px 8px; font-size:0.8rem; color:#475569;">
+      </div>`;
+  }
+
+  function getSeasonCardTheme(seasonName = '', idx = 0) {
+    const s = String(seasonName || '').toLowerCase();
+    if (s.includes('spring')) {
+      return { border: '#10B981', iconBg: '#ECFDF5', iconCol: '#10B981', pillBg: '#DCFCE7', pillCol: '#166534', pillBorder: '#BBF7D0', icon: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="5"/><line x1="12" y1="1" x2="12" y2="3"/><line x1="12" y1="21" x2="12" y2="23"/><line x1="4.22" y1="4.22" x2="5.64" y2="5.64"/><line x1="18.36" y1="18.36" x2="19.78" y2="19.78"/></svg>' };
+    }
+    if (s.includes('autumn') || s.includes('fall')) {
+      return { border: '#F6851F', iconBg: '#FFF7ED', iconCol: '#EA580C', pillBg: '#FFEDD5', pillCol: '#9A3412', pillBorder: '#FED7AA', icon: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg>' };
+    }
+    if (s.includes('winter')) {
+      return { border: '#3B82F6', iconBg: '#EFF6FF', iconCol: '#2563EB', pillBg: '#EFF6FF', pillCol: '#1D4ED8', pillBorder: '#BFDBFE', icon: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 17.58A5 5 0 0 0 18 8h-1.26A8 8 0 1 0 4 16.25"/><line x1="8" y1="16" x2="8.01" y2="16"/><line x1="12" y1="18" x2="12.01" y2="18"/><line x1="16" y1="16" x2="16.01" y2="16"/></svg>' };
+    }
+    if (s.includes('monsoon') || s.includes('summer')) {
+      return { border: '#0D9488', iconBg: '#F0FDFA', iconCol: '#0D9488', pillBg: '#FEF3C7', pillCol: '#92400E', pillBorder: '#FDE68A', icon: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2.69l5.66 5.66a8 8 0 1 1-11.31 0z"/></svg>' };
+    }
+    const fallbacks = [
+      { border: '#10B981', iconBg: '#ECFDF5', iconCol: '#10B981', pillBg: '#DCFCE7', pillCol: '#166534', pillBorder: '#BBF7D0' },
+      { border: '#F6851F', iconBg: '#FFF7ED', iconCol: '#EA580C', pillBg: '#FFEDD5', pillCol: '#9A3412', pillBorder: '#FED7AA' },
+      { border: '#3B82F6', iconBg: '#EFF6FF', iconCol: '#2563EB', pillBg: '#EFF6FF', pillCol: '#1D4ED8', pillBorder: '#BFDBFE' },
+      { border: '#0D9488', iconBg: '#F0FDFA', iconCol: '#0D9488', pillBg: '#FEF3C7', pillCol: '#92400E', pillBorder: '#FDE68A' }
+    ];
+    const fb = fallbacks[idx % fallbacks.length];
+    return { ...fb, icon: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="5"/></svg>' };
+  }
+
+  function renderSeasonalTableRowHtml(r = {}, idx = 0) {
+    const th = getSeasonCardTheme(r.season, idx);
+    return `
+      <div class="admin-season-cond-card" data-wtable-row style="border-top: 4px solid ${th.border};">
+        <div class="admin-season-cond-top">
+          <span class="admin-season-icon-box" style="background:${th.iconBg}; color:${th.iconCol};">${th.icon}</span>
+          <input type="text" data-k="season" value="${escapeHtml(r.season || '')}" placeholder="Spring">
+          <input type="text" data-k="months" value="${escapeHtml(r.months || '')}" placeholder="March–May" style="background:${th.pillBg}; color:${th.pillCol}; border:1px solid ${th.pillBorder};">
+          <button type="button" class="admin-itin-mini-btn danger pkg-remove-wtable-row" title="Remove Season">&times;</button>
+        </div>
+        <textarea data-k="expect" rows="3" placeholder="Describe daytime/nighttime temperatures, visibility, trail surface, and seasonal conditions...">${escapeHtml(r.expect || '')}</textarea>
+        <div class="admin-season-bestfor">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="${th.iconCol}" stroke-width="2.5"><polyline points="20 6 9 17 4 12"/></svg>
+          <strong>Best For:</strong>
+          <input type="text" data-k="bestFor" value="${escapeHtml(r.bestFor || '')}" placeholder="e.g. Rhododendron blooms &amp; mild days">
         </div>
       </div>`;
   }
 
-  function renderSeasonalTableRowHtml(r = {}) {
-    return `
-      <div data-wtable-row style="display:grid; grid-template-columns:130px 160px minmax(0,1fr) auto; gap:8px; align-items:center; margin-top:6px;">
-        <input type="text" data-k="season" value="${escapeHtml(r.season || '')}" placeholder="Spring" style="padding:7px 9px; border:1px solid #CBD5E1; border-radius:6px;">
-        <input type="text" data-k="months" value="${escapeHtml(r.months || '')}" placeholder="March–May" style="padding:7px 9px; border:1px solid #CBD5E1; border-radius:6px;">
-        <input type="text" data-k="expect" value="${escapeHtml(r.expect || '')}" placeholder="What to expect..." style="padding:7px 9px; border:1px solid #CBD5E1; border-radius:6px;">
-        <button type="button" class="btn btn-outline btn-sm pkg-remove-wtable-row">&times;</button>
-      </div>`;
+  const ADMIN_FAQ_CATS = [
+    {
+      enumKey: 'GENERAL',
+      domKey: 'general',
+      label: 'General & Route',
+      chipBg: '#E0F2FE',
+      chipColor: '#0369A1',
+      icon: '<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>'
+    },
+    {
+      enumKey: 'GEAR',
+      domKey: 'gear',
+      label: 'Gear & Porters',
+      chipBg: '#FEF3C7',
+      chipColor: '#B45309',
+      icon: '<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 2L3 6v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6l-3-4z"/><line x1="3" y1="6" x2="21" y2="6"/><path d="M16 10a4 4 0 0 1-8 0"/></svg>'
+    },
+    {
+      enumKey: 'HEALTH',
+      domKey: 'health',
+      label: 'Health & Altitude',
+      chipBg: '#ECFDF5',
+      chipColor: '#047857',
+      icon: '<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 12h-4l-3 9L9 3l-3 9H2"/></svg>'
+    },
+    {
+      enumKey: 'BOOKING',
+      domKey: 'booking',
+      label: 'Booking & Solo Trekkers',
+      chipBg: '#F3E8FF',
+      chipColor: '#6D28D9',
+      icon: '<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="18" rx="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>'
+    }
+  ];
+
+  function resolveFaqCatsMeta(catLabels = []) {
+    return ADMIN_FAQ_CATS.map((def) => {
+      const found = Array.isArray(catLabels) ? catLabels.find((c) => c && c.enumKey === def.enumKey) : null;
+      return {
+        ...def,
+        label: (found && found.label && String(found.label).trim()) || def.label
+      };
+    });
   }
 
-  function renderFaqRowHtml(f = {}, idx = 0, catLabels = []) {
-    const labelFor = (enumKey, fallback) => {
-      const found = catLabels.find((c) => c.enumKey === enumKey);
-      return found && found.label ? `${enumKey} (${found.label})` : fallback;
-    };
+  function getFaqCatMeta(enumKey, catLabels = []) {
+    const resolved = resolveFaqCatsMeta(catLabels);
+    return resolved.find((c) => c.enumKey === enumKey) || resolved[0];
+  }
+
+  function renderFaqRowHtml(f = {}, idx = 0, catLabels = [], isOpen = idx === 0) {
+    const resolvedCats = resolveFaqCatsMeta(catLabels);
+    const activeCatKey = resolvedCats.some((c) => c.enumKey === f.category) ? f.category : 'GENERAL';
+    const catMeta = getFaqCatMeta(activeCatKey, resolvedCats);
     return `
-      <div class="pkg-repeater-card" data-faq-row>
-        <div class="pkg-repeater-head">
-          <span class="pkg-repeater-title">FAQ #${idx + 1}</span>
-          <button type="button" class="btn btn-outline btn-sm pkg-remove-row">Remove</button>
-        </div>
-        <div class="form-row-2">
-          <div class="form-field">
-            <label>Category</label>
-            <select data-k="category">
-              <option value="GENERAL" ${(!f.category || f.category === 'GENERAL') ? 'selected' : ''}>${escapeHtml(labelFor('GENERAL', 'GENERAL'))}</option>
-              <option value="GEAR" ${f.category === 'GEAR' ? 'selected' : ''}>${escapeHtml(labelFor('GEAR', 'GEAR'))}</option>
-              <option value="HEALTH" ${f.category === 'HEALTH' ? 'selected' : ''}>${escapeHtml(labelFor('HEALTH', 'HEALTH'))}</option>
-              <option value="BOOKING" ${f.category === 'BOOKING' ? 'selected' : ''}>${escapeHtml(labelFor('BOOKING', 'BOOKING'))}</option>
-            </select>
+      <div class="admin-faq-item ${isOpen ? 'is-open' : ''}" data-faq-row data-faq-category="${escapeHtml(activeCatKey)}">
+        <div class="admin-faq-item-header" role="button" tabindex="0" aria-expanded="${isOpen ? 'true' : 'false'}">
+          <div class="admin-faq-item-left">
+            <span class="admin-faq-cat-chip" data-faq-chip style="background:${catMeta.chipBg}; color:${catMeta.chipColor};">${escapeHtml(catMeta.label)}</span>
+            <span class="admin-faq-q-preview">${escapeHtml(f.question || 'New FAQ Question...')}</span>
           </div>
-          <div class="form-field"><label>Question *</label><input type="text" data-k="question" value="${escapeHtml(f.question || '')}" required></div>
+          <div class="admin-itin-header-right">
+            <button type="button" class="admin-itin-mini-btn admin-faq-up" title="Move FAQ Up">&uarr;</button>
+            <button type="button" class="admin-itin-mini-btn admin-faq-down" title="Move FAQ Down">&darr;</button>
+            <button type="button" class="admin-itin-mini-btn danger pkg-remove-row" title="Remove FAQ">Remove</button>
+            <span class="admin-faq-toggle-circle" aria-hidden="true">&#8250;</span>
+          </div>
         </div>
-        <div class="form-field" style="margin-top:8px;"><label>Answer *</label><div class="pkg-rte-host" data-k="answerHtml" data-rte-compact="1" data-initial-html="${escapeHtml(f.answerHtml || '')}"></div></div>
+        <div class="admin-faq-item-body">
+          <div class="form-row-2">
+            <div class="form-field">
+              <label>Category</label>
+              <select data-k="category">
+                ${resolvedCats.map((c) => `<option value="${c.enumKey}" ${activeCatKey === c.enumKey ? 'selected' : ''}>${escapeHtml(c.label)} (${c.enumKey})</option>`).join('')}
+              </select>
+            </div>
+            <div class="form-field"><label>Question *</label><input type="text" data-k="question" value="${escapeHtml(f.question || '')}" placeholder="e.g. Can I do this trek without previous experience?" required></div>
+          </div>
+          <div class="form-field" style="margin-top:10px;"><label>Answer *</label><div class="pkg-rte-host" data-k="answerHtml" data-rte-compact="1" data-initial-html="${escapeHtml(f.answerHtml || '')}"></div></div>
+        </div>
       </div>`;
   }
 
   function attachMediaPicker(targetInputId, targetPreviewId = null) {
     const pickerHost = document.getElementById('pkg-media-picker-box');
     if (!pickerHost) return;
-    pickerHost.classList.remove('hidden');
-    pickerHost.innerHTML = `
-      <div class="pkg-section-box" style="margin-top:10px; border-color:#1A96C8; background:#EFF6FF;">
-        <div class="pkg-section-head">
-          <h4>Pick Image from Media Library</h4>
-          <div style="display:flex; gap:8px;">
-            <input id="pkg-mp-search" type="search" placeholder="Search filename or alt..." style="padding:5px 9px; border:1px solid #CBD5E1; border-radius:6px;">
-            <button type="button" id="pkg-mp-close" class="btn btn-outline btn-sm">Close</button>
-          </div>
-        </div>
-        <div id="pkg-mp-grid" style="display:grid; grid-template-columns:repeat(auto-fill, minmax(120px, 1fr)); gap:8px; max-height:220px; overflow-y:auto;">Loading images...</div>
-      </div>`;
-
-    document.getElementById('pkg-mp-close').addEventListener('click', () => {
-      pickerHost.classList.add('hidden');
-      pickerHost.innerHTML = '';
-    });
-
-    async function loadGrid(query = '') {
-      const grid = document.getElementById('pkg-mp-grid');
-      if (!grid) return;
-      try {
-        const res = await apiRequest(`/admin/media?resourceType=IMAGE&limit=24${query ? `&q=${encodeURIComponent(query)}` : ''}`);
-        const assets = res.assets || [];
-        if (!assets.length) {
-          grid.innerHTML = '<p class="metric-sub">No matching images found.</p>';
-          return;
+    mountMediaPicker(pickerHost, {
+      title: 'Pick Image from Media Library',
+      onSelect: ({ url, alt }) => {
+        const input = document.getElementById(targetInputId);
+        if (input) {
+          input.value = url;
+          const slotCard = input.closest('[data-hero-slot], [data-extra-gal-row]');
+          const altInput = slotCard ? slotCard.querySelector('[data-k="altText"]') : null;
+          if (altInput && !altInput.value.trim() && alt) {
+            altInput.value = alt;
+          }
+          input.dispatchEvent(new Event('change', { bubbles: true }));
         }
-        grid.innerHTML = assets.map((a) => {
-          const url = a.legacyLocalPath || a.secureUrl || '';
-          return `
-            <button type="button" class="pkg-mp-item" data-url="${escapeHtml(url)}" data-alt="${escapeHtml(a.altText || a.title || '')}" style="text-align:left; background:#fff; border:1px solid #CBD5E1; border-radius:8px; padding:4px; cursor:pointer;">
-              <img src="${escapeHtml(previewUrl(url))}" alt="" style="width:100%; height:64px; object-fit:cover; border-radius:4px;">
-              <div style="font-size:0.72rem; color:#334155; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; margin-top:3px;">${escapeHtml(a.title || url.split('/').pop())}</div>
-            </button>`;
-        }).join('');
-        grid.querySelectorAll('.pkg-mp-item').forEach((btn) => {
-          btn.addEventListener('click', () => {
-            const url = btn.getAttribute('data-url');
-            const input = document.getElementById(targetInputId);
-            if (input) input.value = url;
-            if (targetPreviewId) {
-              const img = document.getElementById(targetPreviewId);
-              if (img) img.src = previewUrl(url);
-            }
-            pickerHost.classList.add('hidden');
-            pickerHost.innerHTML = '';
-          });
-        });
-      } catch (err) {
-        grid.innerHTML = `<span class="metric-sub">${escapeHtml(err.message)}</span>`;
-      }
-    }
-
-    const search = document.getElementById('pkg-mp-search');
-    search.addEventListener('keydown', (e) => {
-      if (e.key === 'Enter') {
-        e.preventDefault();
-        loadGrid(search.value.trim());
+        if (targetPreviewId) {
+          const img = document.getElementById(targetPreviewId);
+          if (img) img.src = previewUrl(url);
+        }
       }
     });
-    loadGrid('');
+    pickerHost.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+  }
+
+  let extraGalSeq = 0;
+  function renderExtraGalleryCardHtml(g = {}, idx = 0) {
+    const uid = `extra-${++extraGalSeq}`;
+    const imgVal = g.imageUrl || (g.media ? (g.media.legacyLocalPath || g.media.secureUrl || '') : '') || '';
+    const altVal = g.caption || g.altText || (g.media && g.media.altText) || '';
+    return `
+      <div class="admin-extra-gal-card" data-extra-gal-row>
+        <div class="admin-extra-gal-thumb">
+          <img id="extra-prev-${uid}" src="${escapeHtml(previewUrl(imgVal))}" alt="${escapeHtml(altVal || 'Gallery Photo')}">
+          <span class="admin-extra-gal-order">#${idx + 1}</span>
+          <button type="button" class="admin-extra-gal-remove" title="Remove photo">&times;</button>
+        </div>
+        <div class="admin-extra-gal-body">
+          <input id="extra-img-${uid}" type="text" data-k="imageUrl" value="${escapeHtml(imgVal)}" placeholder="images/gallery/...">
+          <input id="extra-alt-${uid}" type="text" data-k="altText" value="${escapeHtml(altVal)}" placeholder="Caption / alt text">
+          <button type="button" class="btn btn-outline btn-sm pkg-pick-media" data-target="extra-img-${uid}" data-preview="extra-prev-${uid}" style="width:100%;">Replace Photo</button>
+        </div>
+      </div>`;
   }
 
   async function openPackageModal(pkgId = null) {
@@ -611,21 +811,52 @@ export async function renderPackagesModule(container, { hasPerm }) {
     const departures = normalizeArray(pkg && pkg.departureDatesJson);
     const itineraryDays = normalizeArray(pkg && pkg.itineraryDays);
     const faqs = normalizeArray(pkg && pkg.faqs);
-    const recommendedIds = new Set(normalizeArray(pkg && pkg.recommendations).map((r) => r.recommendedPackageId));
+    const resolvedFaqCats = resolveFaqCatsMeta(tagsMeta.faqCategories);
+    const faqCatsState = resolvedFaqCats.map((c) => ({ ...c }));
+    if (!state.options?.packages?.length || state.options.packages[0].type === undefined) {
+      state.options = await apiRequest('/admin/packages/options').catch(() => state.options);
+    }
+    const availableRecPackages = (state.options.packages || []).filter((p) => !pkg || p.id !== pkg.id);
+    const validRecIdSet = new Set(availableRecPackages.map((p) => p.id));
+    let selectedRecIds = normalizeArray(pkg && pkg.recommendations)
+      .map((r) => r.recommendedPackageId)
+      .filter((id) => validRecIdSet.has(id))
+      .slice(0, 4);
 
     const heroSlots = [
-      { slot: 'HERO_MAIN', label: 'Hero Main Panoramic (Tile 1)' },
-      { slot: 'HERO_TILE_1', label: 'Hero Sub-Tile 1' },
-      { slot: 'HERO_TILE_2', label: 'Hero Sub-Tile 2' },
-      { slot: 'HERO_TILE_3', label: 'Hero Sub-Tile 3' },
-      { slot: 'HERO_TILE_4', label: 'Hero Sub-Tile 4' }
+      { slot: 'HERO_MAIN', label: 'Tile 1 — Hero Main Panoramic', badge: 'Main Left • OG / Twitter Image', hint: 'Spans 2 rows on the left & hosts the TripAdvisor Travelers’ Choice badge' },
+      { slot: 'HERO_TILE_1', label: 'Tile 2 — Top Middle', badge: 'Sub-Tile 1', hint: 'Panoramic ridge, valley, or trail vista' },
+      { slot: 'HERO_TILE_2', label: 'Tile 3 — Top Right', badge: 'Sub-Tile 2 • See All Photos', hint: 'Hosts the “See all photos” lightbox trigger on desktop' },
+      { slot: 'HERO_TILE_3', label: 'Tile 4 — Bottom Middle', badge: 'Sub-Tile 3', hint: 'Local villages, homestays, or teahouses' },
+      { slot: 'HERO_TILE_4', label: 'Tile 5 — Bottom Right', badge: 'Sub-Tile 4', hint: 'Cultural heritage, passes, or alpine highlights' }
     ];
-    const galleryBySlot = (slot, idx) => {
-      const gList = normalizeArray(pkg && pkg.galleries);
-      return gList.find((g) => g.slot === slot) || gList[idx] || null;
-    };
+    const rawGalleries = normalizeArray(pkg && pkg.galleries);
+    const usedHeroGalIds = new Set();
+    const heroMatchedGals = heroSlots.map((hs, idx) => {
+      const m = rawGalleries.find((g) => g.slot === hs.slot)
+        || (rawGalleries[idx] && rawGalleries[idx].slot !== 'GALLERY' ? rawGalleries[idx] : null);
+      if (m && m.id !== undefined) usedHeroGalIds.add(m.id);
+      return m;
+    });
+    const galleryBySlot = (_slot, idx) => heroMatchedGals[idx] || null;
+    const heroSlotNameSet = new Set(heroSlots.map((hs) => hs.slot));
+    const initialExtraGalleries = rawGalleries.filter((g) => (
+      (g.id === undefined || !usedHeroGalIds.has(g.id)) &&
+      (g.slot === 'GALLERY' || !heroSlotNameSet.has(g.slot))
+    ));
     const routeMapImgUrl = (pkg && pkg.routeMapMedia && (pkg.routeMapMedia.legacyLocalPath || pkg.routeMapMedia.secureUrl))
       || (tagsMeta.routeMap && tagsMeta.routeMap.imageUrl) || '';
+    const heroStarSvg = '<svg width="13" height="13" viewBox="0 0 24 24" fill="#1A96C8" stroke="none"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg>';
+    const heroCheckSvg = '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="#10B981" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>';
+    const initialHeroCount = heroSlots.filter((hs, idx) => {
+      const g = galleryBySlot(hs.slot, idx);
+      return Boolean(g && g.media && (g.media.legacyLocalPath || g.media.secureUrl));
+    }).length;
+    const initialDestName = (pkg && pkg.destination && pkg.destination.name) || 'Nepal Himalayas';
+    const initialDiffLabel = (pkg && pkg.difficulty) || 'MODERATE';
+    const initialDaysCount = pkg ? pkg.durationDays : 14;
+    const initialTitleLabel = (pkg && pkg.title) || 'Himalayan Trek';
+    const initialDayText = `${initialDaysCount} ${initialDaysCount === 1 ? 'Day' : 'Days'}`;
 
     const liveRoute = pkg && pkg.status === 'PUBLISHED'
       ? `/${pkg.type === 'TOUR' ? 'tour' : 'trek'}/${pkg.slug}/`
@@ -665,136 +896,398 @@ export async function renderPackagesModule(container, { hasPerm }) {
 
         <!-- TAB 1: Basic & Sidebar -->
         <div class="pkg-tab-pane active" data-pane="basic">
-          <div class="form-row-2">
-            <div class="form-field"><label>Title *</label><input id="pkg-title" type="text" value="${escapeHtml(pkg ? pkg.title : '')}" required></div>
-            <div class="form-field"><label>URL Slug *</label><input id="pkg-slug" type="text" value="${escapeHtml(pkg ? pkg.slug : '')}" placeholder="everest-base-camp-trek" required></div>
-          </div>
-          <div class="form-row-3">
-            <div class="form-field"><label>Trek Key (DOM/Chart ID) *</label><input id="pkg-key" type="text" value="${escapeHtml(pkg ? pkg.trekKey : '')}" placeholder="everest-base-camp-trek" required></div>
-            <div class="form-field">
-              <label>Type</label>
-              <select id="pkg-type">
-                ${['TREK', 'TOUR', 'PEAK_CLIMB'].map((t) => `<option value="${t}" ${pkg && pkg.type === t ? 'selected' : ''}>${t}</option>`).join('')}
-              </select>
-            </div>
-            <div class="form-field">
-              <label>Difficulty</label>
-              <select id="pkg-diff">
-                ${['EASY', 'MODERATE', 'CHALLENGING', 'STRENUOUS'].map((d) => `<option value="${d}" ${pkg && pkg.difficulty === d ? 'selected' : ''}>${d}</option>`).join('')}
-              </select>
-            </div>
-          </div>
-          <div class="form-row-3">
-            <div class="form-field"><label>Duration (Days) *</label><input id="pkg-days" type="number" min="1" value="${pkg ? pkg.durationDays : 14}" required></div>
-            <div class="form-field"><label>Max Altitude (m)</label><input id="pkg-alt" type="number" min="0" value="${pkg && pkg.maxAltitudeM !== null ? pkg.maxAltitudeM : ''}"></div>
-            <div class="form-field"><label>Starting Price (USD) *</label><input id="pkg-price" type="number" step="0.01" min="0" value="${pkg ? pkg.startingPriceUsd : 1495}" required></div>
-          </div>
-          <div class="form-row-3">
-            <div class="form-field">
-              <label>Destination Region</label>
-              <select id="pkg-dest">
-                <option value="">None</option>
-                ${state.options.destinations.map((d) => `<option value="${d.id}" ${pkg && pkg.destinationId === d.id ? 'selected' : ''}>${escapeHtml(d.name)}</option>`).join('')}
-              </select>
-            </div>
-            <div class="form-field">
-              <label>Package Category</label>
-              <select id="pkg-cat">
-                <option value="">None</option>
-                ${state.options.categories.map((c) => `<option value="${c.id}" ${pkg && pkg.categoryId === c.id ? 'selected' : ''}>${escapeHtml(c.name)}</option>`).join('')}
-              </select>
-            </div>
-            <div class="form-field">
-              <label>Status</label>
-              <select id="pkg-status">
-                ${['DRAFT', 'REVIEW', 'PUBLISHED', 'ARCHIVED'].map((s) => `<option value="${s}" ${(!pkg && s === 'PUBLISHED') || (pkg && pkg.status === s) ? 'selected' : ''}>${s}</option>`).join('')}
-              </select>
-            </div>
-          </div>
-          <div class="form-row-2" style="align-items:center;">
-            <div class="form-field">
-              <label style="display:flex; align-items:center; gap:8px; cursor:pointer; margin-top:6px;">
-                <input id="pkg-featured" type="checkbox" ${pkg && pkg.isFeatured ? 'checked' : ''} style="width:auto;"> Feature on Homepage / Highlights
-              </label>
-            </div>
-            <div class="form-field"><label>Sidebar Top Ribbon Badge</label><input id="pkg-sidebar-badge" type="text" value="${escapeHtml(tagsMeta.sidebarBadge || 'BEST SELLER')}" placeholder="BEST SELLER"></div>
-          </div>
+          <div class="admin-basic-layout">
+            <div class="admin-basic-main">
+              <!-- Card 1: Core Package Identity & Classification -->
+              <div class="admin-section-card">
+                <div class="pkg-section-head" style="margin-bottom: 12px;">
+                  <div class="admin-itin-title-wrap">
+                    <h4>Core Package Identity &amp; Classification</h4>
+                  </div>
+                  <span class="admin-route-preview-chip" id="pkg-live-path-chip">/${pkg && pkg.type === 'TOUR' ? 'tour' : 'trek'}/${escapeHtml((pkg && pkg.slug) || 'your-trek-slug')}/</span>
+                </div>
+                <div class="form-row-2">
+                  <div class="form-field"><label>Title *</label><input id="pkg-title" type="text" value="${escapeHtml(pkg ? pkg.title : '')}" placeholder="e.g. Ruby Valley Heritage Trail" required></div>
+                  <div class="form-field"><label>URL Slug *</label><input id="pkg-slug" type="text" value="${escapeHtml(pkg ? pkg.slug : '')}" placeholder="everest-base-camp-trek" required></div>
+                </div>
+                <div class="form-row-3" style="margin-top:10px;">
+                  <div class="form-field"><label>Trek Key (DOM/Chart ID) *</label><input id="pkg-key" type="text" value="${escapeHtml(pkg ? pkg.trekKey : '')}" placeholder="everest-base-camp-trek" required></div>
+                  <div class="form-field">
+                    <label>Type</label>
+                    <select id="pkg-type">
+                      ${['TREK', 'TOUR', 'PEAK_CLIMB'].map((t) => `<option value="${t}" ${pkg && pkg.type === t ? 'selected' : ''}>${t}</option>`).join('')}
+                    </select>
+                  </div>
+                  <div class="form-field">
+                    <label>Difficulty</label>
+                    <select id="pkg-diff">
+                      ${['EASY', 'MODERATE', 'CHALLENGING', 'STRENUOUS'].map((d) => `<option value="${d}" ${pkg && pkg.difficulty === d ? 'selected' : ''}>${d}</option>`).join('')}
+                    </select>
+                  </div>
+                </div>
+                <div class="form-row-3" style="margin-top:10px;">
+                  <div class="form-field">
+                    <label>Destination Region</label>
+                    <select id="pkg-dest">
+                      <option value="">None</option>
+                      ${state.options.destinations.map((d) => `<option value="${d.id}" ${pkg && pkg.destinationId === d.id ? 'selected' : ''}>${escapeHtml(d.name)}</option>`).join('')}
+                    </select>
+                  </div>
+                  <div class="form-field">
+                    <label>Package Category</label>
+                    <select id="pkg-cat">
+                      <option value="">None</option>
+                      ${state.options.categories.map((c) => `<option value="${c.id}" ${pkg && pkg.categoryId === c.id ? 'selected' : ''}>${escapeHtml(c.name)}</option>`).join('')}
+                    </select>
+                  </div>
+                  <div class="form-field">
+                    <label>Status</label>
+                    <select id="pkg-status">
+                      ${['DRAFT', 'REVIEW', 'PUBLISHED', 'ARCHIVED'].map((s) => `<option value="${s}" ${(!pkg && s === 'PUBLISHED') || (pkg && pkg.status === s) ? 'selected' : ''}>${s}</option>`).join('')}
+                    </select>
+                  </div>
+                </div>
+                <div style="margin-top:10px;">
+                  <label style="display:inline-flex; align-items:center; gap:8px; cursor:pointer; font-size:0.86rem; font-weight:600; color:#0E3458;">
+                    <input id="pkg-featured" type="checkbox" ${pkg && pkg.isFeatured ? 'checked' : ''} style="width:auto;"> Feature on Homepage / Highlights
+                  </label>
+                </div>
+              </div>
 
-          <div class="pkg-section-box">
-            <div class="pkg-section-head">
-              <h4>Sidebar Booking Card — Group Rate Rows</h4>
-              <button type="button" id="pkg-add-sidebar-tier" class="btn btn-outline btn-sm">+ Add Rate Row</button>
-            </div>
-            <div id="pkg-sidebar-tiers-list" class="pkg-repeater-list">
-              ${pricing.sidebarTiers.map((t, i) => renderSimplePairHtml('data-sidebar-tier-row', { title: t.label, text: t.price }, i, 'Group Label (e.g. 2–4 People)', 'Price Text (e.g. USD 1,405 / person)')).join('')}
-            </div>
-          </div>
+              <!-- Card 2: Hero Price, Duration & Altitude (Single Source of Truth) -->
+              <div class="admin-section-card">
+                <div class="pkg-section-head" style="margin-bottom: 12px;">
+                  <div class="admin-itin-title-wrap">
+                    <h4>Pricing, Duration &amp; Elevation (Single Source of Truth)</h4>
+                  </div>
+                </div>
+                <div class="form-row-3">
+                  <div class="form-field"><label>Duration (Days) *</label><input id="pkg-days" type="number" min="1" value="${pkg ? pkg.durationDays : 14}" required></div>
+                  <div class="form-field"><label>Max Altitude (m)</label><input id="pkg-alt" type="number" min="0" value="${pkg && pkg.maxAltitudeM !== null ? pkg.maxAltitudeM : ''}" placeholder="e.g. 3850"></div>
+                  <div class="form-field"><label>Starting Price (USD) *</label><input id="pkg-price" type="number" step="0.01" min="0" value="${pkg ? pkg.startingPriceUsd : 1495}" required></div>
+                </div>
+                <div class="admin-ssot-note">
+                  <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="#1A96C8" stroke-width="2.2" style="flex-shrink:0;"><circle cx="12" cy="12" r="10"/><line x1="12" y1="16" x2="12" y2="12"/><line x1="12" y1="8" x2="12.01" y2="8"/></svg>
+                  <span>Syncs live across the Sticky Sidebar Card, Hero badges, JSON-LD schema, and pre-filled WhatsApp inquiry link.</span>
+                </div>
+              </div>
 
-          <div class="pkg-section-box">
-            <div class="pkg-section-head">
-              <h4>Sidebar Booking Card — Feature Bullets (one per line)</h4>
+              <!-- Card 3: Sidebar Booking Card — Ribbon & Tiered Group Pricing -->
+              <div class="admin-section-card">
+                <div class="pkg-section-head" style="margin-bottom: 12px;">
+                  <div class="admin-itin-title-wrap">
+                    <h4>
+                      Sidebar Ribbon &amp; Tiered Group Pricing
+                      <span class="admin-itin-count-pill" id="pkg-sb-tiers-count-pill">${pricing.sidebarTiers.length} Tiers</span>
+                    </h4>
+                  </div>
+                  <div style="display:flex; gap:8px; flex-wrap:wrap;">
+                    <button type="button" id="pkg-fill-sidebar-tiers" class="btn btn-outline btn-sm">Fill 4 Standard Tiers</button>
+                    <button type="button" id="pkg-add-sidebar-tier" class="btn btn-primary btn-sm">+ Add Rate Row</button>
+                  </div>
+                </div>
+
+                <div class="form-field" style="margin-bottom: 12px;">
+                  <label>Top-Right Corner Ribbon Badge</label>
+                  <input id="pkg-sidebar-badge" type="text" value="${escapeHtml(tagsMeta.sidebarBadge || 'BEST SELLER')}" placeholder="BEST SELLER">
+                  <div class="admin-ribbon-presets" id="pkg-ribbon-presets">
+                    ${['BEST SELLER', 'TEST ROUTE', 'NEW ROUTE', 'POPULAR', 'LIMITED SPOTS'].map((preset) => (
+                      `<button type="button" class="admin-ribbon-preset-btn ${(tagsMeta.sidebarBadge || 'BEST SELLER').toUpperCase() === preset ? 'active' : ''}" data-ribbon-preset="${preset}">${preset}</button>`
+                    )).join('')}
+                  </div>
+                </div>
+
+                <label style="display:block; font-size:0.78rem; font-weight:700; color:#475569; text-transform:uppercase; letter-spacing:0.04em; margin-bottom:6px;">
+                  Collapsible Tiered Group Pricing Rows <small style="font-weight:500; text-transform:none; color:#64748B;">(include &ldquo;Best Rate&rdquo; to highlight in orange)</small>
+                </label>
+                <div id="pkg-sidebar-tiers-list" class="admin-sb-tier-list">
+                  ${pricing.sidebarTiers.map((t) => renderSidebarTierRowHtml(t)).join('')}
+                </div>
+              </div>
+
+              <!-- Card 4: Sidebar Booking Card — Trust & Feature Bullets -->
+              <div class="admin-section-card" style="margin-bottom: 0;">
+                <div class="pkg-section-head" style="margin-bottom: 12px;">
+                  <div class="admin-itin-title-wrap">
+                    <h4>
+                      Sidebar Trust &amp; Feature Bullets
+                      <span class="admin-itin-count-pill" id="pkg-sb-bullets-count-pill">${pricing.sidebarBullets.length} Bullets</span>
+                    </h4>
+                  </div>
+                  <div style="display:flex; gap:8px; flex-wrap:wrap;">
+                    <button type="button" id="pkg-fill-sidebar-bullets" class="btn btn-outline btn-sm">Fill 5 Standard Bullets</button>
+                    <button type="button" id="pkg-add-sidebar-bullet" class="btn btn-primary btn-sm">+ Add Bullet</button>
+                  </div>
+                </div>
+                <div id="pkg-sidebar-bullets-list" class="admin-sb-bullets-list">
+                  ${pricing.sidebarBullets.map((b) => renderSidebarBulletRowHtml(b)).join('')}
+                </div>
+                <textarea id="pkg-sidebar-bullets" class="hidden" rows="5" aria-hidden="true">${escapeHtml(pricing.sidebarBullets.join('\n'))}</textarea>
+              </div>
             </div>
-            <div class="form-field">
-              <textarea id="pkg-sidebar-bullets" rows="5" placeholder="Trek Leading by well trained Team&#10;Hassle-Free & Instant Booking">${escapeHtml(pricing.sidebarBullets.join('\n'))}</textarea>
-            </div>
+
+            <!-- Right Column: Live Sticky Booking Card Preview (Mirrors /trek/.../ .sidebar-booking-card) -->
+            <aside class="admin-sb-preview-col" aria-label="Live Sidebar Booking Card Preview">
+              <div class="admin-sb-preview-kicker">
+                <span class="admin-sb-preview-pill">
+                  <span class="admin-sb-preview-dot"></span>
+                  Live Frontend Preview
+                </span>
+                <span class="admin-sb-preview-hint">Sticky Booking Card</span>
+              </div>
+
+              <div class="admin-sb-preview-card">
+                <div class="admin-sb-preview-ribbon" id="pkg-sb-prev-ribbon">${escapeHtml(tagsMeta.sidebarBadge || 'BEST SELLER')}</div>
+
+                <span class="admin-sb-preview-from">FROM</span>
+                <div class="admin-sb-preview-price-row">
+                  <span class="admin-sb-preview-price" id="pkg-sb-prev-price">$${Number(pkg ? pkg.startingPriceUsd : 1495).toLocaleString()}</span>
+                  <span class="admin-sb-preview-per">/ person</span>
+                  <span class="admin-sb-preview-days" id="pkg-sb-prev-days">${pkg ? pkg.durationDays : 14} ${(pkg ? pkg.durationDays : 14) === 1 ? 'day' : 'days'} trip</span>
+                </div>
+
+                <button type="button" class="admin-sb-preview-gd-toggle" id="pkg-sb-prev-gd-toggle" aria-expanded="false">
+                  <span>TIERED GROUP PRICING</span>
+                  <span class="admin-sb-preview-gd-chevron">&#9660;</span>
+                </button>
+                <div class="admin-sb-preview-gd-content is-collapsed" id="pkg-sb-prev-gd-content"></div>
+
+                <button type="button" class="admin-sb-preview-btn-primary" tabindex="-1">Book Now</button>
+                <button type="button" class="admin-sb-preview-btn-secondary" tabindex="-1">Make an Enquiry</button>
+
+                <ul class="admin-sb-preview-bullets" id="pkg-sb-prev-bullets"></ul>
+
+                <div class="admin-sb-preview-help">
+                  <div>
+                    <span class="admin-sb-preview-help-kicker">INSTANT HELP</span>
+                    <strong class="admin-sb-preview-help-title">Call or WhatsApp</strong>
+                  </div>
+                  <div class="admin-sb-preview-help-btns">
+                    <span class="admin-sb-preview-call" title="Direct Phone Call">
+                      <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72 12.84 12.84 0 0 0 .7 2.81 2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45 12.84 12.84 0 0 0 2.81.7A2 2 0 0 1 22 16.92z"/></svg>
+                    </span>
+                    <span class="admin-sb-preview-wa" id="pkg-sb-prev-wa" title="WhatsApp Pre-fill Preview">
+                      <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor"><path d="M12.04 2c-5.46 0-9.91 4.45-9.91 9.91 0 1.75.46 3.45 1.32 4.95L2.05 22l5.25-1.38c1.45.79 3.08 1.21 4.74 1.21 5.46 0 9.91-4.45 9.91-9.91 0-2.65-1.03-5.14-2.9-7.01A9.816 9.816 0 0 0 12.04 2z"/></svg>
+                    </span>
+                  </div>
+                </div>
+              </div>
+            </aside>
           </div>
         </div>
 
-        <!-- TAB 2: Hero & Gallery -->
+        <!-- TAB 2: Hero & Gallery (Mirrors /trek/.../ Page Title Section, 5-Tile Bento Collage, Route Map & CTAs) -->
         <div class="pkg-tab-pane" data-pane="hero">
-          <div class="form-field">
-            <label>Hero Summary Paragraph</label>
-            <textarea id="pkg-summary" rows="3" placeholder="Introductory paragraph shown right below the hero heading...">${escapeHtml(pkg ? (pkg.heroSummary || '') : '')}</textarea>
-          </div>
+          <!-- Card 1: Hero Header & 5-Tile Bento Gallery -->
+          <div class="admin-section-card">
+            <div class="pkg-section-head" style="margin-bottom: 14px;">
+              <div class="admin-itin-title-wrap">
+                <h4>
+                  Hero Header &amp; 5-Tile Bento Gallery
+                  <span class="admin-itin-count-pill" id="pkg-hero-count-pill">${initialHeroCount}/5 Images</span>
+                </h4>
+              </div>
+              <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap;">
+                <span class="admin-hero-og-pill">Tile 1 feeds og:image &amp; twitter:image</span>
+                <button type="button" id="pkg-hero-pick-multi" class="btn btn-primary btn-sm">+ Add Multiple Images</button>
+              </div>
+            </div>
 
-          <div id="pkg-media-picker-box" class="hidden"></div>
+            <!-- Live Frontend Hero Header Mirror -->
+            <div class="admin-hero-stage">
+              <div class="admin-hero-pills-row">
+                <span class="admin-hero-pill-copper" id="pkg-hero-prev-meta">${escapeHtml(initialDestName)} &bull; ${escapeHtml(initialDiffLabel)}</span>
+                <span class="admin-hero-pill-social">
+                  <span class="admin-hero-ta-dot" aria-hidden="true">
+                    <svg viewBox="0 0 24 24" fill="#FFFFFF" width="10" height="10"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg>
+                  </span>
+                  <strong style="color:#0E3458;">5.0</strong>
+                  <span>reviews on <strong style="color:#0E3458;">TripAdvisor</strong></span>
+                </span>
+                <span class="admin-hero-pill-social">
+                  <strong style="color:#0E3458;">5.0</strong>
+                  <span style="display:inline-flex; gap:1px;" aria-hidden="true">${heroStarSvg}${heroStarSvg}${heroStarSvg}${heroStarSvg}${heroStarSvg}</span>
+                  <span><strong style="color:#0E3458;">169</strong> Google reviews</span>
+                </span>
+              </div>
 
-          <div class="pkg-section-box">
-            <div class="pkg-section-head"><h4>Hero Bento Collage (5 Images)</h4></div>
-            <div class="pkg-repeater-list">
+              <h3 class="admin-hero-prev-title" id="pkg-hero-prev-title">${escapeHtml(initialTitleLabel)} &mdash; ${escapeHtml(initialDayText)}</h3>
+
+              <div class="admin-hero-summary-box">
+                <div class="admin-hero-summary-head">
+                  <label for="pkg-summary">Hero Summary Paragraph <small style="font-weight:500; text-transform:none; color:#64748B;">(renders right below the H1 heading)</small></label>
+                  <span class="admin-hero-summary-stats" id="pkg-hero-summary-stats">0 words &bull; 0 chars</span>
+                </div>
+                <textarea id="pkg-summary" class="admin-hero-summary-input" rows="3" placeholder="Introductory paragraph shown right below the hero heading (ideal 50–80 words)...">${escapeHtml(pkg ? (pkg.heroSummary || '') : '')}</textarea>
+              </div>
+            </div>
+
+            <!-- Live 5-Image Bento Collage Mirror -->
+            <div class="admin-hero-bento-wrap">
+              <div class="admin-hero-bento">
+                ${heroSlots.map((hs, idx) => {
+                  const g = galleryBySlot(hs.slot, idx);
+                  const imgVal = g && g.media ? (g.media.legacyLocalPath || g.media.secureUrl || '') : '';
+                  const tileMods = idx === 0
+                    ? 'admin-hero-bento-tile--main'
+                    : (idx === 2 ? 'admin-hero-bento-tile--top-right' : (idx === 4 ? 'admin-hero-bento-tile--bottom-right' : ''));
+                  return `
+                    <div class="admin-hero-bento-tile ${tileMods} ${imgVal ? 'has-img' : ''}" data-bento-idx="${idx}">
+                      <img id="hero-prev-${idx}" ${imgVal ? `src="${escapeHtml(previewUrl(imgVal))}"` : ''} alt="${escapeHtml(hs.label)}">
+                      <span class="admin-hero-bento-chip">${idx === 0 ? 'Tile 1 &bull; Main' : `Tile ${idx + 1}`}</span>
+                      <button type="button" class="admin-hero-bento-pick pkg-pick-media" data-target="hero-img-${idx}" data-preview="hero-prev-${idx}">Choose Photo</button>
+                      <div class="admin-hero-bento-empty">
+                        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#94A3B8" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><polyline points="21 15 16 10 5 21"/></svg>
+                        <span>${escapeHtml(hs.label)}</span>
+                      </div>
+                      ${idx === 0 ? `
+                        <div class="admin-hero-tc-badge" aria-hidden="true">
+                          <span class="admin-hero-tc-icon">
+                            <svg width="14" height="14" viewBox="0 0 24 24" fill="#FFFFFF" stroke="none"><path d="M12 17.27L18.18 21l-1.64-7.03L22 9.24l-7.19-.61L12 2 9.19 8.63 2 9.24l5.46 4.73L5.82 21z"/></svg>
+                          </span>
+                          <span class="admin-hero-tc-text">
+                            <span>Travelers' Choice</span>
+                            <span>Best of the Best 2026</span>
+                          </span>
+                        </div>` : ''}
+                      ${idx === 2 ? `<span class="admin-hero-see-all-badge" aria-hidden="true">See all photos</span>` : ''}
+                    </div>`;
+                }).join('')}
+              </div>
+            </div>
+
+            <div id="pkg-media-picker-box" class="hidden"></div>
+
+            <!-- 5-Slot URL & Alt-Text Inspector -->
+            <div class="admin-hero-slots-grid">
               ${heroSlots.map((hs, idx) => {
                 const g = galleryBySlot(hs.slot, idx);
                 const imgVal = g && g.media ? (g.media.legacyLocalPath || g.media.secureUrl || '') : '';
                 const altVal = (g && (g.caption || (g.media && g.media.altText))) || '';
                 return `
-                  <div class="pkg-repeater-card" data-hero-slot="${hs.slot}" data-sort="${idx}">
-                    <div class="pkg-repeater-head">
-                      <span class="pkg-repeater-title">${escapeHtml(hs.label)}</span>
-                      <button type="button" class="btn btn-outline btn-sm pkg-pick-media" data-target="hero-img-${idx}" data-preview="hero-prev-${idx}">Choose Media</button>
+                  <div class="admin-hero-slot-card ${idx === 0 ? 'admin-hero-slot-card--main' : ''}" data-hero-slot="${hs.slot}" data-sort="${idx}">
+                    <div class="admin-hero-slot-head">
+                      <div class="admin-hero-slot-title">
+                        <span class="admin-hero-slot-badge">${escapeHtml(hs.label)} <small style="font-weight:600; color:#1A96C8;">(${escapeHtml(hs.badge)})</small></span>
+                        <span class="admin-hero-slot-hint">${escapeHtml(hs.hint)}</span>
+                      </div>
+                      <div class="admin-hero-slot-actions">
+                        ${idx > 0 ? `<button type="button" class="admin-itin-mini-btn admin-hero-make-main" data-slot-idx="${idx}" title="Swap this photo into Tile 1 (Hero Main)">Make Main</button>` : ''}
+                        <button type="button" class="btn btn-outline btn-sm pkg-pick-media" data-target="hero-img-${idx}" data-preview="hero-prev-${idx}">Choose Media</button>
+                        <button type="button" class="admin-itin-mini-btn danger admin-hero-clear-slot" data-slot-idx="${idx}" title="Clear Slot">&times;</button>
+                      </div>
                     </div>
-                    <div class="pkg-media-row">
-                      <img id="hero-prev-${idx}" class="pkg-media-thumb" src="${escapeHtml(previewUrl(imgVal))}" alt="">
+                    <div class="admin-hero-slot-fields">
                       <div class="form-field"><label>Image URL / Path</label><input id="hero-img-${idx}" type="text" data-k="imageUrl" value="${escapeHtml(imgVal)}" placeholder="images/gallery/..."></div>
-                      <div class="form-field"><label>Alt Text / Caption</label><input type="text" data-k="altText" value="${escapeHtml(altVal)}" placeholder="Descriptive alt text"></div>
+                      <div class="form-field"><label>Alt Text / Caption</label><input id="hero-alt-${idx}" type="text" data-k="altText" value="${escapeHtml(altVal)}" placeholder="Descriptive alt text"></div>
                     </div>
                   </div>`;
               }).join('')}
             </div>
+
+            <!-- Additional Gallery Photos (Extra GALLERY slots for See All Photos Lightbox) -->
+            <div class="admin-extra-gal-wrap">
+              <div class="pkg-section-head" style="margin-bottom: 6px;">
+                <div class="admin-itin-title-wrap">
+                  <h4 style="font-size:0.95rem; margin:0;">
+                    Additional Gallery Photos (&ldquo;See all photos&rdquo; Lightbox)
+                    <span class="admin-itin-count-pill" id="pkg-extra-gal-count-pill">${initialExtraGalleries.length} ${initialExtraGalleries.length === 1 ? 'Photo' : 'Photos'}</span>
+                  </h4>
+                </div>
+                <div style="display:flex; gap:8px; flex-wrap:wrap;">
+                  <button type="button" id="pkg-extra-pick-multi" class="btn btn-outline btn-sm">+ Add Multiple Photos</button>
+                  <button type="button" id="pkg-extra-clear" class="btn btn-outline btn-sm">Clear Extra</button>
+                </div>
+              </div>
+              <small class="metric-sub" style="display:block; margin-bottom:4px;">Extra expedition images stored on this trek beyond the 5 Hero Bento tiles. When adding multiple images from the top button, empty Hero tiles fill first and any overflow goes here automatically.</small>
+              <div id="pkg-extra-gallery-grid" class="admin-extra-gal-grid">
+                ${initialExtraGalleries.length
+                  ? initialExtraGalleries.map((g, idx) => renderExtraGalleryCardHtml(g, idx)).join('')
+                  : '<div class="admin-extra-gal-empty">No extra gallery photos yet. Click <strong>+ Add Multiple Photos</strong> (or <strong>+ Add Multiple Images</strong> above) to select or upload a batch of images at once.</div>'}
+              </div>
+            </div>
           </div>
 
-          <div class="pkg-section-box">
-            <div class="pkg-section-head">
-              <h4>Route Map Section (#section-map)</h4>
+          <!-- Card 2: Route Map Section (#section-map) -->
+          <div class="admin-section-card">
+            <div class="pkg-section-head" style="margin-bottom: 12px;">
+              <div class="admin-itin-title-wrap">
+                <h4>Route Map Section (#section-map)</h4>
+              </div>
               <button type="button" class="btn btn-outline btn-sm pkg-pick-media" data-target="pkg-map-url" data-preview="pkg-map-prev">Choose Map Media</button>
             </div>
-            <div class="pkg-media-row" style="margin-bottom:8px;">
-              <img id="pkg-map-prev" class="pkg-media-thumb" src="${escapeHtml(previewUrl(routeMapImgUrl))}" alt="">
-              <div class="form-field"><label>Route Map Image Path/URL</label><input id="pkg-map-url" type="text" value="${escapeHtml(routeMapImgUrl)}" placeholder="images/everes-base-camp-trek-map.jpg"></div>
-              <div class="form-field"><label>Map Section Title</label><input id="pkg-map-title" type="text" value="${escapeHtml(tagsMeta.routeMap.title || '')}"></div>
+            <div class="admin-hero-map-layout">
+              <div class="admin-map-preview-card">
+                <div class="admin-map-preview-media ${routeMapImgUrl ? 'has-img' : ''}" id="pkg-map-prev-box">
+                  <img id="pkg-map-prev" ${routeMapImgUrl ? `src="${escapeHtml(previewUrl(routeMapImgUrl))}"` : ''} alt="Route Map Preview">
+                  <div class="admin-map-preview-empty">No route map selected — section hidden when blank</div>
+                  <span class="admin-map-official-pill">
+                    <svg width="11" height="11" viewBox="0 0 24 24" fill="#F6851F"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg>
+                    Official Route Map
+                  </span>
+                  <span class="admin-map-enlarge-pill">Click to Enlarge Map</span>
+                </div>
+                <div class="admin-map-preview-bar">
+                  <span><strong style="color:#0E3458;">Standard:</strong> High-Resolution Topographic Map</span>
+                  <span style="color:#1A96C8; font-weight:700;">Download &bull; Full Screen</span>
+                </div>
+              </div>
+              <div class="stack-form" style="gap: 10px;">
+                <div class="form-field"><label>Route Map Image Path/URL</label><input id="pkg-map-url" type="text" value="${escapeHtml(routeMapImgUrl)}" placeholder="images/everes-base-camp-trek-map.jpg"></div>
+                <div class="form-field"><label>Map Section Title</label><input id="pkg-map-title" type="text" value="${escapeHtml(tagsMeta.routeMap.title || '')}" placeholder="e.g. ${escapeHtml(initialTitleLabel)} Route Map"></div>
+                <div class="form-field"><label>Map Section Intro</label><input id="pkg-map-sub" type="text" value="${escapeHtml(tagsMeta.routeMap.subtitle || '')}" placeholder="Topographic route overview and trail stops..."></div>
+              </div>
             </div>
-            <div class="form-field"><label>Map Section Intro</label><input id="pkg-map-sub" type="text" value="${escapeHtml(tagsMeta.routeMap.subtitle || '')}"></div>
           </div>
 
-          <div class="pkg-section-box">
-            <div class="pkg-section-head"><h4>Booking Banner &amp; Bottom Dark Gradient CTA</h4></div>
-            <div class="form-row-2">
-              <div class="form-field"><label>Booking Section Title (#section-booking)</label><input id="pkg-book-title" type="text" value="${escapeHtml(tagsMeta.bookingBanner.title || '')}"></div>
-              <div class="form-field"><label>Bottom CTA Kicker Pill</label><input id="pkg-cta-badge" type="text" value="${escapeHtml(tagsMeta.bottomCta.badge || '')}"></div>
+          <!-- Card 3: Booking Banner & Bottom Dark Gradient CTA -->
+          <div class="admin-section-card" style="margin-bottom: 0;">
+            <div class="pkg-section-head" style="margin-bottom: 12px;">
+              <div class="admin-itin-title-wrap">
+                <h4>Booking Banner &amp; Bottom Dark Gradient CTA</h4>
+              </div>
             </div>
-            <div class="form-field" style="margin-top:8px;"><label>Booking Section Paragraph</label><textarea id="pkg-book-body" rows="2">${escapeHtml(tagsMeta.bookingBanner.body || '')}</textarea></div>
-            <div class="form-row-2" style="margin-top:8px;">
-              <div class="form-field"><label>Bottom CTA Heading</label><input id="pkg-cta-title" type="text" value="${escapeHtml(tagsMeta.bottomCta.title || '')}"></div>
-              <div class="form-field"><label>Bottom CTA Body</label><textarea id="pkg-cta-body" rows="2">${escapeHtml(tagsMeta.bottomCta.body || '')}</textarea></div>
+            <div class="admin-cta-split">
+              <div class="admin-booking-mirror-card">
+                <span class="admin-booking-mirror-kicker">Section 9 &bull; Mid-Page Booking Banner (#section-booking)</span>
+                <div class="form-field">
+                  <label>Booking Section Title</label>
+                  <input id="pkg-book-title" type="text" value="${escapeHtml(tagsMeta.bookingBanner.title || '')}" placeholder="Book ${escapeHtml(initialTitleLabel)}">
+                </div>
+                <div class="form-field">
+                  <label>Booking Section Paragraph</label>
+                  <textarea id="pkg-book-body" rows="3" placeholder="Share your preferred travel dates, number of travellers, and any questions...">${escapeHtml(tagsMeta.bookingBanner.body || '')}</textarea>
+                </div>
+                <div class="admin-booking-mirror-btns" aria-hidden="true">
+                  <span class="admin-btn-pill-orange">Enquire Now</span>
+                  <span class="admin-btn-pill-wa">
+                    <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor"><path d="M12.04 2c-5.46 0-9.91 4.45-9.91 9.91 0 1.75.46 3.45 1.32 4.95L2.05 22l5.25-1.38c1.45.79 3.08 1.21 4.74 1.21 5.46 0 9.91-4.45 9.91-9.91 0-2.65-1.03-5.14-2.9-7.01A9.816 9.816 0 0 0 12.04 2z"/></svg>
+                    WhatsApp Inquiry
+                  </span>
+                </div>
+              </div>
+
+              <div class="admin-dark-cta-mirror">
+                <div class="admin-dark-cta-glow-tr" aria-hidden="true"></div>
+                <div class="admin-dark-cta-glow-bl" aria-hidden="true"></div>
+                <div class="form-field">
+                  <label>Bottom CTA Kicker Pill (#section-faqs bottom)</label>
+                  <input id="pkg-cta-badge" class="admin-dark-cta-badge-input" type="text" value="${escapeHtml(tagsMeta.bottomCta.badge || '')}" placeholder="PLAN YOUR HIMALAYAN EXPEDITION">
+                </div>
+                <div class="form-field">
+                  <label>Bottom CTA Heading</label>
+                  <input id="pkg-cta-title" class="admin-dark-cta-title-input" type="text" value="${escapeHtml(tagsMeta.bottomCta.title || '')}" placeholder="Book ${escapeHtml(initialTitleLabel)}">
+                </div>
+                <div class="form-field">
+                  <label>Bottom CTA Body</label>
+                  <textarea id="pkg-cta-body" class="admin-dark-cta-body-input" rows="2" placeholder="Send your preferred dates, group size, and questions to confirm availability...">${escapeHtml(tagsMeta.bottomCta.body || '')}</textarea>
+                </div>
+                <div class="admin-dark-cta-trust-strip" aria-hidden="true">
+                  <span class="admin-dark-cta-trust-item">${heroCheckSvg} 100% Guaranteed Departures</span>
+                  <span class="admin-dark-cta-trust-item">${heroCheckSvg} 2–4 Hr Response Time</span>
+                  <span class="admin-dark-cta-trust-item">${heroCheckSvg} Certified High-Altitude Sherpa Guides</span>
+                </div>
+              </div>
             </div>
           </div>
         </div>
@@ -1048,105 +1541,435 @@ export async function renderPackagesModule(container, { hasPerm }) {
           </div>
         </div>
 
-        <!-- TAB 7: Read Before You Book, Altitude & Weather -->
+        <!-- TAB 7: Read Before You Book, Altitude & Weather (Mirrors Live Sections 6, 7 & 8) -->
         <div class="pkg-tab-pane" data-pane="details">
-          <div class="pkg-section-box">
-            <div class="pkg-section-head">
-              <h4>Section 6 — Read Before You Book (${readBefore.items.length} topics)</h4>
-              <button type="button" id="pkg-add-detail" class="btn btn-outline btn-sm">+ Add Topic</button>
+          <!-- Section 6: Read Before You Book -->
+          <div class="admin-details-shell">
+            <div class="pkg-section-head" style="margin-bottom: 12px;">
+              <div class="admin-itin-title-wrap">
+                <h4>
+                  Section 6 — Read Before You Book
+                  <span class="admin-itin-count-pill" id="pkg-rb-count-pill">${readBefore.items.length} Topics</span>
+                </h4>
+              </div>
+              <div style="display:flex; gap:8px; flex-wrap:wrap;">
+                <button type="button" id="pkg-fill-10-details" class="btn btn-outline btn-sm">Fill 10 Standard Topics</button>
+                <button type="button" id="pkg-add-detail" class="btn btn-primary btn-sm">+ Add Topic</button>
+              </div>
             </div>
+
             <div class="form-row-2">
-              <div class="form-field"><label>Section Main Title</label><input id="pkg-rb-title" type="text" value="${escapeHtml(readBefore.title)}"></div>
-              <div class="form-field"><label>Primary Subtitle</label><input id="pkg-rb-sub" type="text" value="${escapeHtml(readBefore.subtitle)}"></div>
+              <div class="form-field"><label>Section Main Title</label><input id="pkg-rb-title" type="text" value="${escapeHtml(readBefore.title)}" placeholder="Read Before You Book"></div>
+              <div class="form-field"><label>Primary Subtitle</label><input id="pkg-rb-sub" type="text" value="${escapeHtml(readBefore.subtitle)}" placeholder="Before booking, review route pacing, altitude precautions, accommodation, and permits..."></div>
             </div>
-            <div class="form-field" style="margin:8px 0 10px;"><label>Secondary Contact Subtitle (HTML)</label><input id="pkg-rb-sub2" type="text" value="${escapeHtml(readBefore.secondarySubtitle)}"></div>
-            <div id="pkg-details-list" class="pkg-repeater-list">
-              ${readBefore.items.map((t, i) => renderDetailTopicHtml(t, i)).join('')}
+            <div class="form-field" style="margin-top:8px;">
+              <label>Secondary Contact Subtitle (HTML)</label>
+              <input id="pkg-rb-sub2" type="text" value="${escapeHtml(readBefore.secondarySubtitle)}" placeholder="Need advice before booking? Feel free to &lt;a href=&quot;https://wa.me/9779860843980&quot; target=&quot;_blank&quot;&gt;WhatsApp us&lt;/a&gt; directly.">
+            </div>
+
+            <!-- Live Progress Ring Tracker & Expand/Collapse Bar (Mirrors .details-controls-bar) -->
+            <div class="admin-details-controls-bar">
+              <div class="admin-details-progress">
+                <div class="admin-details-ring-box">
+                  <svg width="44" height="44" aria-hidden="true">
+                    <circle class="admin-details-ring-bg" r="18" cx="22" cy="22"></circle>
+                    <circle class="admin-details-ring-bar" id="pkg-rb-ring-bar" r="18" cx="22" cy="22" stroke-dasharray="113.1" stroke-dashoffset="113.1"></circle>
+                  </svg>
+                </div>
+                <div class="admin-details-progress-text">
+                  <span class="admin-details-progress-count" id="pkg-rb-progress-count">0/${readBefore.items.length} briefed</span>
+                  <span class="admin-details-progress-sub">Click topic cards below to expand and edit essential briefings</span>
+                </div>
+              </div>
+              <div style="display:flex; gap:8px; flex-wrap:wrap;">
+                <button type="button" id="pkg-rb-expand-all" class="btn btn-outline btn-sm">Expand All Topics</button>
+                <button type="button" id="pkg-rb-collapse-all" class="btn btn-outline btn-sm">Collapse All Topics</button>
+              </div>
+            </div>
+
+            <div id="pkg-details-list" class="admin-detail-accordion-list">
+              ${readBefore.items.map((t, i) => renderDetailTopicHtml(t, i, i === 0)).join('')}
             </div>
           </div>
 
-          <div class="pkg-section-box">
-            <div class="pkg-section-head"><h4>Section 7 — Elevation Profile (#section-altitude-profile)</h4></div>
-            <div class="form-row-2">
-              <div class="form-field"><label>Altitude Section Heading</label><input id="pkg-alt-title" type="text" value="${escapeHtml(altObj.sectionTitle || '')}"></div>
-              <div class="form-field"><label>Altitude Section Intro</label><input id="pkg-alt-intro" type="text" value="${escapeHtml(altObj.intro || '')}"></div>
+          <!-- Section 7: Elevation Profile -->
+          <div class="admin-section-card">
+            <div class="pkg-section-head" style="margin-bottom: 12px;">
+              <div class="admin-itin-title-wrap">
+                <h4>
+                  Section 7 — Elevation Profile (#section-altitude-profile)
+                  <span class="admin-itin-count-pill" id="pkg-alt-count-pill">${normalizeArray(altObj.overnightTable).length} Stops</span>
+                </h4>
+              </div>
+              <div style="display:flex; gap:8px; flex-wrap:wrap;">
+                <button type="button" id="pkg-alt-sync-itin" class="btn btn-outline btn-sm">Sync Stops from Itinerary</button>
+                <button type="button" id="pkg-add-alt-row" class="btn btn-primary btn-sm">+ Add Stop</button>
+              </div>
             </div>
-            <div class="pkg-section-head" style="margin-top:10px;">
-              <h4>Overnight / Stop Altitudes Table</h4>
-              <button type="button" id="pkg-add-alt-row" class="btn btn-outline btn-sm">+ Add Stop</button>
-            </div>
-            <div id="pkg-alt-table-list">${normalizeArray(altObj.overnightTable).map((r) => renderAltTableRowHtml(r)).join('')}</div>
 
-            <div class="pkg-section-head" style="margin-top:12px;">
-              <h4>Higher Places / Key Elevation Cards</h4>
-              <button type="button" id="pkg-add-hp" class="btn btn-outline btn-sm">+ Add Place</button>
+            <div class="form-row-2">
+              <div class="form-field"><label>Altitude Section Heading</label><input id="pkg-alt-title" type="text" value="${escapeHtml(altObj.sectionTitle || '')}" placeholder="Altitude Profile of ${escapeHtml(pkg ? pkg.title : 'Trek')}"></div>
+              <div class="form-field"><label>Altitude Section Intro</label><input id="pkg-alt-intro" type="text" value="${escapeHtml(altObj.intro || '')}" placeholder="Interactive elevation map showing daily gain and acclimatisation stopping points..."></div>
             </div>
-            <div id="pkg-hp-list" class="pkg-repeater-list">
-              ${normalizeArray(altObj.higherPlaces).map((hp, i) => renderHigherPlaceRowHtml(hp, i)).join('')}
+
+            <!-- 4-Card Quick-Metric Altitude Ribbon (Mirrors .alt-stats-grid) -->
+            <div class="admin-alt-stats-grid" id="pkg-alt-stats-ribbon">
+              <div class="admin-alt-stat-card">
+                <div class="admin-alt-stat-header">
+                  <span class="admin-alt-stat-tag" style="color:#B45309; background:#FEF3C7;">Peak Objective</span>
+                  <span class="admin-alt-stat-icon" style="background:#FFF7ED; color:#D97706;">
+                    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="m8 3 4 8 5-5 5 15H2L8 3z"/></svg>
+                  </span>
+                </div>
+                <div class="admin-alt-stat-value" id="pkg-alt-stat-peak">-- m</div>
+                <div class="admin-alt-stat-label" id="pkg-alt-stat-peak-sub">Highest point</div>
+              </div>
+              <div class="admin-alt-stat-card">
+                <div class="admin-alt-stat-header">
+                  <span class="admin-alt-stat-tag" style="color:#1D4ED8; background:#EFF6FF;">Trailhead Start</span>
+                  <span class="admin-alt-stat-icon" style="background:#F0F9FF; color:#0284C7;">
+                    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><polyline points="9 22 9 12 15 12 15 22"/></svg>
+                  </span>
+                </div>
+                <div class="admin-alt-stat-value" id="pkg-alt-stat-base">-- m</div>
+                <div class="admin-alt-stat-label" id="pkg-alt-stat-base-sub">Starting camp</div>
+              </div>
+              <div class="admin-alt-stat-card">
+                <div class="admin-alt-stat-header">
+                  <span class="admin-alt-stat-tag" style="color:#047857; background:#ECFDF5;">Summit Gain</span>
+                  <span class="admin-alt-stat-icon" style="background:#ECFDF5; color:#10B981;">
+                    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><polyline points="23 6 13.5 15.5 8.5 10.5 1 18"/><polyline points="17 6 23 6 23 12"/></svg>
+                  </span>
+                </div>
+                <div class="admin-alt-stat-value" id="pkg-alt-stat-span">+-- m</div>
+                <div class="admin-alt-stat-label" id="pkg-alt-stat-span-sub">Net elevation gain</div>
+              </div>
+              <div class="admin-alt-stat-card">
+                <div class="admin-alt-stat-header">
+                  <span class="admin-alt-stat-tag" style="color:#6D28D9; background:#F5F3FF;">Route Pacing</span>
+                  <span class="admin-alt-stat-icon" style="background:#F5F3FF; color:#7C3AED;">
+                    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>
+                  </span>
+                </div>
+                <div class="admin-alt-stat-value" id="pkg-alt-stat-days">${pkg ? pkg.durationDays : 14} Days</div>
+                <div class="admin-alt-stat-label">Gradual acclimatisation itinerary</div>
+              </div>
+            </div>
+
+            <!-- Live Elevation Map SVG Preview Card (Mirrors .altitude-chart-card) -->
+            <div class="admin-alt-chart-card">
+              <div class="admin-alt-chart-head">
+                <div>
+                  <h5 class="admin-alt-chart-title">
+                    <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="#1A96C8" stroke-width="2.2"><polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/></svg>
+                    <span>Interactive Elevation Map (Live Preview)</span>
+                  </h5>
+                  <p class="admin-alt-chart-sub">Auto-plotted from Overnight Altitudes below — mirrors the live chart curve.</p>
+                </div>
+                <span class="admin-alt-max-pill" id="pkg-alt-max-pill">Max: -- m</span>
+              </div>
+              <div id="pkg-alt-svg-preview" class="admin-alt-svg-wrap"></div>
+            </div>
+
+            <!-- Overnight Altitudes Card (Mirrors .alt-table-card) -->
+            <div class="admin-alt-table-card">
+              <div class="admin-alt-table-header">
+                <h5>
+                  <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="#1A96C8" stroke-width="2.2"><path d="m8 3 4 8 5-5 5 15H2L8 3z"/></svg>
+                  <span>Overnight Altitudes</span>
+                </h5>
+                <span class="admin-itin-count-pill">Elevation Breakdown</span>
+              </div>
+              <div class="admin-alt-table-colhead">
+                <span>Day</span>
+                <span>Overnight Stop</span>
+                <span>Approx. Altitude</span>
+                <span>Zone Tier</span>
+                <span style="text-align:right;">Order</span>
+              </div>
+              <div id="pkg-alt-table-list">${normalizeArray(altObj.overnightTable).map((r) => renderAltTableRowHtml(r)).join('')}</div>
+              <div class="admin-alt-table-footer">Elevations are approximate and follow the overnight stops in our itinerary.</div>
+            </div>
+
+            <!-- Higher Places You Visit Card Grid (Mirrors .higher-places-grid) -->
+            <div style="margin-top: 16px;">
+              <div class="pkg-section-head" style="margin-bottom: 10px;">
+                <div>
+                  <h4 style="display:flex; align-items:center; gap:7px; margin:0; color:#0E3458; font-size:0.98rem;">
+                    <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="#F6851F" stroke-width="2.2"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg>
+                    <span>Higher Places You Visit</span>
+                  </h4>
+                  <small style="color:#64748B;">Daytime viewpoints and high-altitude milestones along the route.</small>
+                </div>
+                <button type="button" id="pkg-add-hp" class="btn btn-outline btn-sm">+ Add Place</button>
+              </div>
+              <div id="pkg-hp-list" class="admin-higher-places-grid">
+                ${normalizeArray(altObj.higherPlaces).map((hp, i) => renderHigherPlaceRowHtml(hp, i)).join('')}
+              </div>
+            </div>
+
+            <!-- Acclimatisation & Altitude Guidance Banner (Mirrors .alt-lodging-note-card) -->
+            <div class="admin-alt-note-card">
+              <span class="admin-alt-note-icon" aria-hidden="true">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><circle cx="12" cy="12" r="10"/><line x1="12" y1="16" x2="12" y2="12"/><line x1="12" y1="8" x2="12.01" y2="8"/></svg>
+              </span>
+              <input id="pkg-alt-note" type="text" value="${escapeHtml(altObj.lodgingNote || '')}" placeholder="Gradual elevation scheduling allows your body time to acclimatise before reaching the highest section of the itinerary.">
             </div>
           </div>
 
-          <div class="pkg-section-box">
-            <div class="pkg-section-head"><h4>Section 8 — Weather &amp; Seasonal Guide (#section-weather)</h4></div>
+          <!-- Section 8: Weather & Best Time -->
+          <div class="admin-section-card">
+            <div class="pkg-section-head" style="margin-bottom: 12px;">
+              <div>
+                <div class="admin-itin-title-wrap">
+                  <h4>
+                    Section 8 — Weather &amp; Best Time (#section-weather)
+                    <span class="admin-itin-count-pill" id="pkg-w-count-pill">${normalizeArray(weatherObj.seasonalTable).length} Seasons</span>
+                  </h4>
+                </div>
+                <div class="admin-section-accent-bar"></div>
+              </div>
+              <div style="display:flex; gap:8px; flex-wrap:wrap;">
+                <button type="button" id="pkg-fill-4-seasons" class="btn btn-outline btn-sm">Fill 4 Standard Seasons</button>
+                <button type="button" id="pkg-add-scard" class="btn btn-outline btn-sm">+ Add Quick Card</button>
+              </div>
+            </div>
+
             <div class="form-row-2">
-              <div class="form-field"><label>Weather Section Heading</label><input id="pkg-w-title" type="text" value="${escapeHtml(weatherObj.sectionTitle || '')}"></div>
-              <div class="form-field"><label>Weather Section Intro</label><input id="pkg-w-intro" type="text" value="${escapeHtml(weatherObj.intro || '')}"></div>
+              <div class="form-field"><label>Weather Section Heading</label><input id="pkg-w-title" type="text" value="${escapeHtml(weatherObj.sectionTitle || '')}" placeholder="Weather and Best Time for ${escapeHtml(pkg ? pkg.title : 'Trek')}"></div>
+              <div class="form-field"><label>Climate Region Label (Visualizer)</label><input id="pkg-w-region-title" type="text" value="${escapeHtml(weatherObj.regionTitle || '')}" placeholder="Ganesh Himal / Regional Climate"></div>
             </div>
-            <div class="pkg-section-head" style="margin-top:10px;">
-              <h4>4 Seasonal Quick Cards</h4>
-              <button type="button" id="pkg-add-scard" class="btn btn-outline btn-sm">+ Add Season Card</button>
+            <div class="form-field" style="margin-top:8px;">
+              <label>Weather Section Intro</label>
+              <textarea id="pkg-w-intro" rows="2" placeholder="Spring, from March to May, and autumn, from September to November, generally provide the most favourable walking conditions...">${escapeHtml(weatherObj.intro || '')}</textarea>
             </div>
-            <div id="pkg-scards-list" class="pkg-repeater-list">
+
+            <!-- 4 Seasonal Quick Stat Cards (Mirrors .alt-stats-grid ribbon) -->
+            <div id="pkg-scards-list" class="admin-alt-stats-grid" style="margin-top:14px;">
               ${normalizeArray(weatherObj.seasonCards).map((sc, i) => renderSeasonCardHtml(sc, i)).join('')}
             </div>
-            <div class="pkg-section-head" style="margin-top:10px;">
-              <h4>Seasonal Weather Table</h4>
-              <button type="button" id="pkg-add-wrow" class="btn btn-outline btn-sm">+ Add Table Row</button>
+
+            <!-- Interactive Temperature & Climate Visualizer Preview Card -->
+            <div class="admin-alt-chart-card">
+              <div class="admin-alt-chart-head">
+                <div>
+                  <h5 class="admin-alt-chart-title">
+                    <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="#1A96C8" stroke-width="2.2"><path d="M14 14.76V3.5a2.5 2.5 0 0 0-5 0v11.26a4.5 4.5 0 1 0 5 0z"/></svg>
+                    <span>Interactive Temperature &amp; Climate Visualizer (Preview)</span>
+                  </h5>
+                  <p class="admin-alt-chart-sub">Monthly regional temperature range &amp; daily elevation cooling profile.</p>
+                </div>
+                <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+                  <button type="button" id="pkg-w-sync-daily" class="btn btn-outline btn-sm">Sync Daily Temps from Altitude</button>
+                  <span style="font-size:0.76rem; font-weight:700; color:#059669; background:#ECFDF5; border:1px solid #A7F3D0; padding:4px 11px; border-radius:999px;">Optimal: Spring &amp; Autumn</span>
+                </div>
+              </div>
+              <div id="pkg-weather-svg-preview" class="admin-alt-svg-wrap"></div>
             </div>
-            <div id="pkg-wtable-list">${normalizeArray(weatherObj.seasonalTable).map((r) => renderSeasonalTableRowHtml(r)).join('')}</div>
-            <div class="form-row-2" style="margin-top:10px;">
-              <div class="form-field"><label>How Weather Changes Title</label><input id="pkg-w-rctitle" type="text" value="${escapeHtml(weatherObj.routeChangeTitle || '')}"></div>
-              <div class="form-field"><label>Which Season to Choose Title</label><input id="pkg-w-bstitle" type="text" value="${escapeHtml(weatherObj.bestSeasonTitle || '')}"></div>
+
+            <!-- Seasonal Weather Conditions (Mirrors Ruby Valley 4-Card Color-Accented Grid) -->
+            <div class="admin-weather-seasons-box">
+              <div class="pkg-section-head" style="margin-bottom:4px;">
+                <h4 style="display:flex; align-items:center; gap:9px; margin:0; color:#0E3458; font-size:1rem;">
+                  <span style="display:inline-flex; width:30px; height:30px; border-radius:8px; background:#EFF8FC; color:#1A96C8; align-items:center; justify-content:center;">
+                    <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><circle cx="12" cy="12" r="5"/><line x1="12" y1="1" x2="12" y2="3"/><line x1="12" y1="21" x2="12" y2="23"/><line x1="4.22" y1="4.22" x2="5.64" y2="5.64"/><line x1="18.36" y1="18.36" x2="19.78" y2="19.78"/><line x1="1" y1="12" x2="3" y2="12"/><line x1="21" y1="12" x2="23" y2="12"/></svg>
+                  </span>
+                  <span>Seasonal Weather Conditions</span>
+                </h4>
+                <div style="display:flex; align-items:center; gap:8px;">
+                  <span style="font-size:0.74rem; font-weight:700; color:#0E3458; background:#E0F2FE; border:1px solid #BAE6FD; padding:3px 10px; border-radius:999px;">Year-Round Climate Patterns</span>
+                  <button type="button" id="pkg-add-wrow" class="btn btn-primary btn-sm">+ Add Season Card</button>
+                </div>
+              </div>
+              <div id="pkg-wtable-list" class="admin-season-cond-grid">
+                ${normalizeArray(weatherObj.seasonalTable).map((r, i) => renderSeasonalTableRowHtml(r, i)).join('')}
+              </div>
             </div>
-            <div class="form-row-2" style="margin-top:8px;">
-              <div class="form-field"><label>How Weather Changes Copy</label><textarea id="pkg-w-rctext" rows="2">${escapeHtml(weatherObj.routeChangeText || '')}</textarea></div>
-              <div class="form-field"><label>Which Season to Choose Copy</label><textarea id="pkg-w-bstext" rows="2">${escapeHtml(weatherObj.bestSeasonText || '')}</textarea></div>
+
+            <!-- 2-Column Comparative Weather Advice Cards -->
+            <div class="admin-weather-advice-grid">
+              <div class="admin-advice-card">
+                <div class="admin-advice-head">
+                  <span class="admin-advice-icon" style="background:#E0F2FE; color:#1A96C8;">
+                    <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M17.5 19H9a7 7 0 1 1 6.71-9h1.79a4.5 4.5 0 1 1 0 9Z"/></svg>
+                  </span>
+                  <div style="flex:1; min-width:0;">
+                    <input id="pkg-w-rctitle" type="text" value="${escapeHtml(weatherObj.routeChangeTitle || '')}" placeholder="How Weather Changes Along the Route">
+                  </div>
+                </div>
+                <div class="admin-advice-callout sky">
+                  <textarea id="pkg-w-rctext" rows="3" placeholder="Explain temperature shifts from lower valleys to high passes...">${escapeHtml(weatherObj.routeChangeText || '')}</textarea>
+                </div>
+                <div class="admin-advice-tip">
+                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#1A96C8" stroke-width="2" style="flex-shrink:0;"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
+                  <input id="pkg-w-tip1" type="text" value="${escapeHtml(weatherObj.routeChangeTip || '')}" placeholder="Daypack Tip (e.g. Carry windproof outer shells and thermal layers for high passes.)">
+                </div>
+              </div>
+
+              <div class="admin-advice-card">
+                <div class="admin-advice-head">
+                  <span class="admin-advice-icon" style="background:#ECFDF5; color:#10B981;">
+                    <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><polygon points="16.24 7.76 14.12 14.12 7.76 16.24 9.88 9.88 16.24 7.76"/></svg>
+                  </span>
+                  <div style="flex:1; min-width:0;">
+                    <input id="pkg-w-bstitle" type="text" value="${escapeHtml(weatherObj.bestSeasonTitle || '')}" placeholder="Which Season Should You Choose?">
+                  </div>
+                </div>
+                <div class="admin-advice-callout emerald">
+                  <textarea id="pkg-w-bstext" rows="3" placeholder="Recommend Spring vs Autumn vs Winter/Monsoon based on traveller priorities...">${escapeHtml(weatherObj.bestSeasonText || '')}</textarea>
+                </div>
+                <div class="admin-advice-tip">
+                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#1A96C8" stroke-width="2" style="flex-shrink:0;"><circle cx="12" cy="12" r="10"/><line x1="12" y1="16" x2="12" y2="12"/><line x1="12" y1="8" x2="12.01" y2="8"/></svg>
+                  <input id="pkg-w-tip2" type="text" value="${escapeHtml(weatherObj.bestSeasonTip || '')}" placeholder="Specialist Tip (e.g. Contact our team for real-time pass and trail conditions.)">
+                </div>
+              </div>
             </div>
           </div>
         </div>
 
-        <!-- TAB 8: FAQs, Recommendations & SEO -->
+        <!-- TAB 8: FAQs, Recommendations & SEO (Mirrors #section-faqs & .you-might-like-section) -->
         <div class="pkg-tab-pane" data-pane="faqs">
-          <div class="pkg-section-box">
-            <div class="pkg-section-head">
-              <h4>Frequently Asked Questions (${faqs.length})</h4>
-              <button type="button" id="pkg-add-faq" class="btn btn-primary btn-sm">+ Add FAQ</button>
+          <!-- Section 11 — Categorized FAQs -->
+          <div class="admin-faq-shell">
+            <div class="pkg-section-head" style="margin-bottom:4px;">
+              <div>
+                <h4 class="admin-faq-accent-title">
+                  <span class="admin-faq-accent-bar"></span>
+                  <span>${escapeHtml(pkg ? pkg.title : 'Trek')} FAQs</span>
+                  <span class="admin-itin-count-pill" id="pkg-faqs-count-pill">${faqs.length} ${faqs.length === 1 ? 'FAQ' : 'FAQs'}</span>
+                </h4>
+              </div>
+              <div style="display:flex; gap:8px; flex-wrap:wrap;">
+                <button type="button" id="pkg-fill-standard-faqs" class="btn btn-outline btn-sm">Fill Standard FAQs</button>
+                <button type="button" id="pkg-add-faq" class="btn btn-primary btn-sm">+ Add FAQ</button>
+              </div>
             </div>
-            <div id="pkg-faqs-list" class="pkg-repeater-list">
-              ${faqs.map((f, i) => renderFaqRowHtml(f, i, tagsMeta.faqCategories)).join('')}
+
+            <div class="admin-faq-layout">
+              <!-- Left Sidebar Category Card (Mirrors .faq-sidebar-card) -->
+              <aside class="admin-faq-sidebar-card">
+                <div class="admin-faq-category-nav" id="pkg-faq-cat-nav">
+                  <button type="button" class="admin-faq-cat-btn" data-faq-cat="ALL" aria-pressed="false">
+                    <span class="admin-faq-cat-icon">
+                      <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="14" y="14" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/></svg>
+                    </span>
+                    <span class="admin-faq-cat-label">All Categories</span>
+                    <span class="admin-faq-cat-badge" data-faq-count="ALL">${faqs.length}</span>
+                  </button>
+                  ${faqCatsState.map((cat, idx) => {
+                    const count = faqs.filter((f) => (f.category || 'GENERAL') === cat.enumKey).length;
+                    return `
+                      <button type="button" class="admin-faq-cat-btn ${idx === 0 ? 'active' : ''}" data-faq-cat="${cat.enumKey}" aria-pressed="${idx === 0 ? 'true' : 'false'}">
+                        <span class="admin-faq-cat-icon">${cat.icon}</span>
+                        <span class="admin-faq-cat-label" data-faq-sidebar-label="${cat.enumKey}">${escapeHtml(cat.label)}</span>
+                        <span class="admin-faq-cat-badge" data-faq-count="${cat.enumKey}">${count}</span>
+                      </button>`;
+                  }).join('')}
+                </div>
+
+                <div class="admin-faq-labels-box">
+                  <button type="button" class="admin-faq-labels-toggle" id="pkg-faq-labels-toggle" aria-expanded="false">
+                    <span>Customize Category Labels</span>
+                    <span>&#9662;</span>
+                  </button>
+                  <div class="admin-faq-labels-inputs hidden" id="pkg-faq-cat-labels-wrap">
+                    ${faqCatsState.map((cat) => `
+                      <label class="admin-faq-label-row">
+                        <span>${cat.enumKey}</span>
+                        <input type="text" data-faq-cat-label-input="${cat.enumKey}" value="${escapeHtml(cat.label)}">
+                      </label>`).join('')}
+                  </div>
+                </div>
+              </aside>
+
+              <!-- Right Main Panel (Mirrors .faq-main-panel) -->
+              <div class="admin-faq-main-panel">
+                <div class="admin-faq-panel-header">
+                  <h5 class="admin-faq-active-title">
+                    <span id="pkg-faq-active-cat-title">${escapeHtml(faqCatsState[0].label)}</span>
+                    <span class="admin-itin-count-pill" id="pkg-faq-panel-count">${faqs.filter((f) => (f.category || 'GENERAL') === 'GENERAL').length} items</span>
+                  </h5>
+                  <div class="admin-faq-panel-actions">
+                    <button type="button" class="admin-faq-expand-btn" id="pkg-faq-expand-all">Expand All</button>
+                    <button type="button" class="btn btn-outline btn-sm" id="pkg-faq-add-in-cat">+ Add in Category</button>
+                  </div>
+                </div>
+                <div id="pkg-faqs-list" class="admin-faq-list">
+                  ${faqs.map((f, i) => renderFaqRowHtml(f, i, faqCatsState, i === 0)).join('')}
+                </div>
+                <div id="pkg-faq-empty-state" class="admin-faq-empty hidden">
+                  <p style="margin:0 0 10px 0;">No FAQs in this category yet.</p>
+                  <button type="button" class="btn btn-outline btn-sm" id="pkg-faq-empty-add">+ Add FAQ to this Category</button>
+                </div>
+              </div>
             </div>
           </div>
 
-          <div class="pkg-section-box">
-            <div class="pkg-section-head"><h4>You Might Also Like — Recommended Packages (max 4)</h4></div>
-            <div class="pkg-chip-grid" id="pkg-recs-grid">
-              ${state.options.packages.filter((p) => !pkg || p.id !== pkg.id).map((p) => `
-                <label class="pkg-chip-option">
-                  <input type="checkbox" value="${p.id}" ${recommendedIds.has(p.id) ? 'checked' : ''} style="width:auto;">
-                  <span>${escapeHtml(p.title)} (${p.durationDays}d)</span>
-                </label>`).join('')}
+          <!-- Section 12 — You Might Also Like (.you-might-like-section mirror) -->
+          <div class="admin-yml-shell">
+            <div class="admin-yml-header">
+              <div>
+                <span class="admin-yml-pill-tag">MORE ADVENTURES</span>
+                <div class="admin-yml-title-row">
+                  <span class="admin-yml-accent-bar"></span>
+                  <h4 class="admin-yml-title">You Might Also Like</h4>
+                  <span class="admin-itin-count-pill" id="pkg-yml-count-pill">${selectedRecIds.length} / 4 Selected</span>
+                </div>
+                <p class="admin-yml-subtitle">Consider these curated journeys in the Himalayas if you want an alternative pace, duration, or regional corridor. Remaining empty slots auto-fill from featured published packages.</p>
+              </div>
+              <button type="button" id="pkg-yml-clear-btn" class="btn btn-outline btn-sm">Clear Selection</button>
+            </div>
+
+            <!-- Live 4-Card Visual Preview Grid -->
+            <div class="admin-yml-preview-grid" id="pkg-yml-preview-grid"></div>
+
+            <!-- Searchable Package Selector -->
+            <div class="admin-yml-picker">
+              <div class="admin-yml-picker-toolbar">
+                <input type="search" id="pkg-yml-search" placeholder="Search packages by title, slug, or region...">
+                <div class="admin-dep-month-tabs" id="pkg-yml-type-tabs">
+                  <button type="button" class="admin-dep-month-btn active" data-yml-type="ALL">ALL</button>
+                  <button type="button" class="admin-dep-month-btn" data-yml-type="TREK">TREK</button>
+                  <button type="button" class="admin-dep-month-btn" data-yml-type="TOUR">TOUR</button>
+                  <button type="button" class="admin-dep-month-btn" data-yml-type="PEAK_CLIMB">PEAK CLIMB</button>
+                </div>
+              </div>
+              <div class="admin-yml-options-grid" id="pkg-recs-grid"></div>
             </div>
           </div>
 
-          <div class="pkg-section-box">
-            <div class="pkg-section-head"><h4>SEO &amp; OpenGraph Metadata</h4></div>
+          <!-- SEO & OpenGraph Metadata + Live SERP Snippet Preview -->
+          <div class="admin-section-card">
+            <div class="pkg-section-head" style="margin-bottom:12px;">
+              <div class="admin-itin-title-wrap">
+                <h4>SEO, Canonical &amp; OpenGraph Metadata</h4>
+              </div>
+            </div>
             <div class="form-row-2">
-              <div class="form-field"><label>SEO Meta Title</label><input id="pkg-seo-title" type="text" value="${escapeHtml(pkg && pkg.seo ? pkg.seo.metaTitle : '')}"></div>
-              <div class="form-field"><label>Canonical URL</label><input id="pkg-seo-canon" type="text" value="${escapeHtml(pkg && pkg.seo ? (pkg.seo.canonicalUrl || '') : '')}" placeholder="https://www.igloohimalayatreks.com/..."></div>
+              <div class="form-field">
+                <label>SEO Meta Title <span class="admin-seo-char-badge" id="pkg-seo-title-count">0 / 60</span></label>
+                <input id="pkg-seo-title" type="text" value="${escapeHtml(pkg && pkg.seo ? pkg.seo.metaTitle : '')}" placeholder="e.g. Ruby Valley Heritage Trail — 9 Days — Igloo Himalaya Treks">
+              </div>
+              <div class="form-field">
+                <label>Canonical URL</label>
+                <input id="pkg-seo-canon" type="text" value="${escapeHtml(pkg && pkg.seo ? (pkg.seo.canonicalUrl || '') : '')}" placeholder="https://www.igloohimalayatreks.com/trek/...">
+              </div>
             </div>
-            <div class="form-row-2" style="margin-top:8px;">
-              <div class="form-field"><label>SEO Meta Description</label><textarea id="pkg-seo-desc" rows="2">${escapeHtml(pkg && pkg.seo ? (pkg.seo.metaDescription || '') : '')}</textarea></div>
-              <div class="form-field"><label>Keywords</label><textarea id="pkg-seo-kw" rows="2">${escapeHtml(pkg && pkg.seo ? (pkg.seo.keywords || '') : '')}</textarea></div>
+            <div class="form-row-2" style="margin-top:10px;">
+              <div class="form-field">
+                <label>SEO Meta Description <span class="admin-seo-char-badge" id="pkg-seo-desc-count">0 / 160</span></label>
+                <textarea id="pkg-seo-desc" rows="2" placeholder="Concise search summary (120–160 characters recommended)...">${escapeHtml(pkg && pkg.seo ? (pkg.seo.metaDescription || '') : '')}</textarea>
+              </div>
+              <div class="form-field">
+                <label>Keywords</label>
+                <textarea id="pkg-seo-kw" rows="2" placeholder="ruby valley trek, ganesh himal trek, tamang heritage trail">${escapeHtml(pkg && pkg.seo ? (pkg.seo.keywords || '') : '')}</textarea>
+              </div>
+            </div>
+            <div class="admin-seo-preview-box">
+              <div class="admin-seo-preview-kicker">Google Search Snippet Preview</div>
+              <div class="admin-seo-serp-url" id="pkg-seo-serp-url">https://www.igloohimalayatreks.com/...</div>
+              <div class="admin-seo-serp-title" id="pkg-seo-serp-title">${escapeHtml((pkg && pkg.seo && pkg.seo.metaTitle) || (pkg ? pkg.title : 'Package Title'))}</div>
+              <div class="admin-seo-serp-desc" id="pkg-seo-serp-desc">${escapeHtml((pkg && pkg.seo && pkg.seo.metaDescription) || (pkg && pkg.heroSummary) || 'Meta description preview will appear here...')}</div>
             </div>
           </div>
         </div>
@@ -1193,6 +2016,9 @@ export async function renderPackagesModule(container, { hasPerm }) {
     const refreshTabBadges = () => {
       const setTxt = (id, txt) => { const el = document.getElementById(id); if (el) el.textContent = txt; };
       const heroFilled = Array.from(bodyEl.querySelectorAll('[data-hero-slot] input[data-k="imageUrl"]')).filter((i) => i.value.trim()).length;
+      const extraGalCount = bodyEl.querySelectorAll('#pkg-extra-gallery-grid [data-extra-gal-row] input[data-k="imageUrl"]').length
+        ? Array.from(bodyEl.querySelectorAll('#pkg-extra-gallery-grid [data-extra-gal-row] input[data-k="imageUrl"]')).filter((i) => i.value.trim()).length
+        : 0;
       const factCount = bodyEl.querySelectorAll('[data-fact-row]').length;
       const hlCount = bodyEl.querySelectorAll('[data-highlight-row]').length;
       const whyCount = bodyEl.querySelectorAll('[data-why-row]').length;
@@ -1202,7 +2028,9 @@ export async function renderPackagesModule(container, { hasPerm }) {
       const tierCount = bodyEl.querySelectorAll('[data-tier-row]').length;
       const depCount = bodyEl.querySelectorAll('[data-dep-row]').length;
       const packCatCount = bodyEl.querySelectorAll('[data-pack-cat]').length;
-      setTxt('tab-badge-hero', `${heroFilled}/5`);
+      setTxt('tab-badge-hero', extraGalCount > 0 ? `${heroFilled}/5+${extraGalCount}` : `${heroFilled}/5`);
+      setTxt('pkg-hero-count-pill', extraGalCount > 0 ? `${heroFilled}/5 Hero + ${extraGalCount} Gallery` : `${heroFilled}/5 Images`);
+      setTxt('pkg-extra-gal-count-pill', `${extraGalCount} ${extraGalCount === 1 ? 'Photo' : 'Photos'}`);
       setTxt('tab-badge-facts', String(factCount));
       setTxt('pkg-facts-count-pill', `${factCount} ${factCount === 1 ? 'Fact' : 'Facts'}`);
       setTxt('pkg-hl-count-pill', `${hlCount} ${hlCount === 1 ? 'Item' : 'Items'}`);
@@ -1216,8 +2044,16 @@ export async function renderPackagesModule(container, { hasPerm }) {
       setTxt('pkg-tiers-count-pill', `${tierCount} ${tierCount === 1 ? 'Tier' : 'Tiers'}`);
       setTxt('pkg-deps-count-pill', `${depCount} ${depCount === 1 ? 'Departure' : 'Departures'}`);
       setTxt('pkg-pack-count-pill', `${packCatCount} ${packCatCount === 1 ? 'Category' : 'Categories'}`);
-      setTxt('tab-badge-details', String(bodyEl.querySelectorAll('[data-detail-row]').length));
-      setTxt('tab-badge-faqs', String(bodyEl.querySelectorAll('[data-faq-row]').length));
+      const detailCount = bodyEl.querySelectorAll('[data-detail-row]').length;
+      const altStopCount = bodyEl.querySelectorAll('[data-alt-row]').length;
+      const seasonRowCount = bodyEl.querySelectorAll('[data-wtable-row]').length;
+      setTxt('tab-badge-details', String(detailCount));
+      setTxt('pkg-rb-count-pill', `${detailCount} ${detailCount === 1 ? 'Topic' : 'Topics'}`);
+      setTxt('pkg-alt-count-pill', `${altStopCount} ${altStopCount === 1 ? 'Stop' : 'Stops'}`);
+      setTxt('pkg-w-count-pill', `${seasonRowCount} ${seasonRowCount === 1 ? 'Season' : 'Seasons'}`);
+      const faqCount = bodyEl.querySelectorAll('[data-faq-row]').length;
+      setTxt('tab-badge-faqs', String(faqCount));
+      setTxt('pkg-faqs-count-pill', `${faqCount} ${faqCount === 1 ? 'FAQ' : 'FAQs'}`);
     };
 
     const syncDayCardHeader = (card) => {
@@ -1301,11 +2137,25 @@ export async function renderPackagesModule(container, { hasPerm }) {
         const sbTiers = document.getElementById('pkg-sidebar-tiers-list');
         if (sbTiers && sbTiers.children.length === 0) {
           sbTiers.innerHTML = [
-            { title: '1 person (Solo)', text: `USD ${Math.round(curPrice * 1.15).toLocaleString()} / person` },
-            { title: '2–4 people', text: `USD ${curPrice.toLocaleString()} / person` },
-            { title: '5–9 people', text: `USD ${Math.round(curPrice * 0.92).toLocaleString()} / person` }
-          ].map((t, i) => renderSimplePairHtml('data-sidebar-tier-row', t, i, 'Group Label', 'Price Text')).join('');
+            { label: '1 person (Solo Traveller)', price: `USD ${Math.round(curPrice * 1.15).toLocaleString()} / person` },
+            { label: '2–4 people', price: `USD ${curPrice.toLocaleString()} / person` },
+            { label: '5–9 people', price: `USD ${Math.round(curPrice * 0.92).toLocaleString()} / person (Best Rate)` },
+            { label: 'Other group sizes (10+)', price: 'Request a quote' }
+          ].map((t) => renderSidebarTierRowHtml(t)).join('');
         }
+
+        const sbBulletsList = document.getElementById('pkg-sidebar-bullets-list');
+        if (sbBulletsList && sbBulletsList.children.length === 0) {
+          const defaultBullets = [
+            'Trek Leading by well trained Team',
+            'Hassle-Free & Instant Booking',
+            '100% Customers Satisfaction',
+            'Reasonable Price & Best Service',
+            'No Hidden Cost & Secure Payment'
+          ];
+          sbBulletsList.innerHTML = defaultBullets.map((b) => renderSidebarBulletRowHtml(b)).join('');
+        }
+        bodyEl.dispatchEvent(new CustomEvent('pkg:tab1-refresh'));
 
         const packCats = document.getElementById('pkg-pack-cats-list');
         if (packCats && packCats.children.length === 0) {
@@ -1406,11 +2256,16 @@ export async function renderPackagesModule(container, { hasPerm }) {
             document.getElementById('pkg-tiers-list').innerHTML = srcPricing.tiers.map((t, i) => renderTierRowHtml(t, i)).join('');
           }
           if (document.getElementById('pkg-sidebar-tiers-list').children.length === 0 && srcPricing.sidebarTiers.length) {
-            document.getElementById('pkg-sidebar-tiers-list').innerHTML = srcPricing.sidebarTiers.map((t, i) => renderSimplePairHtml('data-sidebar-tier-row', { title: t.label, text: t.price }, i, 'Group Label', 'Price Text')).join('');
+            document.getElementById('pkg-sidebar-tiers-list').innerHTML = srcPricing.sidebarTiers.map((t) => renderSidebarTierRowHtml(t)).join('');
           }
           if (!document.getElementById('pkg-sidebar-bullets').value.trim() && srcPricing.sidebarBullets.length) {
             document.getElementById('pkg-sidebar-bullets').value = srcPricing.sidebarBullets.join('\n');
+            const sbBulletsList = document.getElementById('pkg-sidebar-bullets-list');
+            if (sbBulletsList && sbBulletsList.children.length === 0) {
+              sbBulletsList.innerHTML = srcPricing.sidebarBullets.map((b) => renderSidebarBulletRowHtml(b)).join('');
+            }
           }
+          bodyEl.dispatchEvent(new CustomEvent('pkg:tab1-refresh'));
           if (document.getElementById('pkg-deps-list').children.length === 0 && normalizeArray(src.departureDatesJson).length) {
             document.getElementById('pkg-deps-list').innerHTML = src.departureDatesJson.map((d, i) => renderDepartureRowHtml(d, i)).join('');
           }
@@ -1423,22 +2278,52 @@ export async function renderPackagesModule(container, { hasPerm }) {
 
           if (document.getElementById('pkg-details-list').children.length === 0 && srcRb.items.length) {
             const detHost = document.getElementById('pkg-details-list');
-            detHost.innerHTML = srcRb.items.map((t, i) => renderDetailTopicHtml(t, i)).join('');
+            detHost.innerHTML = srcRb.items.map((t, i) => renderDetailTopicHtml(t, i, i === 0)).join('');
             mountCompactEditors(detHost);
+          }
+          if (document.getElementById('pkg-alt-table-list').children.length === 0 && normalizeArray(srcAlt.overnightTable).length) {
+            document.getElementById('pkg-alt-table-list').innerHTML = srcAlt.overnightTable.map((r) => renderAltTableRowHtml(r)).join('');
+          }
+          if (document.getElementById('pkg-hp-list').children.length === 0 && normalizeArray(srcAlt.higherPlaces).length) {
+            document.getElementById('pkg-hp-list').innerHTML = srcAlt.higherPlaces.map((hp, i) => renderHigherPlaceRowHtml(hp, i)).join('');
+          }
+          if (document.getElementById('pkg-alt-note') && !document.getElementById('pkg-alt-note').value.trim() && srcAlt.lodgingNote) {
+            document.getElementById('pkg-alt-note').value = srcAlt.lodgingNote;
           }
           if (document.getElementById('pkg-scards-list').children.length === 0 && normalizeArray(srcWeather.seasonCards).length) {
             document.getElementById('pkg-scards-list').innerHTML = srcWeather.seasonCards.map((sc, i) => renderSeasonCardHtml(sc, i)).join('');
           }
           if (document.getElementById('pkg-wtable-list').children.length === 0 && normalizeArray(srcWeather.seasonalTable).length) {
-            document.getElementById('pkg-wtable-list').innerHTML = srcWeather.seasonalTable.map((r) => renderSeasonalTableRowHtml(r)).join('');
+            document.getElementById('pkg-wtable-list').innerHTML = srcWeather.seasonalTable.map((r, i) => renderSeasonalTableRowHtml(r, i)).join('');
+          }
+          if (document.getElementById('pkg-w-rctitle') && !document.getElementById('pkg-w-rctitle').value.trim() && srcWeather.routeChangeTitle) {
+            document.getElementById('pkg-w-rctitle').value = srcWeather.routeChangeTitle;
+          }
+          if (document.getElementById('pkg-w-rctext') && !document.getElementById('pkg-w-rctext').value.trim() && srcWeather.routeChangeText) {
+            document.getElementById('pkg-w-rctext').value = srcWeather.routeChangeText;
+          }
+          if (document.getElementById('pkg-w-tip1') && !document.getElementById('pkg-w-tip1').value.trim() && srcWeather.routeChangeTip) {
+            document.getElementById('pkg-w-tip1').value = srcWeather.routeChangeTip;
+          }
+          if (document.getElementById('pkg-w-bstitle') && !document.getElementById('pkg-w-bstitle').value.trim() && srcWeather.bestSeasonTitle) {
+            document.getElementById('pkg-w-bstitle').value = srcWeather.bestSeasonTitle;
+          }
+          if (document.getElementById('pkg-w-bstext') && !document.getElementById('pkg-w-bstext').value.trim() && srcWeather.bestSeasonText) {
+            document.getElementById('pkg-w-bstext').value = srcWeather.bestSeasonText;
+          }
+          if (document.getElementById('pkg-w-tip2') && !document.getElementById('pkg-w-tip2').value.trim() && srcWeather.bestSeasonTip) {
+            document.getElementById('pkg-w-tip2').value = srcWeather.bestSeasonTip;
           }
           if (document.getElementById('pkg-faqs-list').children.length === 0 && normalizeArray(src.faqs).length) {
             const faqsHost = document.getElementById('pkg-faqs-list');
-            faqsHost.innerHTML = src.faqs.map((f, i) => renderFaqRowHtml(f, i, srcTags.faqCategories)).join('');
+            faqsHost.innerHTML = src.faqs.map((f, i) => renderFaqRowHtml(f, i, faqCatsState, i === 0)).join('');
             mountCompactEditors(faqsHost);
           }
 
           refreshTabBadges();
+          bodyEl.dispatchEvent(new CustomEvent('pkg:hero-refresh'));
+          bodyEl.dispatchEvent(new CustomEvent('pkg:tab7-refresh'));
+          bodyEl.dispatchEvent(new CustomEvent('pkg:tab8-refresh'));
           showToast(`Imported empty template sections from "${src.title}"`, 'success');
         } catch (err) {
           showToast(err.message, 'error');
@@ -1464,9 +2349,78 @@ export async function renderPackagesModule(container, { hasPerm }) {
     bodyEl.onclick = (e) => {
       const remCard = e.target.closest('.pkg-remove-row');
       if (remCard) {
-        const card = remCard.closest('.pkg-repeater-card, .admin-itin-card, .admin-fact-card, .admin-highlight-item, .admin-why-card, .admin-inc-exc-card, .admin-tier-card, .admin-dep-row, .admin-pack-cat-card');
+        const card = remCard.closest('.pkg-repeater-card, .admin-itin-card, .admin-fact-card, .admin-highlight-item, .admin-why-card, .admin-inc-exc-card, .admin-tier-card, .admin-dep-row, .admin-pack-cat-card, .admin-detail-card, .admin-hp-card, .admin-alt-stat-card, .admin-faq-item, .admin-sb-tier-row, .admin-sb-bullet-row');
         if (card) card.remove();
         refreshTabBadges();
+        bodyEl.dispatchEvent(new CustomEvent('pkg:tab1-refresh'));
+        bodyEl.dispatchEvent(new CustomEvent('pkg:tab7-refresh'));
+        bodyEl.dispatchEvent(new CustomEvent('pkg:tab8-refresh'));
+        return;
+      }
+      const sbTierUp = e.target.closest('.admin-sb-tier-up');
+      if (sbTierUp) {
+        const row = sbTierUp.closest('.admin-sb-tier-row');
+        if (row && row.previousElementSibling) {
+          row.parentNode.insertBefore(row, row.previousElementSibling);
+          bodyEl.dispatchEvent(new CustomEvent('pkg:tab1-refresh'));
+        }
+        return;
+      }
+      const sbTierDown = e.target.closest('.admin-sb-tier-down');
+      if (sbTierDown) {
+        const row = sbTierDown.closest('.admin-sb-tier-row');
+        if (row && row.nextElementSibling) {
+          row.parentNode.insertBefore(row.nextElementSibling, row);
+          bodyEl.dispatchEvent(new CustomEvent('pkg:tab1-refresh'));
+        }
+        return;
+      }
+      const sbBulletUp = e.target.closest('.admin-sb-bullet-up');
+      if (sbBulletUp) {
+        const row = sbBulletUp.closest('.admin-sb-bullet-row');
+        if (row && row.previousElementSibling) {
+          row.parentNode.insertBefore(row, row.previousElementSibling);
+          bodyEl.dispatchEvent(new CustomEvent('pkg:tab1-refresh'));
+        }
+        return;
+      }
+      const sbBulletDown = e.target.closest('.admin-sb-bullet-down');
+      if (sbBulletDown) {
+        const row = sbBulletDown.closest('.admin-sb-bullet-row');
+        if (row && row.nextElementSibling) {
+          row.parentNode.insertBefore(row.nextElementSibling, row);
+          bodyEl.dispatchEvent(new CustomEvent('pkg:tab1-refresh'));
+        }
+        return;
+      }
+      const faqUp = e.target.closest('.admin-faq-up');
+      if (faqUp) {
+        const card = faqUp.closest('.admin-faq-item');
+        if (card) {
+          let prev = card.previousElementSibling;
+          while (prev && prev.classList.contains('is-hidden-cat')) prev = prev.previousElementSibling;
+          if (prev) card.parentNode.insertBefore(card, prev);
+        }
+        return;
+      }
+      const faqDown = e.target.closest('.admin-faq-down');
+      if (faqDown) {
+        const card = faqDown.closest('.admin-faq-item');
+        if (card) {
+          let next = card.nextElementSibling;
+          while (next && next.classList.contains('is-hidden-cat')) next = next.nextElementSibling;
+          if (next) card.parentNode.insertBefore(next, card);
+        }
+        return;
+      }
+      const faqHeader = e.target.closest('.admin-faq-item-header');
+      if (faqHeader && !e.target.closest('.admin-itin-mini-btn')) {
+        const card = faqHeader.closest('.admin-faq-item');
+        if (card) {
+          const open = card.classList.toggle('is-open');
+          faqHeader.setAttribute('aria-expanded', open ? 'true' : 'false');
+          bodyEl.dispatchEvent(new CustomEvent('pkg:tab8-refresh'));
+        }
         return;
       }
       const moveUp = e.target.closest('.admin-itin-up');
@@ -1482,6 +2436,49 @@ export async function renderPackagesModule(container, { hasPerm }) {
         const card = moveDown.closest('.admin-itin-card');
         if (card && card.nextElementSibling) {
           card.parentNode.insertBefore(card.nextElementSibling, card);
+        }
+        return;
+      }
+      const detailUp = e.target.closest('.admin-detail-up');
+      if (detailUp) {
+        const card = detailUp.closest('.admin-detail-card');
+        if (card && card.previousElementSibling) {
+          card.parentNode.insertBefore(card, card.previousElementSibling);
+        }
+        return;
+      }
+      const detailDown = e.target.closest('.admin-detail-down');
+      if (detailDown) {
+        const card = detailDown.closest('.admin-detail-card');
+        if (card && card.nextElementSibling) {
+          card.parentNode.insertBefore(card.nextElementSibling, card);
+        }
+        return;
+      }
+      const detailHeader = e.target.closest('.admin-detail-header');
+      if (detailHeader && !e.target.closest('.admin-itin-mini-btn')) {
+        const card = detailHeader.closest('.admin-detail-card');
+        if (card) {
+          const open = card.classList.toggle('is-open');
+          detailHeader.setAttribute('aria-expanded', open ? 'true' : 'false');
+        }
+        return;
+      }
+      const altUp = e.target.closest('.admin-alt-up');
+      if (altUp) {
+        const row = altUp.closest('.admin-alt-row');
+        if (row && row.previousElementSibling) {
+          row.parentNode.insertBefore(row, row.previousElementSibling);
+          bodyEl.dispatchEvent(new CustomEvent('pkg:tab7-refresh'));
+        }
+        return;
+      }
+      const altDown = e.target.closest('.admin-alt-down');
+      if (altDown) {
+        const row = altDown.closest('.admin-alt-row');
+        if (row && row.nextElementSibling) {
+          row.parentNode.insertBefore(row.nextElementSibling, row);
+          bodyEl.dispatchEvent(new CustomEvent('pkg:tab7-refresh'));
         }
         return;
       }
@@ -1534,12 +2531,16 @@ export async function renderPackagesModule(container, { hasPerm }) {
       if (remAlt) {
         const row = remAlt.closest('[data-alt-row]');
         if (row) row.remove();
+        refreshTabBadges();
+        bodyEl.dispatchEvent(new CustomEvent('pkg:tab7-refresh'));
         return;
       }
       const remW = e.target.closest('.pkg-remove-wtable-row');
       if (remW) {
         const row = remW.closest('[data-wtable-row]');
         if (row) row.remove();
+        refreshTabBadges();
+        bodyEl.dispatchEvent(new CustomEvent('pkg:tab7-refresh'));
         return;
       }
       const pickBtn = e.target.closest('.pkg-pick-media');
@@ -1549,19 +2550,374 @@ export async function renderPackagesModule(container, { hasPerm }) {
     };
 
     // Live thumbnail update when URL typed manually
-    bodyEl.querySelectorAll('input[data-k="imageUrl"], #pkg-map-url').forEach((inp) => {
-      inp.addEventListener('change', () => {
-        const card = inp.closest('.pkg-media-row');
-        const img = card ? card.querySelector('img') : null;
-        if (img) img.src = previewUrl(inp.value);
+    bodyEl.querySelectorAll('[data-hero-slot] input[data-k="imageUrl"], #pkg-map-url').forEach((inp) => {
+      const updateImg = () => {
+        if (inp.id === 'pkg-map-url') {
+          const mapImg = document.getElementById('pkg-map-prev');
+          if (mapImg) mapImg.src = previewUrl(inp.value);
+        } else {
+          const slotCard = inp.closest('[data-hero-slot]');
+          const idx = slotCard ? slotCard.getAttribute('data-sort') : null;
+          const bentoImg = idx !== null ? document.getElementById(`hero-prev-${idx}`) : null;
+          if (bentoImg) bentoImg.src = previewUrl(inp.value);
+        }
+        refreshTabBadges();
+        bodyEl.dispatchEvent(new CustomEvent('pkg:hero-refresh'));
+      };
+      inp.addEventListener('input', updateImg);
+      inp.addEventListener('change', updateImg);
+    });
+
+    // --- TAB 2 Live Hero Header, Bento Gallery & Route Map Sync ---
+    const syncHeroTab = () => {
+      const titleVal = (document.getElementById('pkg-title')?.value || '').trim() || 'Himalayan Trek';
+      const daysNum = Math.max(1, Number(document.getElementById('pkg-days')?.value || 14));
+      const dayText = `${daysNum} ${daysNum === 1 ? 'Day' : 'Days'}`;
+      const diffVal = document.getElementById('pkg-diff')?.value || 'MODERATE';
+      const destSelect = document.getElementById('pkg-dest');
+      const destOpt = destSelect && destSelect.selectedIndex >= 0 ? destSelect.options[destSelect.selectedIndex] : null;
+      const destText = destOpt && destOpt.value ? destOpt.textContent.trim() : 'Nepal Himalayas';
+
+      const metaPill = document.getElementById('pkg-hero-prev-meta');
+      if (metaPill) metaPill.textContent = `${destText} • ${diffVal}`;
+
+      const heroTitleEl = document.getElementById('pkg-hero-prev-title');
+      if (heroTitleEl) heroTitleEl.textContent = `${titleVal} — ${dayText}`;
+
+      const summaryVal = document.getElementById('pkg-summary')?.value || '';
+      const words = summaryVal.trim() ? summaryVal.trim().split(/\s+/).length : 0;
+      const chars = summaryVal.length;
+      const statsEl = document.getElementById('pkg-hero-summary-stats');
+      if (statsEl) statsEl.textContent = `${words} ${words === 1 ? 'word' : 'words'} • ${chars} chars`;
+
+      bodyEl.querySelectorAll('.admin-hero-bento-tile[data-bento-idx]').forEach((tile) => {
+        const idx = tile.getAttribute('data-bento-idx');
+        const urlInput = document.getElementById(`hero-img-${idx}`);
+        const imgEl = document.getElementById(`hero-prev-${idx}`);
+        const val = (urlInput && urlInput.value.trim()) || '';
+        tile.classList.toggle('has-img', Boolean(val));
+        if (imgEl && val && imgEl.getAttribute('src') !== previewUrl(val)) {
+          imgEl.src = previewUrl(val);
+        } else if (imgEl && !val) {
+          imgEl.removeAttribute('src');
+        }
+      });
+
+      const mapUrlVal = (document.getElementById('pkg-map-url')?.value || '').trim();
+      const mapBox = document.getElementById('pkg-map-prev-box');
+      const mapImg = document.getElementById('pkg-map-prev');
+      if (mapBox) mapBox.classList.toggle('has-img', Boolean(mapUrlVal));
+      if (mapImg && mapUrlVal && mapImg.getAttribute('src') !== previewUrl(mapUrlVal)) {
+        mapImg.src = previewUrl(mapUrlVal);
+      } else if (mapImg && !mapUrlVal) {
+        mapImg.removeAttribute('src');
+      }
+      refreshTabBadges();
+    };
+
+    syncHeroTab();
+    bodyEl.addEventListener('pkg:hero-refresh', syncHeroTab);
+    ['pkg-title', 'pkg-days', 'pkg-diff', 'pkg-dest', 'pkg-summary'].forEach((id) => {
+      document.getElementById(id)?.addEventListener('input', syncHeroTab);
+      document.getElementById(id)?.addEventListener('change', syncHeroTab);
+    });
+
+    bodyEl.querySelectorAll('.admin-hero-bento-tile[data-bento-idx]').forEach((tile) => {
+      tile.addEventListener('click', (e) => {
+        if (e.target.closest('.pkg-pick-media')) return;
+        const idx = tile.getAttribute('data-bento-idx');
+        attachMediaPicker(`hero-img-${idx}`, `hero-prev-${idx}`);
+      });
+    });
+
+    document.getElementById('pkg-map-prev-box')?.addEventListener('click', () => {
+      attachMediaPicker('pkg-map-url', 'pkg-map-prev');
+    });
+
+    bodyEl.querySelectorAll('.admin-hero-make-main').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const idx = btn.getAttribute('data-slot-idx');
+        const mainUrl = document.getElementById('hero-img-0');
+        const mainAlt = document.getElementById('hero-alt-0');
+        const srcUrl = document.getElementById(`hero-img-${idx}`);
+        const srcAlt = document.getElementById(`hero-alt-${idx}`);
+        if (!mainUrl || !srcUrl) return;
+        const tmpUrl = mainUrl.value;
+        const tmpAlt = mainAlt ? mainAlt.value : '';
+        mainUrl.value = srcUrl.value;
+        srcUrl.value = tmpUrl;
+        if (mainAlt && srcAlt) {
+          mainAlt.value = srcAlt.value;
+          srcAlt.value = tmpAlt;
+        }
+        syncHeroTab();
+        showToast('Swapped image into Tile 1 (Hero Main Panoramic).', 'success');
+      });
+    });
+
+    bodyEl.querySelectorAll('.admin-hero-clear-slot').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const idx = btn.getAttribute('data-slot-idx');
+        const urlEl = document.getElementById(`hero-img-${idx}`);
+        const altEl = document.getElementById(`hero-alt-${idx}`);
+        if (urlEl) urlEl.value = '';
+        if (altEl) altEl.value = '';
+        syncHeroTab();
+      });
+    });
+
+    const syncExtraGalleryUi = () => {
+      const grid = document.getElementById('pkg-extra-gallery-grid');
+      if (!grid) return;
+      const rows = Array.from(grid.querySelectorAll('[data-extra-gal-row]'));
+      rows.forEach((row, i) => {
+        const ord = row.querySelector('.admin-extra-gal-order');
+        if (ord) ord.textContent = `#${i + 1}`;
+      });
+      if (rows.length === 0 && !grid.querySelector('.admin-extra-gal-empty')) {
+        grid.innerHTML = '<div class="admin-extra-gal-empty">No extra gallery photos yet. Click <strong>+ Add Multiple Photos</strong> (or <strong>+ Add Multiple Images</strong> above) to select or upload a batch of images at once.</div>';
+      }
+      refreshTabBadges();
+    };
+
+    const appendExtraGalleryItems = (items) => {
+      const grid = document.getElementById('pkg-extra-gallery-grid');
+      if (!grid || !items.length) return 0;
+      const emptyEl = grid.querySelector('.admin-extra-gal-empty');
+      if (emptyEl) emptyEl.remove();
+      let startIdx = grid.querySelectorAll('[data-extra-gal-row]').length;
+      items.forEach((item) => {
+        grid.insertAdjacentHTML('beforeend', renderExtraGalleryCardHtml({ imageUrl: item.url, altText: item.alt }, startIdx++));
+      });
+      syncExtraGalleryUi();
+      return items.length;
+    };
+
+    const attachMultiGalleryPicker = (mode = 'hero-then-extra') => {
+      const pickerHost = document.getElementById('pkg-media-picker-box');
+      if (!pickerHost) return;
+      mountMediaPicker(pickerHost, {
+        title: mode === 'extra' ? 'Select Multiple Photos for Additional Gallery' : 'Select or Upload Multiple Gallery Images',
+        multiple: true,
+        confirmLabel: 'Add Selected Images',
+        onSelectMultiple: (items) => {
+          if (!items || !items.length) return;
+          let filledHero = 0;
+          const remaining = [];
+          items.forEach((item) => {
+            if (mode === 'hero-then-extra') {
+              let slotIdx = -1;
+              for (let i = 0; i < heroSlots.length; i += 1) {
+                const inp = document.getElementById(`hero-img-${i}`);
+                if (inp && !inp.value.trim()) {
+                  slotIdx = i;
+                  break;
+                }
+              }
+              if (slotIdx !== -1) {
+                const inp = document.getElementById(`hero-img-${slotIdx}`);
+                const altInp = document.getElementById(`hero-alt-${slotIdx}`);
+                inp.value = item.url;
+                if (altInp && !altInp.value.trim() && item.alt) {
+                  altInp.value = item.alt;
+                }
+                filledHero += 1;
+                return;
+              }
+            }
+            remaining.push(item);
+          });
+          const addedExtra = appendExtraGalleryItems(remaining);
+          syncHeroTab();
+          const summaryParts = [];
+          if (filledHero > 0) summaryParts.push(`${filledHero} Hero tile${filledHero === 1 ? '' : 's'}`);
+          if (addedExtra > 0) summaryParts.push(`${addedExtra} extra gallery photo${addedExtra === 1 ? '' : 's'}`);
+          showToast(`Added ${summaryParts.join(' & ') || `${items.length} image(s)`}.`, 'success');
+        }
+      });
+      pickerHost.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    };
+
+    document.getElementById('pkg-hero-pick-multi')?.addEventListener('click', () => attachMultiGalleryPicker('hero-then-extra'));
+    document.getElementById('pkg-extra-pick-multi')?.addEventListener('click', () => attachMultiGalleryPicker('extra'));
+    document.getElementById('pkg-extra-clear')?.addEventListener('click', () => {
+      const grid = document.getElementById('pkg-extra-gallery-grid');
+      if (!grid) return;
+      grid.innerHTML = '';
+      syncExtraGalleryUi();
+    });
+
+    const extraGalGridEl = document.getElementById('pkg-extra-gallery-grid');
+    if (extraGalGridEl) {
+      extraGalGridEl.addEventListener('click', (e) => {
+        const remBtn = e.target.closest('.admin-extra-gal-remove');
+        if (remBtn) {
+          remBtn.closest('[data-extra-gal-row]')?.remove();
+          syncExtraGalleryUi();
+        }
+      });
+      extraGalGridEl.addEventListener('change', (e) => {
+        const inp = e.target.closest('input[data-k="imageUrl"]');
+        if (!inp) return;
+        const card = inp.closest('[data-extra-gal-row]');
+        const prev = card?.querySelector('.admin-extra-gal-thumb img');
+        if (prev) prev.src = previewUrl(inp.value.trim());
         refreshTabBadges();
       });
+      extraGalGridEl.addEventListener('input', (e) => {
+        const inp = e.target.closest('input[data-k="imageUrl"]');
+        if (!inp) return;
+        const card = inp.closest('[data-extra-gal-row]');
+        const prev = card?.querySelector('.admin-extra-gal-thumb img');
+        if (prev) prev.src = previewUrl(inp.value.trim());
+      });
+    }
+
+    // --- TAB 1 Live Sidebar Booking Card Preview & Sync ---
+    const syncSidebarTab = () => {
+      const titleVal = (document.getElementById('pkg-title')?.value || '').trim() || 'Himalayan Trek';
+      const slugVal = (document.getElementById('pkg-slug')?.value || '').trim() || 'your-trek-slug';
+      const typeVal = document.getElementById('pkg-type')?.value || 'TREK';
+      const daysNum = Math.max(1, Number(document.getElementById('pkg-days')?.value || 14));
+      const priceNum = Number(document.getElementById('pkg-price')?.value || 0);
+      const badgeVal = (document.getElementById('pkg-sidebar-badge')?.value || '').trim() || 'BEST SELLER';
+
+      const pathChip = document.getElementById('pkg-live-path-chip');
+      if (pathChip) pathChip.textContent = `/${typeVal === 'TOUR' ? 'tour' : 'trek'}/${slugVal}/`;
+
+      const prevRibbon = document.getElementById('pkg-sb-prev-ribbon');
+      if (prevRibbon) prevRibbon.textContent = badgeVal;
+
+      document.querySelectorAll('#pkg-ribbon-presets [data-ribbon-preset]').forEach((btn) => {
+        btn.classList.toggle('active', btn.getAttribute('data-ribbon-preset') === badgeVal.toUpperCase());
+      });
+
+      const prevPrice = document.getElementById('pkg-sb-prev-price');
+      if (prevPrice) prevPrice.textContent = `$${(Number.isFinite(priceNum) ? priceNum : 0).toLocaleString()}`;
+
+      const prevDays = document.getElementById('pkg-sb-prev-days');
+      if (prevDays) prevDays.textContent = `${daysNum} ${daysNum === 1 ? 'day' : 'days'} trip`;
+
+      const tierRows = Array.from(bodyEl.querySelectorAll('#pkg-sidebar-tiers-list [data-sidebar-tier-row]'));
+      const tiersData = tierRows.map((row) => {
+        const label = row.querySelector('[data-k="a"]')?.value.trim() || '';
+        const price = row.querySelector('[data-k="b"]')?.value.trim() || '';
+        row.classList.toggle('is-best', /best/i.test(price));
+        return { label, price };
+      }).filter((t) => t.label || t.price);
+
+      const tiersPill = document.getElementById('pkg-sb-tiers-count-pill');
+      if (tiersPill) tiersPill.textContent = `${tierRows.length} ${tierRows.length === 1 ? 'Tier' : 'Tiers'}`;
+
+      const gdContent = document.getElementById('pkg-sb-prev-gd-content');
+      if (gdContent) {
+        if (tiersData.length > 0) {
+          gdContent.innerHTML = tiersData.map((t) => `
+            <div class="admin-sb-preview-gd-row">
+              <span>${escapeHtml(t.label || 'Group Size')}</span>
+              <strong class="${/best/i.test(t.price) ? 'is-best' : ''}">${escapeHtml(t.price)}</strong>
+            </div>`).join('');
+        } else {
+          gdContent.innerHTML = '<div style="color:#64748B; font-size:0.78rem; text-align:center; padding:4px 0;">No custom rate rows — frontend auto-calculates tiers from Starting Price.</div>';
+        }
+      }
+
+      const bulletRows = Array.from(bodyEl.querySelectorAll('#pkg-sidebar-bullets-list [data-sidebar-bullet-row]'));
+      const bulletsData = bulletRows.map((row) => row.querySelector('[data-k="text"]')?.value.trim() || '').filter(Boolean);
+
+      const hiddenBullets = document.getElementById('pkg-sidebar-bullets');
+      if (hiddenBullets) hiddenBullets.value = bulletsData.join('\n');
+
+      const bulletsPill = document.getElementById('pkg-sb-bullets-count-pill');
+      if (bulletsPill) bulletsPill.textContent = `${bulletRows.length} ${bulletRows.length === 1 ? 'Bullet' : 'Bullets'}`;
+
+      const prevBullets = document.getElementById('pkg-sb-prev-bullets');
+      if (prevBullets) {
+        const displayBullets = bulletsData.length > 0
+          ? bulletsData
+          : ['Trek Leading by well trained Team', 'Hassle-Free & Instant Booking', '100% Customers Satisfaction'];
+        prevBullets.innerHTML = displayBullets.map((b) => `
+          <li>
+            ${SIDEBAR_SPARKLE_SVG}
+            <span>${escapeHtml(b)}</span>
+          </li>`).join('');
+      }
+
+      const waPreview = document.getElementById('pkg-sb-prev-wa');
+      if (waPreview) {
+        waPreview.title = `WhatsApp: "Hello Igloo Himalaya Treks, I would like to inquire about ${titleVal} — ${daysNum} Days starting from USD ${priceNum}."`;
+      }
+    };
+
+    syncSidebarTab();
+    bodyEl.addEventListener('pkg:tab1-refresh', syncSidebarTab);
+
+    ['pkg-title', 'pkg-slug', 'pkg-type', 'pkg-days', 'pkg-price', 'pkg-sidebar-badge'].forEach((id) => {
+      document.getElementById(id)?.addEventListener('input', syncSidebarTab);
+      document.getElementById(id)?.addEventListener('change', syncSidebarTab);
+    });
+    document.getElementById('pkg-sidebar-tiers-list')?.addEventListener('input', syncSidebarTab);
+    document.getElementById('pkg-sidebar-bullets-list')?.addEventListener('input', syncSidebarTab);
+
+    document.getElementById('pkg-ribbon-presets')?.addEventListener('click', (e) => {
+      const btn = e.target.closest('[data-ribbon-preset]');
+      if (!btn) return;
+      const badgeInput = document.getElementById('pkg-sidebar-badge');
+      if (badgeInput) {
+        badgeInput.value = btn.getAttribute('data-ribbon-preset') || 'BEST SELLER';
+        syncSidebarTab();
+      }
+    });
+
+    document.getElementById('pkg-sb-prev-gd-toggle')?.addEventListener('click', () => {
+      const toggleBtn = document.getElementById('pkg-sb-prev-gd-toggle');
+      const contentEl = document.getElementById('pkg-sb-prev-gd-content');
+      if (!toggleBtn || !contentEl) return;
+      const isOpen = toggleBtn.classList.toggle('is-open');
+      toggleBtn.setAttribute('aria-expanded', isOpen ? 'true' : 'false');
+      contentEl.classList.toggle('is-collapsed', !isOpen);
+    });
+
+    document.getElementById('pkg-fill-sidebar-tiers')?.addEventListener('click', () => {
+      const list = document.getElementById('pkg-sidebar-tiers-list');
+      if (!list) return;
+      const curPrice = Number(document.getElementById('pkg-price')?.value || 995);
+      list.innerHTML = [
+        { label: '1 person (Solo Traveller)', price: `USD ${Math.round(curPrice * 1.15).toLocaleString()} / person` },
+        { label: '2–4 people', price: `USD ${curPrice.toLocaleString()} / person` },
+        { label: '5–9 people', price: `USD ${Math.round(curPrice * 0.92).toLocaleString()} / person (Best Rate)` },
+        { label: 'Other group sizes (10+)', price: 'Request a quote' }
+      ].map((t) => renderSidebarTierRowHtml(t)).join('');
+      syncSidebarTab();
+      showToast('Populated 4 tiered group pricing rows.', 'success');
+    });
+
+    document.getElementById('pkg-fill-sidebar-bullets')?.addEventListener('click', () => {
+      const list = document.getElementById('pkg-sidebar-bullets-list');
+      if (!list) return;
+      list.innerHTML = [
+        'Trek Leading by well trained Team',
+        'Hassle-Free & Instant Booking',
+        '100% Customers Satisfaction',
+        'Reasonable Price & Best Service',
+        'No Hidden Cost & Secure Payment'
+      ].map((b) => renderSidebarBulletRowHtml(b)).join('');
+      syncSidebarTab();
+      showToast('Populated 5 standard sidebar trust bullets.', 'success');
     });
 
     // + Add button bindings
     document.getElementById('pkg-add-sidebar-tier').addEventListener('click', () => {
       const list = document.getElementById('pkg-sidebar-tiers-list');
-      list.insertAdjacentHTML('beforeend', renderSimplePairHtml('data-sidebar-tier-row', {}, list.children.length, 'Group Label', 'Price Text'));
+      list.insertAdjacentHTML('beforeend', renderSidebarTierRowHtml({}));
+      syncSidebarTab();
+    });
+    document.getElementById('pkg-add-sidebar-bullet')?.addEventListener('click', () => {
+      const list = document.getElementById('pkg-sidebar-bullets-list');
+      if (!list) return;
+      list.insertAdjacentHTML('beforeend', renderSidebarBulletRowHtml(''));
+      syncSidebarTab();
+      list.lastElementChild?.querySelector('input')?.focus();
     });
     document.getElementById('pkg-facts-list').addEventListener('input', (e) => {
       if (e.target.matches('[data-k="category"]')) {
@@ -1821,13 +3177,264 @@ export async function renderPackagesModule(container, { hasPerm }) {
       list.insertAdjacentHTML('beforeend', renderPackingCategoryHtml({ items: [{}] }, list.children.length));
       refreshTabBadges();
     });
+    // --- TAB 7 Live Trackers, SVG Previews & Quick-Fill Helpers ---
+    const updateReadBeforeTracker = () => {
+      const cards = Array.from(bodyEl.querySelectorAll('#pkg-details-list [data-detail-row]'));
+      const total = cards.length;
+      let ready = 0;
+      cards.forEach((card) => {
+        const titleVal = card.querySelector('[data-k="title"]')?.value.trim() || '';
+        const idVal = card.querySelector('[data-k="id"]')?.value.trim() || '';
+        const rteHost = card.querySelector('[data-k="contentHtml"]');
+        const contentText = (rteHost ? getRichEditorHtml(rteHost) : '').replace(/<[^>]+>/g, '').trim();
+        const isReady = Boolean(titleVal && contentText);
+        if (isReady) ready++;
+        card.classList.toggle('is-ready', isReady);
+        const titlePrev = card.querySelector('.admin-detail-title-preview');
+        if (titlePrev) titlePrev.textContent = titleVal || 'Untitled Topic';
+        const idChip = card.querySelector('.admin-detail-id-chip');
+        if (idChip) idChip.textContent = idVal || 'topic';
+        const iconHost = card.querySelector('[data-detail-icon]');
+        if (iconHost) iconHost.innerHTML = adminDetailIconSvg(idVal || titleVal);
+      });
+      const countEl = document.getElementById('pkg-rb-progress-count');
+      if (countEl) countEl.textContent = `${ready}/${total} briefed`;
+      const ringEl = document.getElementById('pkg-rb-ring-bar');
+      if (ringEl) {
+        const circ = 113.1;
+        const pct = total > 0 ? ready / total : 0;
+        ringEl.style.strokeDashoffset = String((circ * (1 - pct)).toFixed(2));
+      }
+    };
+
+    const updateAltitudeVisuals = () => {
+      const rows = Array.from(bodyEl.querySelectorAll('#pkg-alt-table-list [data-alt-row]')).map((row) => {
+        const day = row.querySelector('[data-k="day"]')?.value.trim() || '';
+        const stop = row.querySelector('[data-k="stop"]')?.value.trim() || '';
+        const altRaw = row.querySelector('[data-k="altitude"]')?.value.trim() || '';
+        const meters = parseAltMeters(altRaw);
+        const badge = row.querySelector('[data-alt-tier-badge]');
+        if (badge) {
+          const meta = getAltBadgeMeta(meters);
+          badge.className = `admin-alt-val-badge ${meta.cls}`;
+          badge.textContent = meta.label;
+        }
+        return { day, stop, meters };
+      });
+      const numeric = rows.filter((r) => r.meters !== null);
+      const peakObj = numeric.reduce((b, c) => (!b || c.meters > b.meters ? c : b), null);
+      const minObj = numeric.reduce((b, c) => (!b || c.meters < b.meters ? c : b), null);
+      const firstObj = numeric[0] || null;
+
+      const formMaxAlt = Number(document.getElementById('pkg-alt')?.value || 0);
+      const formDays = Number(document.getElementById('pkg-days')?.value || 0);
+      const peakM = Math.max(formMaxAlt, peakObj ? peakObj.meters : 0);
+      const baseM = firstObj ? firstObj.meters : (minObj ? minObj.meters : 0);
+      const spanM = peakM && minObj ? Math.max(0, peakM - minObj.meters) : Math.max(0, peakM - baseM);
+
+      const setText = (id, txt) => { const el = document.getElementById(id); if (el) el.textContent = txt; };
+      setText('pkg-alt-stat-peak', peakM ? `${peakM.toLocaleString()} m` : '-- m');
+      setText('pkg-alt-stat-peak-sub', peakObj ? `${peakObj.stop || 'High Point'}${peakObj.day ? ` (${peakObj.day})` : ''}` : 'Highest route point');
+      setText('pkg-alt-stat-base', baseM ? `${baseM.toLocaleString()} m` : '-- m');
+      setText('pkg-alt-stat-base-sub', firstObj ? `${firstObj.stop || 'Trailhead'}${firstObj.day ? ` (${firstObj.day})` : ''}` : 'Starting stop');
+      setText('pkg-alt-stat-span', spanM ? `+${spanM.toLocaleString()} m` : '+-- m');
+      setText('pkg-alt-stat-span-sub', firstObj && peakObj ? `${firstObj.stop || 'Start'} to ${peakObj.stop || 'Peak'}` : 'Net elevation gain');
+      if (formDays > 0) setText('pkg-alt-stat-days', `${formDays} ${formDays === 1 ? 'Day' : 'Days'}`);
+      setText('pkg-alt-max-pill', peakM ? `Max: ${peakM.toLocaleString()} m` : 'Max: -- m');
+
+      const previewEl = document.getElementById('pkg-alt-svg-preview');
+      if (!previewEl) return;
+      if (numeric.length < 2) {
+        previewEl.innerHTML = '<div style="padding:22px; text-align:center; color:#64748B; font-size:0.84rem;">Add 2 or more overnight stops with metre values (or click <strong>Sync Stops from Itinerary</strong>) to preview the elevation curve.</div>';
+        return;
+      }
+      const w = 680;
+      const h = 165;
+      const padL = 48;
+      const padR = 22;
+      const padT = 20;
+      const padB = 34;
+      const minV = Math.max(0, Math.min(...numeric.map((p) => p.meters)) - 300);
+      const maxV = Math.max(...numeric.map((p) => p.meters)) + 300;
+      const spanV = Math.max(100, maxV - minV);
+      const coords = numeric.map((p, idx) => {
+        const x = padL + (idx / (numeric.length - 1)) * (w - padL - padR);
+        const y = padT + (1 - (p.meters - minV) / spanV) * (h - padT - padB);
+        return { ...p, x, y };
+      });
+      const linePath = coords.map((c, i) => `${i === 0 ? 'M' : 'L'}${c.x.toFixed(1)},${c.y.toFixed(1)}`).join(' ');
+      const areaPath = `${linePath} L${coords[coords.length - 1].x.toFixed(1)},${(h - padB).toFixed(1)} L${coords[0].x.toFixed(1)},${(h - padB).toFixed(1)} Z`;
+      const peakCoord = coords.reduce((b, c) => (c.meters > b.meters ? c : b), coords[0]);
+      const gridSteps = [0, 0.5, 1].map((t) => {
+        const val = Math.round(minV + t * spanV);
+        const y = padT + (1 - t) * (h - padT - padB);
+        return `<line x1="${padL}" y1="${y.toFixed(1)}" x2="${w - padR}" y2="${y.toFixed(1)}" stroke="#E2E8F0" stroke-dasharray="3 3"/><text x="${padL - 6}" y="${(y + 3).toFixed(1)}" text-anchor="end" font-size="10" fill="#64748B">${val.toLocaleString()}m</text>`;
+      }).join('');
+      const dots = coords.map((c) => {
+        const isPeak = c === peakCoord;
+        return `<circle cx="${c.x.toFixed(1)}" cy="${c.y.toFixed(1)}" r="${isPeak ? 5 : 3.5}" fill="${isPeak ? '#F6851F' : '#1A96C8'}" stroke="#FFFFFF" stroke-width="1.5"><title>${escapeHtml(c.day)} — ${escapeHtml(c.stop)}: ${c.meters.toLocaleString()} m</title></circle>`;
+      }).join('');
+      const xLabels = coords.filter((_, idx) => idx === 0 || idx === coords.length - 1 || coords.length <= 7 || idx % Math.ceil(coords.length / 6) === 0).map((c) => (
+        `<text x="${c.x.toFixed(1)}" y="${h - 10}" text-anchor="middle" font-size="10" font-weight="600" fill="#475569">${escapeHtml(c.day || c.stop.slice(0, 8))}</text>`
+      )).join('');
+
+      previewEl.innerHTML = `
+        <svg viewBox="0 0 ${w} ${h}" style="width:100%; height:auto; display:block;" role="img" aria-label="Elevation profile chart preview">
+          <defs>
+            <linearGradient id="adminAltGrad" x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0%" stop-color="#1A96C8" stop-opacity="0.28"/>
+              <stop offset="100%" stop-color="#1A96C8" stop-opacity="0.02"/>
+            </linearGradient>
+          </defs>
+          ${gridSteps}
+          <path d="${areaPath}" fill="url(#adminAltGrad)"/>
+          <path d="${linePath}" fill="none" stroke="#1A96C8" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round"/>
+          ${dots}
+          <text x="${peakCoord.x.toFixed(1)}" y="${Math.max(12, peakCoord.y - 10).toFixed(1)}" text-anchor="middle" font-size="10" font-weight="800" fill="#B45309">${peakCoord.meters.toLocaleString()}m</text>
+          ${xLabels}
+        </svg>`;
+    };
+
+    const getDefaultMonthClimate = () => ([
+      { name: 'Jan', min: -2, max: 14 }, { name: 'Feb', min: 0, max: 16 }, { name: 'Mar', min: 4, max: 20 },
+      { name: 'Apr', min: 8, max: 23 }, { name: 'May', min: 11, max: 25 }, { name: 'Jun', min: 14, max: 26 },
+      { name: 'Jul', min: 15, max: 25 }, { name: 'Aug', min: 15, max: 25 }, { name: 'Sep', min: 13, max: 24 },
+      { name: 'Oct', min: 8, max: 22 }, { name: 'Nov', min: 3, max: 18 }, { name: 'Dec', min: -1, max: 15 }
+    ]);
+
+    const updateWeatherPreview = () => {
+      const previewEl = document.getElementById('pkg-weather-svg-preview');
+      if (!previewEl) return;
+      const mData = Array.isArray(weatherObj.monthData) && weatherObj.monthData.length === 12
+        ? weatherObj.monthData.map((m) => ({ name: String(m.name || m.month || '').slice(0, 3), min: Number(m.min ?? 0), max: Number(m.max ?? 15) }))
+        : getDefaultMonthClimate();
+      const w = 680;
+      const h = 150;
+      const padL = 38;
+      const padR = 16;
+      const padT = 18;
+      const padB = 28;
+      const allVals = mData.flatMap((m) => [m.min, m.max]);
+      const minT = Math.min(-10, ...allVals) - 2;
+      const maxT = Math.max(25, ...allVals) + 3;
+      const spanT = Math.max(10, maxT - minT);
+      const yFor = (val) => padT + (1 - (val - minT) / spanT) * (h - padT - padB);
+      const colW = (w - padL - padR) / 12;
+      const zeroY = yFor(0);
+      const bars = mData.map((m, idx) => {
+        const cx = padL + idx * colW + colW * 0.5;
+        const yMax = yFor(m.max);
+        const yMin = yFor(m.min);
+        const barH = Math.max(4, yMin - yMax);
+        const isPeak = idx === 2 || idx === 3 || idx === 4 || idx === 8 || idx === 9 || idx === 10;
+        const fill = isPeak ? '#10B981' : '#38BDF8';
+        return `
+          <rect x="${(cx - 11).toFixed(1)}" y="${yMax.toFixed(1)}" width="22" height="${barH.toFixed(1)}" rx="5" fill="${fill}" fill-opacity="0.82">
+            <title>${escapeHtml(m.name)}: ${m.min}°C to ${m.max}°C</title>
+          </rect>
+          <text x="${cx.toFixed(1)}" y="${Math.max(11, yMax - 4).toFixed(1)}" text-anchor="middle" font-size="9" font-weight="700" fill="#0E3458">${m.max}°</text>
+          <text x="${cx.toFixed(1)}" y="${h - 8}" text-anchor="middle" font-size="10" font-weight="600" fill="#475569">${escapeHtml(m.name)}</text>`;
+      }).join('');
+      previewEl.innerHTML = `
+        <svg viewBox="0 0 ${w} ${h}" style="width:100%; height:auto; display:block;" role="img" aria-label="Monthly temperature range preview">
+          <line x1="${padL}" y1="${zeroY.toFixed(1)}" x2="${w - padR}" y2="${zeroY.toFixed(1)}" stroke="#CBD5E1" stroke-dasharray="3 3"/>
+          <text x="${padL - 5}" y="${(zeroY + 3).toFixed(1)}" text-anchor="end" font-size="9.5" fill="#64748B">0°C</text>
+          ${bars}
+        </svg>`;
+    };
+
+    updateReadBeforeTracker();
+    updateAltitudeVisuals();
+    updateWeatherPreview();
+    bodyEl.addEventListener('pkg:tab7-refresh', () => {
+      updateReadBeforeTracker();
+      updateAltitudeVisuals();
+      updateWeatherPreview();
+    });
+
+    document.getElementById('pkg-details-list')?.addEventListener('input', () => updateReadBeforeTracker());
+    document.getElementById('pkg-alt-table-list')?.addEventListener('input', () => updateAltitudeVisuals());
+    document.getElementById('pkg-alt')?.addEventListener('input', () => updateAltitudeVisuals());
+    document.getElementById('pkg-days')?.addEventListener('input', () => updateAltitudeVisuals());
+
+    document.getElementById('pkg-rb-expand-all')?.addEventListener('click', () => {
+      document.querySelectorAll('#pkg-details-list .admin-detail-card').forEach((c) => {
+        c.classList.add('is-open');
+        const h = c.querySelector('.admin-detail-header');
+        if (h) h.setAttribute('aria-expanded', 'true');
+      });
+    });
+    document.getElementById('pkg-rb-collapse-all')?.addEventListener('click', () => {
+      document.querySelectorAll('#pkg-details-list .admin-detail-card').forEach((c) => {
+        c.classList.remove('is-open');
+        const h = c.querySelector('.admin-detail-header');
+        if (h) h.setAttribute('aria-expanded', 'false');
+      });
+    });
+    document.getElementById('pkg-fill-10-details')?.addEventListener('click', () => {
+      const list = document.getElementById('pkg-details-list');
+      if (!list) return;
+      const curAlt = Number(document.getElementById('pkg-alt')?.value || 0);
+      const maxStr = curAlt ? `${curAlt.toLocaleString()} m` : 'high mountain sections';
+      const stdTopics = [
+        { id: 'difficulty', title: 'Trek Difficulty and Fitness', contentHtml: '<p>Consecutive daily walking stages require steady cardiovascular stamina and preparation with brisk walks or hill hikes before departure.</p>' },
+        { id: 'altitude', title: `Altitude and Acclimatisation (Up to ${maxStr})`, contentHtml: '<p>Gradual elevation gain allows your body time to adjust. Hydrate regularly and report any headache, dizziness, or nausea promptly to your guide.</p>' },
+        { id: 'insurance', title: 'Medical Conditions and Travel Insurance', contentHtml: `<p>Comprehensive travel insurance covering medical expenses and emergency helicopter evacuation up to ${maxStr} is mandatory prior to departure.</p>` },
+        { id: 'accommodation', title: 'Accommodation and Room Facilities', contentHtml: '<p>Twin-sharing 3-star hotel stays in Kathmandu and clean locally run mountain teahouses or homestays along the trail.</p>' },
+        { id: 'food', title: 'Food and Dietary Requirements', contentHtml: '<p>Freshly prepared breakfast, lunch, and dinner on trek including Dal Bhat, soups, noodles, and seasonal produce. Let us know dietary needs ahead of time.</p>' },
+        { id: 'water', title: 'Drinking Water', contentHtml: '<p>Bring reusable water bottles and drink boiled or properly purified water along the route to stay well hydrated and reduce plastic waste.</p>' },
+        { id: 'guides', title: 'Guide and Porter Support', contentHtml: '<p>Led by a government-licensed English-speaking guide trained in altitude first aid, with supportive porters carrying main trekking duffels.</p>' },
+        { id: 'showers', title: 'Showers, Charging and Communication', contentHtml: '<p>Hot showers, Wi-Fi, and device charging may cost extra at mountain lodges. Carry a high-capacity power bank as cold weather drains batteries faster.</p>' },
+        { id: 'permits', title: 'Permits and Documents', contentHtml: '<p>All required national park, conservation area, and local entry permits are arranged in Kathmandu. Carry your passport and passport photos.</p>' },
+        { id: 'transport', title: 'Transport, Weather Buffers and Extra Time', contentHtml: '<p>Mountain flights and hill roads can experience weather-related delays; allow a buffer day in Kathmandu before your international return flight.</p>' }
+      ];
+      const existingIds = new Set(Array.from(list.querySelectorAll('[data-k="id"]')).map((i) => i.value.trim().toLowerCase()));
+      let added = 0;
+      stdTopics.forEach((t) => {
+        if (!existingIds.has(t.id.toLowerCase())) {
+          list.insertAdjacentHTML('beforeend', renderDetailTopicHtml(t, list.children.length, false));
+          mountCompactEditors(list.lastElementChild);
+          added++;
+        }
+      });
+      refreshTabBadges();
+      updateReadBeforeTracker();
+      showToast(added ? `Added ${added} standard Read Before You Book briefing topics.` : 'All 10 standard topic IDs are already present.', 'success');
+    });
+
     document.getElementById('pkg-add-detail').addEventListener('click', () => {
       const list = document.getElementById('pkg-details-list');
-      list.insertAdjacentHTML('beforeend', renderDetailTopicHtml({}, list.children.length));
+      list.insertAdjacentHTML('beforeend', renderDetailTopicHtml({}, list.children.length, true));
       mountCompactEditors(list.lastElementChild);
+      refreshTabBadges();
+      updateReadBeforeTracker();
+    });
+    document.getElementById('pkg-alt-sync-itin')?.addEventListener('click', () => {
+      const dayCards = Array.from(document.querySelectorAll('#pkg-days-list [data-day-row]'));
+      if (!dayCards.length) {
+        showToast('No itinerary days found in Tab 4 to sync from.', 'error');
+        return;
+      }
+      const list = document.getElementById('pkg-alt-table-list');
+      list.innerHTML = dayCards.map((card, idx) => {
+        const dayNum = card.querySelector('[data-k="dayNumber"]')?.value.trim() || String(idx + 1);
+        const rawTitle = card.querySelector('[data-k="title"]')?.value.trim() || '';
+        const cleanStop = rawTitle.replace(/^Day\s+\d+\s*[:–—-]*\s*/i, '').trim() || `Stage ${dayNum}`;
+        const altM = card.querySelector('[data-k="altitudeM"]')?.value.trim() || '';
+        return renderAltTableRowHtml({
+          day: `Day ${dayNum}`,
+          stop: cleanStop,
+          altitude: altM ? `${Number(altM).toLocaleString()} m` : ''
+        });
+      }).join('');
+      refreshTabBadges();
+      updateAltitudeVisuals();
+      showToast(`Synced ${dayCards.length} overnight stops from Itinerary.`, 'success');
     });
     document.getElementById('pkg-add-alt-row').addEventListener('click', () => {
       document.getElementById('pkg-alt-table-list').insertAdjacentHTML('beforeend', renderAltTableRowHtml({}));
+      refreshTabBadges();
+      updateAltitudeVisuals();
     });
     document.getElementById('pkg-add-hp').addEventListener('click', () => {
       const list = document.getElementById('pkg-hp-list');
@@ -1838,13 +3445,404 @@ export async function renderPackagesModule(container, { hasPerm }) {
       list.insertAdjacentHTML('beforeend', renderSeasonCardHtml({}, list.children.length));
     });
     document.getElementById('pkg-add-wrow').addEventListener('click', () => {
-      document.getElementById('pkg-wtable-list').insertAdjacentHTML('beforeend', renderSeasonalTableRowHtml({}));
+      const list = document.getElementById('pkg-wtable-list');
+      list.insertAdjacentHTML('beforeend', renderSeasonalTableRowHtml({}, list.children.length));
+      refreshTabBadges();
     });
-    document.getElementById('pkg-add-faq').addEventListener('click', () => {
-      const list = document.getElementById('pkg-faqs-list');
-      list.insertAdjacentHTML('beforeend', renderFaqRowHtml({}, list.children.length, tagsMeta.faqCategories));
-      mountCompactEditors(list.lastElementChild);
+    document.getElementById('pkg-fill-4-seasons')?.addEventListener('click', () => {
+      const scList = document.getElementById('pkg-scards-list');
+      if (scList && scList.children.length === 0) {
+        scList.innerHTML = [
+          { tag: 'Wildflowers', season: 'Spring (Mar–May)', rangeDesc: 'Rhododendron blooms & mild days' },
+          { tag: 'Peak Visibility', season: 'Autumn (Sep–Nov)', rangeDesc: 'Crisp blue skies & dry trails' },
+          { tag: 'Peaceful Trails', season: 'Winter (Dec–Feb)', rangeDesc: 'Quiet lodges & crisp mornings' },
+          { tag: 'Lush Valleys', season: 'Monsoon (Jun–Aug)', rangeDesc: 'Emerald hills & village life' }
+        ].map((sc, i) => renderSeasonCardHtml(sc, i)).join('');
+      }
+      const wtList = document.getElementById('pkg-wtable-list');
+      if (wtList && wtList.children.length === 0) {
+        wtList.innerHTML = [
+          { season: 'Spring', months: 'March–May', expect: 'Days become pleasantly warm with blooming rhododendron forests and clear morning mountain views.', bestFor: 'Rhododendron blooms & mild days' },
+          { season: 'Autumn', months: 'Sep–Nov', expect: 'Peak trekking window offering crisp post-monsoon air, minimal rainfall, and reliable panoramic mountain views.', bestFor: 'Peak visibility & crisp blue skies' },
+          { season: 'Winter', months: 'Dec–Feb', expect: 'Clear sunny days and peaceful trails with cold mornings and nights at higher camps.', bestFor: 'Quiet homestays & solitude' },
+          { season: 'Monsoon', months: 'Jun–Aug', expect: 'Lush green terraced hillsides, cascading rivers, and seasonal afternoon rain along lower valley sections.', bestFor: 'Emerald terraced valleys & flora' }
+        ].map((r, i) => renderSeasonalTableRowHtml(r, i)).join('');
+      }
+      if (!document.getElementById('pkg-w-rctitle')?.value.trim()) document.getElementById('pkg-w-rctitle').value = 'How Weather Changes Along the Route';
+      if (!document.getElementById('pkg-w-bstitle')?.value.trim()) document.getElementById('pkg-w-bstitle').value = 'Which Season Should You Choose?';
+      refreshTabBadges();
+      showToast('Populated 4 seasonal weather cards and comparative headings.', 'success');
     });
+    document.getElementById('pkg-w-sync-daily')?.addEventListener('click', () => {
+      const altRows = Array.from(bodyEl.querySelectorAll('#pkg-alt-table-list [data-alt-row]'));
+      if (!altRows.length) {
+        showToast('Add Overnight Altitudes first (or sync from Itinerary) to calculate daily temps.', 'error');
+        return;
+      }
+      weatherObj.baseDailyData = altRows.map((row, idx) => {
+        const dayLbl = row.querySelector('[data-k="day"]')?.value.trim() || `Day ${idx + 1}`;
+        const m = parseAltMeters(row.querySelector('[data-k="altitude"]')?.value) || 1400;
+        const cooling = Math.round((Math.max(0, m - 1400) / 1000) * 6);
+        return {
+          label: `${dayLbl} (${m.toLocaleString()} m)`,
+          min: Math.max(-16, 8 - cooling),
+          max: Math.max(-2, 21 - cooling)
+        };
+      });
+      if (!Array.isArray(weatherObj.monthData) || weatherObj.monthData.length === 0) {
+        weatherObj.monthData = getDefaultMonthClimate();
+      }
+      updateWeatherPreview();
+      showToast(`Generated daily temperature curve for ${weatherObj.baseDailyData.length} stages.`, 'success');
+    });
+    // --- TAB 8: Categorized FAQs, You Might Also Like & Live SEO Preview ---
+    let activeFaqCat = 'GENERAL';
+    const faqListEl = document.getElementById('pkg-faqs-list');
+    const faqCatNavEl = document.getElementById('pkg-faq-cat-nav');
+
+    const refreshFaqUi = () => {
+      if (!faqListEl) return;
+      const rows = Array.from(faqListEl.querySelectorAll('[data-faq-row]'));
+      const counts = { ALL: rows.length, GENERAL: 0, GEAR: 0, HEALTH: 0, BOOKING: 0 };
+
+      rows.forEach((row) => {
+        const sel = row.querySelector('[data-k="category"]');
+        const catVal = sel ? sel.value : 'GENERAL';
+        const catMeta = getFaqCatMeta(catVal, faqCatsState);
+        if (counts[catVal] !== undefined) counts[catVal]++;
+        row.setAttribute('data-faq-category', catVal);
+        const chip = row.querySelector('[data-faq-chip]');
+        if (chip) {
+          chip.textContent = catMeta.label;
+          chip.style.background = catMeta.chipBg;
+          chip.style.color = catMeta.chipColor;
+        }
+        const visible = activeFaqCat === 'ALL' || catVal === activeFaqCat;
+        row.classList.toggle('is-hidden-cat', !visible);
+      });
+
+      Object.keys(counts).forEach((k) => {
+        const badge = bodyEl.querySelector(`[data-faq-count="${k}"]`);
+        if (badge) badge.textContent = String(counts[k]);
+      });
+
+      const visibleRows = rows.filter((r) => !r.classList.contains('is-hidden-cat'));
+      const activeTitleEl = document.getElementById('pkg-faq-active-cat-title');
+      if (activeTitleEl) {
+        activeTitleEl.textContent = activeFaqCat === 'ALL'
+          ? 'All FAQ Categories'
+          : getFaqCatMeta(activeFaqCat, faqCatsState).label;
+      }
+      const panelCountEl = document.getElementById('pkg-faq-panel-count');
+      if (panelCountEl) {
+        panelCountEl.textContent = `${visibleRows.length} ${visibleRows.length === 1 ? 'item' : 'items'}`;
+      }
+      const emptyEl = document.getElementById('pkg-faq-empty-state');
+      if (emptyEl) emptyEl.classList.toggle('hidden', visibleRows.length > 0);
+
+      const expandBtn = document.getElementById('pkg-faq-expand-all');
+      if (expandBtn) {
+        const allOpen = visibleRows.length > 0 && visibleRows.every((r) => r.classList.contains('is-open'));
+        expandBtn.textContent = allOpen ? 'Collapse All' : 'Expand All';
+      }
+
+      refreshTabBadges();
+    };
+
+    const addFaqToCategory = (catKey) => {
+      if (!faqListEl) return;
+      const targetCat = catKey === 'ALL' ? 'GENERAL' : catKey;
+      faqListEl.insertAdjacentHTML('beforeend', renderFaqRowHtml({ category: targetCat }, faqListEl.children.length, faqCatsState, true));
+      const newCard = faqListEl.lastElementChild;
+      mountCompactEditors(newCard);
+      refreshFaqUi();
+      newCard?.querySelector('[data-k="question"]')?.focus();
+    };
+
+    if (faqCatNavEl) {
+      faqCatNavEl.addEventListener('click', (e) => {
+        const btn = e.target.closest('[data-faq-cat]');
+        if (!btn) return;
+        activeFaqCat = btn.getAttribute('data-faq-cat') || 'GENERAL';
+        faqCatNavEl.querySelectorAll('[data-faq-cat]').forEach((b) => {
+          const isAct = b === btn;
+          b.classList.toggle('active', isAct);
+          b.setAttribute('aria-pressed', isAct ? 'true' : 'false');
+        });
+        refreshFaqUi();
+      });
+    }
+
+    document.getElementById('pkg-faq-labels-toggle')?.addEventListener('click', (e) => {
+      const wrap = document.getElementById('pkg-faq-cat-labels-wrap');
+      if (!wrap) return;
+      const isHidden = wrap.classList.toggle('hidden');
+      e.currentTarget.setAttribute('aria-expanded', isHidden ? 'false' : 'true');
+    });
+
+    document.getElementById('pkg-faq-cat-labels-wrap')?.addEventListener('input', (e) => {
+      const key = e.target.getAttribute('data-faq-cat-label-input');
+      if (!key) return;
+      const val = e.target.value.trim() || ADMIN_FAQ_CATS.find((c) => c.enumKey === key)?.label || key;
+      const target = faqCatsState.find((c) => c.enumKey === key);
+      if (target) target.label = val;
+      const sbLbl = bodyEl.querySelector(`[data-faq-sidebar-label="${key}"]`);
+      if (sbLbl) sbLbl.textContent = val;
+      faqListEl?.querySelectorAll(`select[data-k="category"] option[value="${key}"]`).forEach((opt) => {
+        opt.textContent = `${val} (${key})`;
+      });
+      refreshFaqUi();
+    });
+
+    faqListEl?.addEventListener('input', (e) => {
+      if (e.target.matches('[data-k="question"]')) {
+        const card = e.target.closest('.admin-faq-item');
+        const prev = card?.querySelector('.admin-faq-q-preview');
+        if (prev) prev.textContent = e.target.value.trim() || 'New FAQ Question...';
+      }
+    });
+    faqListEl?.addEventListener('change', (e) => {
+      if (e.target.matches('[data-k="category"]')) {
+        refreshFaqUi();
+      }
+    });
+
+    document.getElementById('pkg-faq-expand-all')?.addEventListener('click', () => {
+      if (!faqListEl) return;
+      const visible = Array.from(faqListEl.querySelectorAll('[data-faq-row]')).filter((r) => !r.classList.contains('is-hidden-cat'));
+      if (!visible.length) return;
+      const allOpen = visible.every((r) => r.classList.contains('is-open'));
+      visible.forEach((r) => {
+        r.classList.toggle('is-open', !allOpen);
+        const h = r.querySelector('.admin-faq-item-header');
+        if (h) h.setAttribute('aria-expanded', !allOpen ? 'true' : 'false');
+      });
+      refreshFaqUi();
+    });
+
+    document.getElementById('pkg-add-faq')?.addEventListener('click', () => addFaqToCategory(activeFaqCat));
+    document.getElementById('pkg-faq-add-in-cat')?.addEventListener('click', () => addFaqToCategory(activeFaqCat));
+    document.getElementById('pkg-faq-empty-add')?.addEventListener('click', () => addFaqToCategory(activeFaqCat));
+
+    document.getElementById('pkg-fill-standard-faqs')?.addEventListener('click', () => {
+      if (!faqListEl) return;
+      const curTitle = (document.getElementById('pkg-title')?.value || 'this trek').trim();
+      const curAlt = Number(document.getElementById('pkg-alt')?.value || 0);
+      const maxAltStr = curAlt ? `${curAlt.toLocaleString()} metres` : 'high-altitude passes';
+      const standardFaqs = [
+        { category: 'GENERAL', question: `Can I do ${curTitle} without previous trekking experience?`, answerHtml: '<p>Yes, provided you have good general fitness and prepare with regular hill walks, stair climbing, and cardio prior to departure.</p>' },
+        { category: 'GENERAL', question: 'What is the highest altitude on this itinerary?', answerHtml: `<p>The highest planned point reaches approximately ${maxAltStr}, with gradual daily pacing built into the itinerary.</p>` },
+        { category: 'GEAR', question: 'Do I need to carry my main trekking bag?', answerHtml: '<p>No. Porters carry your main trekking duffel bag (typically one porter shared between two trekkers). You only carry a light daypack with water, layers, and valuables.</p>' },
+        { category: 'GEAR', question: 'Do you provide a sleeping bag and down jacket?', answerHtml: '<p>Yes, a warm 4-season down jacket, sleeping bag, and duffel bag are provided complimentary for the duration of the trek.</p>' },
+        { category: 'HEALTH', question: 'What travel insurance coverage do I need?', answerHtml: `<p>Comprehensive travel insurance covering medical treatment and emergency helicopter evacuation up to ${maxAltStr} is required prior to departure.</p>` },
+        { category: 'BOOKING', question: 'Can I book as a solo traveller or customize dates?', answerHtml: '<p>Yes! Solo travellers can book a private departure or join a small group, and dates can be adjusted flexibly before permit issuance.</p>' }
+      ];
+      const existingQs = new Set(Array.from(faqListEl.querySelectorAll('[data-k="question"]')).map((i) => i.value.trim().toLowerCase()));
+      let added = 0;
+      standardFaqs.forEach((f) => {
+        if (!existingQs.has(f.question.toLowerCase())) {
+          faqListEl.insertAdjacentHTML('beforeend', renderFaqRowHtml(f, faqListEl.children.length, faqCatsState, false));
+          mountCompactEditors(faqListEl.lastElementChild);
+          added++;
+        }
+      });
+      refreshFaqUi();
+      showToast(added ? `Added ${added} standard FAQs across categories.` : 'Standard FAQs are already present.', 'success');
+    });
+
+    // --- You Might Also Like 4-Slot Preview + Searchable Picker ---
+    let ymlSearchQuery = '';
+    let ymlTypeFilter = 'ALL';
+    const ymlPreviewGrid = document.getElementById('pkg-yml-preview-grid');
+    const ymlPickerGrid = document.getElementById('pkg-recs-grid');
+    const getPkgThumb = (p) => {
+      const g = p && Array.isArray(p.galleries) ? p.galleries[0] : null;
+      const raw = g && g.media ? (g.media.legacyLocalPath || g.media.secureUrl) : '';
+      return previewUrl(raw || 'images/hero-himalayas.webp');
+    };
+
+    const renderYmlUi = () => {
+      const countPill = document.getElementById('pkg-yml-count-pill');
+      if (countPill) countPill.textContent = `${selectedRecIds.length} / 4 Selected`;
+
+      if (ymlPreviewGrid) {
+        const slotsHtml = [0, 1, 2, 3].map((slotIdx) => {
+          const recId = selectedRecIds[slotIdx];
+          const target = recId ? availableRecPackages.find((p) => p.id === recId) : null;
+          if (!target) {
+            return `
+              <div class="admin-yml-empty-slot">
+                <span class="admin-yml-empty-num">Slot #${slotIdx + 1} &bull; Auto-Fill</span>
+                <strong style="font-size:0.84rem; color:#0E3458;">No Package Pinned</strong>
+                <span style="font-size:0.74rem; line-height:1.4;">Click a package below to pin it here, or leave empty for automatic published fallback.</span>
+              </div>`;
+          }
+          const dLabel = `${target.durationDays} ${target.durationDays === 1 ? 'Day' : 'Days'}`;
+          const excerpt = String(target.heroSummary || `Explore this ${dLabel} Himalayan programme with experienced local guides and complete logistics.`).slice(0, 115);
+          return `
+            <article class="admin-yml-card" data-yml-slot-id="${target.id}">
+              <div class="admin-yml-card-img">
+                <img src="${escapeHtml(getPkgThumb(target))}" alt="${escapeHtml(target.title)}" loading="lazy">
+                <div class="admin-yml-card-overlay"></div>
+                <span class="admin-yml-slot-badge">#${slotIdx + 1}</span>
+                <span class="admin-yml-dur-badge">${escapeHtml(dLabel)}</span>
+              </div>
+              <div class="admin-yml-card-body">
+                <h5 class="admin-yml-card-title">${escapeHtml(target.title)} &mdash; ${escapeHtml(dLabel)}</h5>
+                <p class="admin-yml-card-desc">${escapeHtml(excerpt)}</p>
+                <div class="admin-yml-card-footer">
+                  <div style="display:flex; gap:4px;">
+                    <button type="button" class="admin-itin-mini-btn admin-yml-left" data-id="${target.id}" title="Move Left" ${slotIdx === 0 ? 'disabled' : ''}>&larr;</button>
+                    <button type="button" class="admin-itin-mini-btn admin-yml-right" data-id="${target.id}" title="Move Right" ${slotIdx === selectedRecIds.length - 1 ? 'disabled' : ''}>&rarr;</button>
+                    <button type="button" class="admin-itin-mini-btn danger admin-yml-remove" data-id="${target.id}" title="Remove">&times;</button>
+                  </div>
+                  <span class="admin-yml-view-pill">View Package &rarr;</span>
+                </div>
+              </div>
+            </article>`;
+        }).join('');
+        ymlPreviewGrid.innerHTML = slotsHtml;
+      }
+
+      if (ymlPickerGrid) {
+        const inferPkgType = (p) => {
+          if (p && p.type) return p.type;
+          const titleStr = String((p && p.title) || '');
+          if (/tour|safari|sightseeing/i.test(titleStr)) return 'TOUR';
+          if (/peak|climb/i.test(titleStr)) return 'PEAK_CLIMB';
+          return 'TREK';
+        };
+        const qLower = ymlSearchQuery.toLowerCase();
+        const filtered = availableRecPackages.filter((p) => {
+          const pkgType = inferPkgType(p);
+          if (ymlTypeFilter !== 'ALL' && pkgType !== ymlTypeFilter) return false;
+          if (!qLower) return true;
+          const destName = p.destination && p.destination.name ? p.destination.name : '';
+          return `${p.title} ${p.slug} ${destName}`.toLowerCase().includes(qLower);
+        });
+        if (!filtered.length) {
+          ymlPickerGrid.innerHTML = '<div style="grid-column:1/-1; padding:18px; text-align:center; color:#64748B; font-size:0.85rem;">No matching packages found.</div>';
+        } else {
+          ymlPickerGrid.innerHTML = filtered.map((p) => {
+            const isSel = selectedRecIds.includes(p.id);
+            const selIdx = isSel ? selectedRecIds.indexOf(p.id) + 1 : 0;
+            const pkgType = inferPkgType(p);
+            const destLabel = p.destination && p.destination.name ? p.destination.name : pkgType;
+            return `
+              <button type="button" class="admin-yml-option ${isSel ? 'is-selected' : ''}" data-yml-pick="${p.id}">
+                <img class="admin-yml-option-thumb" src="${escapeHtml(getPkgThumb(p))}" alt="" loading="lazy">
+                <div class="admin-yml-option-meta">
+                  <span class="admin-yml-option-title">${escapeHtml(p.title)}</span>
+                  <span class="admin-yml-option-sub">${p.durationDays}d &bull; ${escapeHtml(destLabel)} &bull; ${escapeHtml(p.status || 'PUBLISHED')}</span>
+                </div>
+                <span class="admin-yml-option-check">${isSel ? `#${selIdx}` : '+'}</span>
+              </button>`;
+          }).join('');
+        }
+      }
+    };
+
+    ymlPreviewGrid?.addEventListener('click', (e) => {
+      const remBtn = e.target.closest('.admin-yml-remove');
+      if (remBtn) {
+        const id = Number(remBtn.getAttribute('data-id'));
+        selectedRecIds = selectedRecIds.filter((x) => x !== id);
+        renderYmlUi();
+        return;
+      }
+      const leftBtn = e.target.closest('.admin-yml-left');
+      if (leftBtn) {
+        const id = Number(leftBtn.getAttribute('data-id'));
+        const idx = selectedRecIds.indexOf(id);
+        if (idx > 0) {
+          [selectedRecIds[idx - 1], selectedRecIds[idx]] = [selectedRecIds[idx], selectedRecIds[idx - 1]];
+          renderYmlUi();
+        }
+        return;
+      }
+      const rightBtn = e.target.closest('.admin-yml-right');
+      if (rightBtn) {
+        const id = Number(rightBtn.getAttribute('data-id'));
+        const idx = selectedRecIds.indexOf(id);
+        if (idx >= 0 && idx < selectedRecIds.length - 1) {
+          [selectedRecIds[idx], selectedRecIds[idx + 1]] = [selectedRecIds[idx + 1], selectedRecIds[idx]];
+          renderYmlUi();
+        }
+      }
+    });
+
+    ymlPickerGrid?.addEventListener('click', (e) => {
+      const opt = e.target.closest('[data-yml-pick]');
+      if (!opt) return;
+      const id = Number(opt.getAttribute('data-yml-pick'));
+      if (selectedRecIds.includes(id)) {
+        selectedRecIds = selectedRecIds.filter((x) => x !== id);
+      } else {
+        if (selectedRecIds.length >= 4) {
+          showToast('Maximum 4 recommended packages can be pinned. Remove one slot first.', 'error');
+          return;
+        }
+        selectedRecIds = [...selectedRecIds, id];
+      }
+      renderYmlUi();
+    });
+
+    document.getElementById('pkg-yml-search')?.addEventListener('input', (e) => {
+      ymlSearchQuery = e.target.value.trim();
+      renderYmlUi();
+    });
+    document.getElementById('pkg-yml-type-tabs')?.addEventListener('click', (e) => {
+      const btn = e.target.closest('[data-yml-type]');
+      if (!btn) return;
+      ymlTypeFilter = btn.getAttribute('data-yml-type') || 'ALL';
+      document.querySelectorAll('#pkg-yml-type-tabs [data-yml-type]').forEach((b) => b.classList.toggle('active', b === btn));
+      renderYmlUi();
+    });
+    document.getElementById('pkg-yml-clear-btn')?.addEventListener('click', () => {
+      selectedRecIds = [];
+      renderYmlUi();
+    });
+
+    // --- Live SEO SERP Preview & Character Counters ---
+    const updateSeoPreview = () => {
+      const titleVal = document.getElementById('pkg-seo-title')?.value.trim() || '';
+      const descVal = document.getElementById('pkg-seo-desc')?.value.trim() || '';
+      const canonVal = document.getElementById('pkg-seo-canon')?.value.trim() || '';
+      const slugVal = document.getElementById('pkg-slug')?.value.trim() || 'package-slug';
+      const typeVal = document.getElementById('pkg-type')?.value === 'TOUR' ? 'tour' : 'trek';
+      const fallbackTitle = document.getElementById('pkg-title')?.value.trim() || 'Package Title';
+      const fallbackDesc = document.getElementById('pkg-summary')?.value.trim() || 'Meta description preview will appear here...';
+
+      const tCount = document.getElementById('pkg-seo-title-count');
+      if (tCount) {
+        tCount.textContent = `${titleVal.length} / 60`;
+        tCount.style.color = titleVal.length > 65 ? '#DC2626' : (titleVal.length >= 35 ? '#059669' : '#64748B');
+      }
+      const dCount = document.getElementById('pkg-seo-desc-count');
+      if (dCount) {
+        dCount.textContent = `${descVal.length} / 160`;
+        dCount.style.color = descVal.length > 165 ? '#DC2626' : (descVal.length >= 110 ? '#059669' : '#64748B');
+      }
+      const serpUrl = document.getElementById('pkg-seo-serp-url');
+      if (serpUrl) serpUrl.textContent = canonVal || `https://www.igloohimalayatreks.com/${typeVal}/${slugVal}/`;
+      const serpTitle = document.getElementById('pkg-seo-serp-title');
+      if (serpTitle) serpTitle.textContent = titleVal || fallbackTitle;
+      const serpDesc = document.getElementById('pkg-seo-serp-desc');
+      if (serpDesc) serpDesc.textContent = descVal || fallbackDesc;
+    };
+
+    ['pkg-seo-title', 'pkg-seo-desc', 'pkg-seo-canon', 'pkg-title', 'pkg-slug', 'pkg-type', 'pkg-summary'].forEach((id) => {
+      document.getElementById(id)?.addEventListener('input', updateSeoPreview);
+    });
+
+    bodyEl.addEventListener('pkg:tab8-refresh', () => {
+      refreshFaqUi();
+      renderYmlUi();
+      updateSeoPreview();
+    });
+    refreshFaqUi();
+    renderYmlUi();
+    updateSeoPreview();
 
     const closePkgModal = () => {
       if (modalPanel) modalPanel.classList.remove('modal-panel-xl');
@@ -1872,12 +3870,25 @@ export async function renderPackagesModule(container, { hasPerm }) {
           [kB]: el.querySelector('[data-k="b"]').value.trim()
         })).filter((item) => item[kA] || item[kB]);
 
-        const galleriesPayload = Array.from(bodyEl.querySelectorAll('[data-hero-slot]')).map((card) => ({
+        const heroGalleriesPayload = Array.from(bodyEl.querySelectorAll('[data-hero-slot]')).map((card) => ({
           slot: card.getAttribute('data-hero-slot'),
           sortOrder: Number(card.getAttribute('data-sort') || 0),
           imageUrl: card.querySelector('[data-k="imageUrl"]').value.trim(),
           altText: card.querySelector('[data-k="altText"]').value.trim() || null
         })).filter((g) => g.imageUrl);
+
+        const extraGalleriesPayload = Array.from(bodyEl.querySelectorAll('#pkg-extra-gallery-grid [data-extra-gal-row]')).map((card, idx) => {
+          const alt = card.querySelector('[data-k="altText"]')?.value.trim() || null;
+          return {
+            slot: 'GALLERY',
+            sortOrder: heroSlots.length + idx,
+            imageUrl: card.querySelector('[data-k="imageUrl"]')?.value.trim() || '',
+            altText: alt,
+            caption: alt
+          };
+        }).filter((g) => g.imageUrl);
+
+        const galleriesPayload = [...heroGalleriesPayload, ...extraGalleriesPayload];
 
         const tripFactsPayload = Array.from(bodyEl.querySelectorAll('[data-fact-row]')).map((el) => {
           const altRaw = el.querySelector('[data-k="altitudeM"]')?.value;
@@ -1954,15 +3965,26 @@ export async function renderPackagesModule(container, { hasPerm }) {
           })).filter((t) => t.title)
         };
 
+        const overnightRows = Array.from(bodyEl.querySelectorAll('[data-alt-row]')).map((el) => ({
+          day: el.querySelector('[data-k="day"]').value.trim(),
+          stop: el.querySelector('[data-k="stop"]').value.trim(),
+          altitude: el.querySelector('[data-k="altitude"]').value.trim()
+        })).filter((r) => r.day || r.stop);
+
+        const altitudePointsFromTable = overnightRows
+          .map((r) => {
+            const m = parseAltMeters(r.altitude);
+            return m ? { day: r.day || 'Stop', spot: r.stop || 'Camp', altitudeM: m, altitudeFt: Math.round(m * 3.28084) } : null;
+          })
+          .filter(Boolean);
+
         const altitudePayload = {
           ...(altObj || {}),
           sectionTitle: getVal('pkg-alt-title').trim() || null,
           intro: getVal('pkg-alt-intro').trim() || null,
-          overnightTable: Array.from(bodyEl.querySelectorAll('[data-alt-row]')).map((el) => ({
-            day: el.querySelector('[data-k="day"]').value.trim(),
-            stop: el.querySelector('[data-k="stop"]').value.trim(),
-            altitude: el.querySelector('[data-k="altitude"]').value.trim()
-          })).filter((r) => r.day || r.stop),
+          lodgingNote: getVal('pkg-alt-note').trim() || null,
+          overnightTable: overnightRows,
+          ...(altitudePointsFromTable.length > 0 ? { points: altitudePointsFromTable } : {}),
           higherPlaces: Array.from(bodyEl.querySelectorAll('[data-hp-row]')).map((el) => ({
             tag: el.querySelector('[data-k="tag"]').value.trim(),
             title: el.querySelector('[data-k="title"]').value.trim(),
@@ -1975,6 +3997,7 @@ export async function renderPackagesModule(container, { hasPerm }) {
         const weatherPayload = {
           ...(weatherObj || {}),
           sectionTitle: getVal('pkg-w-title').trim() || null,
+          regionTitle: getVal('pkg-w-region-title').trim() || null,
           intro: getVal('pkg-w-intro').trim() || null,
           seasonCards: Array.from(bodyEl.querySelectorAll('[data-season-card]')).map((el) => ({
             tag: el.querySelector('[data-k="tag"]').value.trim(),
@@ -1984,12 +4007,15 @@ export async function renderPackagesModule(container, { hasPerm }) {
           seasonalTable: Array.from(bodyEl.querySelectorAll('[data-wtable-row]')).map((el) => ({
             season: el.querySelector('[data-k="season"]').value.trim(),
             months: el.querySelector('[data-k="months"]').value.trim(),
-            expect: el.querySelector('[data-k="expect"]').value.trim()
+            expect: el.querySelector('[data-k="expect"]').value.trim(),
+            bestFor: el.querySelector('[data-k="bestFor"]')?.value.trim() || ''
           })).filter((r) => r.season),
           routeChangeTitle: getVal('pkg-w-rctitle').trim() || null,
           routeChangeText: getVal('pkg-w-rctext').trim() || null,
+          routeChangeTip: getVal('pkg-w-tip1').trim() || null,
           bestSeasonTitle: getVal('pkg-w-bstitle').trim() || null,
-          bestSeasonText: getVal('pkg-w-bstext').trim() || null
+          bestSeasonText: getVal('pkg-w-bstext').trim() || null,
+          bestSeasonTip: getVal('pkg-w-tip2').trim() || null
         };
 
         const faqsPayload = Array.from(bodyEl.querySelectorAll('[data-faq-row]')).map((el, idx) => ({
@@ -1999,7 +4025,7 @@ export async function renderPackagesModule(container, { hasPerm }) {
           sortOrder: idx
         })).filter((f) => f.question && f.answerHtml);
 
-        const recIds = Array.from(bodyEl.querySelectorAll('#pkg-recs-grid input:checked')).map((cb) => Number(cb.value)).slice(0, 4);
+        const recIds = selectedRecIds.slice(0, 4);
 
         const routeMapUrlVal = getVal('pkg-map-url').trim();
         const overviewVal = overviewEditorHost ? getRichEditorHtml(overviewEditorHost).trim() : getVal('pkg-overview-html').trim();
@@ -2067,7 +4093,7 @@ export async function renderPackagesModule(container, { hasPerm }) {
               subtitle: getVal('pkg-map-sub').trim() || null,
               imageUrl: routeMapUrlVal || null
             },
-            faqCategories: tagsMeta.faqCategories
+            faqCategories: faqCatsState.map((c) => ({ enumKey: c.enumKey, domKey: c.domKey, label: c.label }))
           },
           galleries: galleriesPayload,
           itineraryDays: itineraryPayload,

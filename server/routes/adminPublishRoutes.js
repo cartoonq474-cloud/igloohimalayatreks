@@ -11,6 +11,8 @@ const { recordAuditLog } = require('../services/auditService');
 const {
   publishBlogPostToStatic,
   publishPackageToStatic,
+  publishDestinationToStatic,
+  publishPageToStatic,
   rebuildSitemapXml,
   syncRedirectsFile
 } = require('../services/publishService');
@@ -71,6 +73,58 @@ router.post(
         entityType: 'BlogPost',
         entityId: req.params.id,
         summary: `Published blog HTML to ${result.route}`,
+        req
+      });
+      return sendSuccess(res, result);
+    } catch (err) {
+      return next(wrapPublishFsError(err));
+    }
+  })
+);
+
+router.post(
+  '/destination/:id',
+  requireCsrf,
+  requirePermission('destinations:publish'),
+  validate({ params: idParamSchema }),
+  asyncHandler(async (req, res, next) => {
+    try {
+      const result = await publishDestinationToStatic(req.params.id);
+      if (!result) {
+        return next(new AppError(404, 'DESTINATION_HTML_NOT_FOUND', 'Static HTML file for this destination does not exist.'));
+      }
+      await recordAuditLog({
+        userId: req.currentUser.id,
+        action: 'PUBLISH_HTML',
+        entityType: 'Destination',
+        entityId: req.params.id,
+        summary: `Published destination HTML to ${result.route}`,
+        req
+      });
+      return sendSuccess(res, result);
+    } catch (err) {
+      return next(wrapPublishFsError(err));
+    }
+  })
+);
+
+router.post(
+  '/page/:slug',
+  requireCsrf,
+  requirePermission('pages:publish'),
+  validate({ params: z.object({ slug: z.string().trim().min(1).max(150).regex(/^[a-z0-9-]+$/) }) }),
+  asyncHandler(async (req, res, next) => {
+    try {
+      const result = await publishPageToStatic(req.params.slug);
+      if (!result) {
+        return next(new AppError(404, 'PAGE_HTML_NOT_FOUND', 'Static HTML file for this page does not exist.'));
+      }
+      await recordAuditLog({
+        userId: req.currentUser.id,
+        action: 'PUBLISH_HTML',
+        entityType: 'Page',
+        entityId: req.params.slug,
+        summary: `Published page HTML to ${result.route}`,
         req
       });
       return sendSuccess(res, result);

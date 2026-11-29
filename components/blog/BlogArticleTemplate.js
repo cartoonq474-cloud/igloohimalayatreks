@@ -228,6 +228,13 @@ function renderBlogArticle(article, relPath = '../../', prevArticle = null, next
   // Breadcrumbs
   const breadcrumbTitle = article.breadcrumbTitle || article.title;
 
+  // Author metadata (defaults to Surya Lama for backward compatibility)
+  const authorName = article.authorName || 'Surya Lama';
+  const authorTitle = article.authorTitle || 'Founder & Managing Director · 20+ Years Guiding';
+  const rawAuthorAvatar = article.authorAvatar || 'images/surya-lama.webp';
+  const authorAvatar = rawAuthorAvatar.startsWith('http') ? rawAuthorAvatar : `${relPath}${rawAuthorAvatar.replace(/^\/+/, '')}`;
+  const authorUrlRel = article.authorUrl ? `${relPath}${article.authorUrl.replace(/^\/+/, '')}` : `${relPath}team/surya-lama.html`;
+
   // Reading time
   const readingTime = article.readingTime || '12 min read';
 
@@ -271,20 +278,18 @@ function renderBlogArticle(article, relPath = '../../', prevArticle = null, next
     });
   }
 
-  // TOC entries
-  const desktopTocHtml = sections.map((sec, i) => {
-    const title = (i === faqSecIndex) ? faqHeading : sec.h2;
-    return `
-    <li><a href="#${sec.id}" class="toc-link"><span class="toc-num">${(i + 1).toString().padStart(2, '0')}</span><span>${title}</span></a></li>
-  `;
-  }).join('');
+  // TOC entries (only sections with headings)
+  const tocEntries = sections
+    .map((sec, i) => ({ sec, i, title: (i === faqSecIndex) ? faqHeading : sec.h2 }))
+    .filter(item => item.title && String(item.title).trim());
 
-  const mobileTocHtml = sections.map((sec, i) => {
-    const title = (i === faqSecIndex) ? faqHeading : sec.h2;
-    return `
-    <li><a href="#${sec.id}" class="toc-link"><span class="toc-num">${(i + 1).toString().padStart(2, '0')}.</span> ${title}</a></li>
-  `;
-  }).join('');
+  const desktopTocHtml = tocEntries.map((item, idx) => `
+    <li><a href="#${item.sec.id}" class="toc-link"><span class="toc-num">${(idx + 1).toString().padStart(2, '0')}</span><span>${item.title}</span></a></li>
+  `).join('');
+
+  const mobileTocHtml = tocEntries.map((item, idx) => `
+    <li><a href="#${item.sec.id}" class="toc-link"><span class="toc-num">${(idx + 1).toString().padStart(2, '0')}.</span> ${item.title}</a></li>
+  `).join('');
 
   // Section Body
   const sectionsHtml = sections.map((sec, i) => {
@@ -330,7 +335,7 @@ function renderBlogArticle(article, relPath = '../../', prevArticle = null, next
     }
     return `
     <section id="${sec.id}" class="article-section" style="margin-bottom: 48px;">
-      <h2>${sec.h2}</h2>
+      ${sec.h2 ? `<h2>${sec.h2}</h2>` : ''}
       ${content}
     </section>
   `;
@@ -561,11 +566,11 @@ function renderBlogArticle(article, relPath = '../../', prevArticle = null, next
         <!-- Metadata Bar -->
         <div class="article-meta-bar">
           <div class="article-author-chip">
-            <img src="${relPath}images/surya-lama.webp" alt="Surya Lama"
+            <img src="${authorAvatar}" alt="${authorName}"
               class="article-author-avatar" width="44" height="44" loading="eager" decoding="async">
             <div class="article-author-info">
-              <a href="${relPath}team/surya-lama.html" class="article-author-name" rel="author">Surya Lama</a>
-              <span class="article-author-title">Founder & Managing Director · 20+ Years Guiding</span>
+              <a href="${authorUrlRel}" class="article-author-name" rel="author">${authorName}</a>
+              <span class="article-author-title">${authorTitle}</span>
             </div>
           </div>
           <div class="article-meta-dot" aria-hidden="true"></div>

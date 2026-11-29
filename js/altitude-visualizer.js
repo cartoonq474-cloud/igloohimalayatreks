@@ -1963,6 +1963,34 @@ const trekAltitudeProfiles = {
       { day: "Day 5", spot: "Kathmandu", altitudeM: 1400, altitudeFt: 4593 },
       { day: "Day 6", spot: "Departure", altitudeM: 1400, altitudeFt: 4593 }
     ]
+  },
+  "ruby-valley-heritage-trail": {
+    name: "Ruby Valley Heritage Trail (9 Days)",
+    points: [
+      { day: "Day 1", spot: "Syabrubesi", altitudeM: 1460, altitudeFt: 4790 },
+      { day: "Day 2", spot: "Gatlang", altitudeM: 2238, altitudeFt: 7343 },
+      { day: "Day 3", spot: "Somdang", altitudeM: 3270, altitudeFt: 10728 },
+      { day: "Day 4", spot: "Pangsang Pass", altitudeM: 3850, altitudeFt: 12631 },
+      { day: "Day 5", spot: "Shertung", altitudeM: 1875, altitudeFt: 6152 },
+      { day: "Day 6", spot: "Borang", altitudeM: 1700, altitudeFt: 5577 },
+      { day: "Day 7", spot: "Jharlang", altitudeM: 1600, altitudeFt: 5249 },
+      { day: "Day 8", spot: "Kintang", altitudeM: 950, altitudeFt: 3117 },
+      { day: "Day 9", spot: "Kathmandu", altitudeM: 1400, altitudeFt: 4593 }
+    ]
+  },
+  "ruby-valley-heritage-trail-test": {
+    name: "Ruby Valley Heritage Trail Test (9 Days)",
+    points: [
+      { day: "Day 1", spot: "Syabrubesi", altitudeM: 1460, altitudeFt: 4790 },
+      { day: "Day 2", spot: "Gatlang", altitudeM: 2238, altitudeFt: 7343 },
+      { day: "Day 3", spot: "Somdang", altitudeM: 3270, altitudeFt: 10728 },
+      { day: "Day 4", spot: "Pangsang Pass", altitudeM: 3850, altitudeFt: 12631 },
+      { day: "Day 5", spot: "Shertung", altitudeM: 1875, altitudeFt: 6152 },
+      { day: "Day 6", spot: "Borang", altitudeM: 1700, altitudeFt: 5577 },
+      { day: "Day 7", spot: "Jharlang", altitudeM: 1600, altitudeFt: 5249 },
+      { day: "Day 8", spot: "Kintang", altitudeM: 950, altitudeFt: 3117 },
+      { day: "Day 9", spot: "Kathmandu", altitudeM: 1400, altitudeFt: 4593 }
+    ]
   }
 };
 
@@ -2050,46 +2078,69 @@ export function renderAltitudeChart(containerId, trekKey = "ebc") {
   }));
 
   const width = 800;
-  const height = 280;
-  const paddingLeft = 50;
+  const isShortRoute = convertedPoints.length <= 4;
+  const height = 305;
+  const paddingLeft = 80;
   const paddingRight = 40;
-  const paddingTop = 40;
-  const paddingBottom = 60;
+  const paddingTop = 44;
+  const paddingBottom = 86;
+  const plotLeft = paddingLeft + (isShortRoute ? 80 : 22);
+  const plotRight = width - paddingRight - (isShortRoute ? 70 : 12);
 
   const maxPoint = Math.max(...convertedPoints.map(p => p.displayAlt));
   const minPoint = Math.min(...convertedPoints.map(p => p.displayAlt));
-  const maxAlt = maxPoint + (isFeet ? 1500 : 500);
-  const minAlt = Math.max(0, minPoint - (isFeet ? 1500 : 500));
+  const range = Math.max(isFeet ? 1200 : 350, maxPoint - minPoint);
+  const yPad = Math.round(range * 0.25);
+  const maxAlt = maxPoint + yPad;
+  const minAlt = Math.max(0, minPoint - yPad);
 
-  const getX = (index) => paddingLeft + (index / Math.max(1, convertedPoints.length - 1)) * (width - paddingLeft - paddingRight);
-  const getY = (alt) => height - paddingBottom - ((alt - minAlt) / (maxAlt - minAlt)) * (height - paddingTop - paddingBottom);
+  const getX = (index) => {
+    if (convertedPoints.length <= 1) return (plotLeft + plotRight) / 2;
+    return plotLeft + (index / (convertedPoints.length - 1)) * (plotRight - plotLeft);
+  };
+  const getY = (alt) => height - paddingBottom - ((alt - minAlt) / Math.max(1, maxAlt - minAlt)) * (height - paddingTop - paddingBottom);
 
   const coords = convertedPoints.map((p, i) => ({ x: getX(i), y: getY(p.displayAlt) }));
   const pathCoords = getSplinePath(coords, true);
   const areaCoords = `${pathCoords} L ${getX(convertedPoints.length - 1)},${height - paddingBottom} L ${getX(0)},${height - paddingBottom} Z`;
 
-  // Dynamic grid lines that fit nicely inside chart bounds
-  const gridStep = isFeet ? 4000 : 1000;
-  const startGrid = Math.ceil(minPoint / gridStep) * gridStep;
+  // Dynamic grid lines that fit cleanly without overlapping edge labels
+  const gridStep = isFeet
+    ? (range > 6000 ? 4000 : range > 2400 ? 2000 : 1000)
+    : (range > 1800 ? 1000 : 500);
+  const startGrid = Math.ceil(minAlt / gridStep) * gridStep;
   const gridLines = [];
-  for (let g = startGrid; g < maxPoint; g += gridStep) {
+  for (let g = startGrid; g <= maxAlt; g += gridStep) {
     const y = getY(g);
-    if (y >= paddingTop && y <= height - paddingBottom - 10) {
+    if (y >= paddingTop + 8 && y <= height - paddingBottom - 14) {
       gridLines.push(g);
     }
   }
   if (gridLines.length === 0) {
-    const midVal = Math.round((minPoint + (maxPoint - minPoint) * 0.5) / (isFeet ? 1000 : 500)) * (isFeet ? 1000 : 500);
+    const midVal = Math.round((minPoint + (maxPoint - minPoint) * 0.5) / (isFeet ? 500 : 250)) * (isFeet ? 500 : 250);
     gridLines.push(midVal);
+  }
+
+  // Deduplicate dropdown options by route name, preferring the currently selected trekKey
+  const uniqueRoutes = [];
+  const seenRouteNames = new Set();
+  if (trekAltitudeProfiles[trekKey]) {
+    uniqueRoutes.push([trekKey, trekAltitudeProfiles[trekKey]]);
+    seenRouteNames.add(trekAltitudeProfiles[trekKey].name);
+  }
+  for (const [key, entry] of Object.entries(trekAltitudeProfiles)) {
+    if (!entry || !entry.name || seenRouteNames.has(entry.name)) continue;
+    seenRouteNames.add(entry.name);
+    uniqueRoutes.push([key, entry]);
   }
 
   const chartHTML = `
     <!-- Card Header Row -->
-    <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 24px; flex-wrap: wrap; gap: 16px; border-bottom: 1px solid #f1f5f9; padding-bottom: 16px; min-width: 0; max-width: 100%;">
+    <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 20px; flex-wrap: wrap; gap: 16px; border-bottom: 1px solid #f1f5f9; padding-bottom: 16px; min-width: 0; max-width: 100%;">
       <div style="display: flex; align-items: center; gap: 20px; flex-wrap: wrap; min-width: 0; max-width: 100%;">
         <!-- Trek Selector -->
         <select id="altitude-trek-selector" name="altitude_trek_selector" aria-label="Select Trek Route" class="control-select" style="background: #ffffff; color: var(--color-primary-navy); border: 1px solid #cbd5e1; border-radius: 8px; padding: 8px 12px; font-size: 0.9rem; font-weight: 600; cursor: pointer; outline: none; transition: border-color var(--transition-fast); max-width: 100%; box-sizing: border-box; text-overflow: ellipsis;">
-          ${Object.entries(trekAltitudeProfiles).map(([key, data]) => `<option value="${key}" ${trekKey === key ? 'selected' : ''}>${data.name}</option>`).join('')}
+          ${uniqueRoutes.map(([key, routeData]) => `<option value="${key}" ${trekKey === key ? 'selected' : ''}>${routeData.name}</option>`).join('')}
         </select>
 
         <!-- Inline Unit Selector Toggle -->
@@ -2114,7 +2165,7 @@ export function renderAltitudeChart(containerId, trekKey = "ebc") {
     </div>
 
     <!-- SVG Area Chart -->
-    <div style="overflow-x: auto; width: 100%;">
+    <div style="overflow-x: auto; width: 100%; -webkit-overflow-scrolling: touch;">
       <svg viewBox="0 0 ${width} ${height}" class="altitude-chart-svg" style="width: 100%; max-width: 100%; min-width: 650px; height: auto; display: block; overflow: visible;">
         <defs>
           <linearGradient id="altitudeGradient-${trekKey}" x1="0" y1="0" x2="0" y2="1">
@@ -2126,7 +2177,7 @@ export function renderAltitudeChart(containerId, trekKey = "ebc") {
         <!-- Background Grid Lines -->
         ${gridLines.map(gVal => `
           <line x1="${paddingLeft}" y1="${getY(gVal)}" x2="${width - paddingRight}" y2="${getY(gVal)}" stroke="#E2E8F0" stroke-dasharray="4" stroke-width="1"/>
-          <text x="${paddingLeft - 8}" y="${getY(gVal) + 4}" font-size="10.5" font-weight="600" text-anchor="end" fill="#94A3B8">${gVal.toLocaleString()} ${unitLabel}</text>
+          <text x="${paddingLeft - 10}" y="${getY(gVal) + 4}" font-size="10.5" font-weight="600" text-anchor="end" fill="#94A3B8">${gVal.toLocaleString()} ${unitLabel}</text>
         `).join('')}
 
         <!-- Area & Peak Line -->
@@ -2137,26 +2188,90 @@ export function renderAltitudeChart(containerId, trekKey = "ebc") {
         <line x1="${paddingLeft}" y1="${height - paddingBottom}" x2="${width - paddingRight}" y2="${height - paddingBottom}" stroke="#CBD5E1" stroke-width="1.5"/>
 
         <!-- Nodes and Labels -->
-        ${convertedPoints.map((p, i) => `
-          <!-- Vertical Dotted Anchor Lines to X-axis -->
-          <line x1="${getX(i)}" y1="${getY(p.displayAlt)}" x2="${getX(i)}" y2="${height - paddingBottom}" stroke="#F1F5F9" stroke-dasharray="2" stroke-width="1"/>
-          
-          <!-- Data Dots -->
-          <circle cx="${getX(i)}" cy="${getY(p.displayAlt)}" r="5.5" fill="#FFFFFF" stroke="#10B981" stroke-width="2.5"/>
-          
-          <!-- Altitude values above nodes -->
-          <text x="${getX(i)}" y="${getY(p.displayAlt) - 12}" font-size="10.5" font-weight="700" text-anchor="middle" fill="#334155">${p.displayAlt.toLocaleString()} ${unitLabel}</text>
-          
-          <!-- Slanted Spot Names on X-axis -->
-          <g transform="translate(${getX(i)}, ${height - paddingBottom + 20})">
-            <text transform="rotate(-25)" font-size="9.5" font-weight="600" text-anchor="end" fill="#64748B">${p.spot}</text>
-          </g>
-        `).join('')}
+        ${convertedPoints.map((p, i) => {
+          const cx = getX(i);
+          const cy = getY(p.displayAlt);
+          return `
+          <g class="alt-point-hit" data-point-index="${i}" tabindex="0" role="button" aria-label="${p.day} ${p.spot} ${p.displayAlt.toLocaleString()} ${unitLabel}" style="cursor: pointer; outline: none;">
+            <!-- Vertical Dotted Anchor Lines to X-axis -->
+            <line x1="${cx}" y1="${cy}" x2="${cx}" y2="${height - paddingBottom}" stroke="#F1F5F9" stroke-dasharray="2" stroke-width="1"/>
+            
+            <!-- Data Dots -->
+            <circle class="alt-node-dot" cx="${cx}" cy="${cy}" r="5.5" fill="#FFFFFF" stroke="#10B981" stroke-width="2.5"/>
+
+            <!-- Wide Invisible Hit Circle -->
+            <circle cx="${cx}" cy="${cy}" r="18" fill="transparent"/>
+            
+            <!-- Altitude values above nodes -->
+            <text x="${cx}" y="${cy - 12}" font-size="10.5" font-weight="700" text-anchor="middle" fill="#334155">${p.displayAlt.toLocaleString()} ${unitLabel}</text>
+            
+            <!-- Slanted Spot Names on X-axis -->
+            <g transform="translate(${cx}, ${height - paddingBottom + 18})">
+              <text transform="rotate(-24)" font-size="9.5" font-weight="600" text-anchor="end" fill="#64748B">${p.spot}</text>
+            </g>
+          </g>`;
+        }).join('')}
+
+        <!-- Floating Hover Tooltip (hidden until node hover/focus) -->
+        <g id="alt-hover-tip-${containerId}" style="display: none; pointer-events: none;">
+          <rect x="-82" y="-42" width="164" height="36" rx="7" fill="#0E3458" opacity="0.96"/>
+          <text id="alt-hover-title-${containerId}" x="0" y="-27" font-size="9.5" font-weight="700" text-anchor="middle" fill="#BAE6FD"></text>
+          <text id="alt-hover-val-${containerId}" x="0" y="-14" font-size="10" font-weight="700" text-anchor="middle" fill="#FFFFFF"></text>
+        </g>
       </svg>
     </div>
   `;
 
   container.innerHTML = chartHTML;
+
+  const hoverTip = container.querySelector(`#alt-hover-tip-${containerId}`);
+  const hoverTitle = container.querySelector(`#alt-hover-title-${containerId}`);
+  const hoverVal = container.querySelector(`#alt-hover-val-${containerId}`);
+  const hitGroups = container.querySelectorAll('.alt-point-hit');
+
+  const hideTooltip = () => {
+    if (hoverTip) hoverTip.style.display = 'none';
+    hitGroups.forEach((g) => {
+      const dot = g.querySelector('.alt-node-dot');
+      if (dot) {
+        dot.setAttribute('r', '5.5');
+        dot.setAttribute('fill', '#FFFFFF');
+        dot.setAttribute('stroke', '#10B981');
+      }
+    });
+  };
+
+  const showTooltip = (idx) => {
+    const p = convertedPoints[idx];
+    if (!p || !hoverTip || !hoverTitle || !hoverVal) return;
+    hideTooltip();
+    const targetGroup = container.querySelector(`.alt-point-hit[data-point-index="${idx}"]`);
+    const dot = targetGroup ? targetGroup.querySelector('.alt-node-dot') : null;
+    if (dot) {
+      dot.setAttribute('r', '7');
+      dot.setAttribute('fill', '#10B981');
+      dot.setAttribute('stroke', '#0E3458');
+    }
+    const cx = getX(idx);
+    const cy = getY(p.displayAlt);
+    const clampedX = Math.max(88, Math.min(width - 88, cx));
+    const tipY = cy < 82 ? cy + 54 : cy - 8;
+    const altMText = `${Math.round(p.altitudeM).toLocaleString()} m`;
+    const altFtText = `${Math.round(p.altitudeFt || p.altitudeM * 3.28084).toLocaleString()} ft`;
+    hoverTitle.textContent = `${p.day} · ${p.spot}`;
+    hoverVal.textContent = isFeet ? `${altFtText} (${altMText})` : `${altMText} (${altFtText})`;
+    hoverTip.setAttribute('transform', `translate(${clampedX}, ${tipY})`);
+    hoverTip.style.display = 'block';
+  };
+
+  hitGroups.forEach((g) => {
+    const idx = parseInt(g.getAttribute('data-point-index'), 10);
+    g.addEventListener('mouseenter', () => showTooltip(idx));
+    g.addEventListener('mouseleave', hideTooltip);
+    g.addEventListener('click', () => showTooltip(idx));
+    g.addEventListener('focus', () => showTooltip(idx));
+    g.addEventListener('blur', hideTooltip);
+  });
 
   // Re-bind selector event listener
   const selector = container.querySelector('#altitude-trek-selector');
@@ -2220,6 +2335,18 @@ export function renderAltitudeChart(containerId, trekKey = "ebc") {
   }
 }
 
+function syncSectionAltitudeUnits() {
+  const unit = getCurrentUnit();
+  const isFeet = unit === 'ft';
+  document.querySelectorAll('#section-altitude-profile [data-alt-unit-sync="true"][data-altitude-m]').forEach(el => {
+    const meters = parseFloat(el.getAttribute('data-altitude-m'));
+    if (!Number.isFinite(meters)) return;
+    const prefix = el.getAttribute('data-alt-prefix') || '';
+    const displayVal = isFeet ? Math.round(meters * 3.28084) : Math.round(meters);
+    el.textContent = `${prefix}${displayVal.toLocaleString()} ${isFeet ? 'ft' : 'm'}`;
+  });
+}
+
 function initAltitudeChart() {
   const wrappers = document.querySelectorAll('#altitude-chart-wrapper, [data-altitude-chart]');
   if (wrappers.length > 0) {
@@ -2234,6 +2361,7 @@ function initAltitudeChart() {
       renderAltitudeChart('altitude-chart-wrapper', key);
     }
   }
+  syncSectionAltitudeUnits();
 }
 
 if (document.readyState === 'loading') {
@@ -2258,4 +2386,5 @@ window.addEventListener('unitchange', () => {
       renderAltitudeChart('altitude-chart-wrapper', key);
     }
   }
+  syncSectionAltitudeUnits();
 });

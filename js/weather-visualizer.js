@@ -1,4 +1,32 @@
 const WEATHER_PROFILES = {
+  "ruby-valley-heritage-trail-test": {
+    regionTitle: "Ganesh Himal / Ruby Valley Regional Climate",
+    monthData: [
+      { name: "January", min: -8, max: 12 },
+      { name: "February", min: -6, max: 14 },
+      { name: "March", min: -2, max: 17 },
+      { name: "April", min: 3, max: 20 },
+      { name: "May", min: 7, max: 22 },
+      { name: "June", min: 11, max: 23 },
+      { name: "July", min: 13, max: 23 },
+      { name: "August", min: 13, max: 23 },
+      { name: "September", min: 10, max: 21 },
+      { name: "October", min: 4, max: 18 },
+      { name: "November", min: -1, max: 15 },
+      { name: "December", min: -6, max: 13 }
+    ],
+    baseDailyData: [
+      { label: "Day 1 (1,460 m)", min: 5, max: 20 },
+      { label: "Day 2 (2,238 m)", min: 3, max: 17 },
+      { label: "Day 3 (3,270 m)", min: -1, max: 12 },
+      { label: "Day 4 (3,850 m)", min: -4, max: 9 },
+      { label: "Day 5 (1,875 m)", min: 4, max: 18 },
+      { label: "Day 6 (1,700 m)", min: 5, max: 19 },
+      { label: "Day 7 (1,600 m)", min: 6, max: 20 },
+      { label: "Day 8 (950 m)", min: 9, max: 24 },
+      { label: "Day 9 (1,400 m)", min: 5, max: 21 }
+    ]
+  },
   "gokyo_luxury": {
     regionTitle: "Gokyo Valley / Khumbu Regional Climate",
     monthData: [
@@ -1197,8 +1225,8 @@ export function renderWeatherChart(containerId) {
   const cmsProfile = (typeof window !== 'undefined' && window.__CMS_WEATHER_PROFILE__ && Array.isArray(window.__CMS_WEATHER_PROFILE__.baseDailyData) && window.__CMS_WEATHER_PROFILE__.baseDailyData.length > 0)
     ? window.__CMS_WEATHER_PROFILE__
     : null;
-  const profileKey = WEATHER_PROFILES[rawKey] ? rawKey : (rawKey.replace(/-/g, '_') in WEATHER_PROFILES ? rawKey.replace(/-/g, '_') : 'default');
-  const profile = WEATHER_PROFILES[profileKey] || cmsProfile || WEATHER_PROFILES['default'];
+  const normalizedKey = rawKey.replace(/-/g, '_');
+  const profile = WEATHER_PROFILES[rawKey] || WEATHER_PROFILES[normalizedKey] || cmsProfile || WEATHER_PROFILES['default'];
   const baseDailyData = profile.baseDailyData;
   const monthData = profile.monthData;
   const regionTitle = profile.regionTitle || 'Regional Averages';
@@ -1224,10 +1252,10 @@ export function renderWeatherChart(containerId) {
   }
 
   // Dimensions
-  const width = isDaily ? 1000 : 800; // Scrollable if daily
+  const width = isDaily ? Math.max(580, Math.min(820, points.length * 64 + 120)) : 740;
   const height = 300;
   const paddingLeft = isDaily ? 130 : 60;
-  const paddingRight = 40;
+  const paddingRight = 45;
   const paddingTop = 50;
   const paddingBottom = 60;
 
@@ -1303,9 +1331,9 @@ export function renderWeatherChart(containerId) {
       </div>
 
       <!-- Unit Switcher -->
-      <div style="display: flex; align-items: center; gap: 8px;">
-        <span style="font-size: 0.8rem; font-weight: 700; color: var(--color-neutral-400); text-transform: uppercase; letter-spacing: 0.05em; user-select: none;">Temperature in:</span>
-        <div style="display: inline-flex; background: #f1f5f9; padding: 3px; border-radius: 30px; border: 1px solid #e2e8f0;">
+      <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
+        <span style="font-size: 0.8rem; font-weight: 700; color: var(--color-neutral-400); text-transform: uppercase; letter-spacing: 0.05em; user-select: none; white-space: nowrap;">Temperature in:</span>
+        <div style="display: inline-flex; background: #f1f5f9; padding: 3px; border-radius: 30px; border: 1px solid #e2e8f0; flex-shrink: 0;">
           <button type="button" class="weather-unit-btn ${!isFahrenheit ? 'active' : ''}" data-unit="c">CELSIUS</button>
           <button type="button" class="weather-unit-btn ${isFahrenheit ? 'active' : ''}" data-unit="f">FAHRENHEIT</button>
         </div>
@@ -1314,7 +1342,7 @@ export function renderWeatherChart(containerId) {
 
     <!-- Scrollable Chart Container -->
     <div class="weather-scroll-container">
-      <svg viewBox="0 0 ${width} ${height}" style="width: 100%; max-width: 100%; min-width: ${isDaily ? '850px' : '650px'}; height: auto; display: block; overflow: visible;">
+      <svg viewBox="0 0 ${width} ${height}" style="width: 100%; max-width: 100%; min-width: ${isDaily ? `${Math.min(680, Math.max(460, points.length * 52))}px` : '580px'}; height: auto; display: block; overflow: visible;">
         <defs>
           <linearGradient id="weatherGradient" x1="0" y1="0" x2="0" y2="1">
             <stop offset="0%" stop-color="${colorTheme}" stop-opacity="${fillOpacity}"/>

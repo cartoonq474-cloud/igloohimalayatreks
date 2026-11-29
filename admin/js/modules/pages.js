@@ -1,4 +1,24 @@
-import { apiRequest } from '../api.js';
+import { apiRequest, showToast } from '../api.js';
+import { openAboutPageModal } from './pagesAboutEditor.js';
+import { openContactPageModal } from './pagesContactEditor.js';
+import { openCustomPlanPageModal } from './pagesCustomPlanEditor.js';
+import { openEquipmentPageModal } from './pagesEquipmentEditor.js';
+import { openHomePageModal } from './pagesHomeEditor.js';
+import { openLegalPageModal } from './pagesLegalEditor.js';
+import { openPrivacyPageModal, openTermsPageModal } from './pagesPrivacyEditor.js';
+import { openReviewsPageModal } from './pagesReviewsEditor.js';
+
+const VISUAL_PAGE_EDITORS = {
+  'about-us': openAboutPageModal,
+  'contact-us': openContactPageModal,
+  'custom-plan': openCustomPlanPageModal,
+  'equipment-checklist': openEquipmentPageModal,
+  'home': openHomePageModal,
+  'legal-documents': openLegalPageModal,
+  'privacy-policy': openPrivacyPageModal,
+  'reviews': openReviewsPageModal,
+  'terms-and-conditions': openTermsPageModal
+};
 
 function escapeHtml(str) {
   if (str === null || str === undefined) return '';
@@ -16,7 +36,14 @@ export async function renderPagesModule(container, { hasPerm }) {
   let activeTab = 'pages';
 
   function openPageModal(page = null) {
+    const customEditor = page && VISUAL_PAGE_EDITORS[page.slug];
+    if (customEditor) {
+      customEditor(page, { canPublish, onSaved: draw });
+      return;
+    }
     const modal = document.getElementById('phase2-modal');
+    const modalPanel = modal.querySelector('.modal-panel');
+    if (modalPanel) modalPanel.classList.remove('modal-panel-xl');
     document.getElementById('phase2-modal-title').textContent = page ? `Edit Page — /${page.slug}` : 'New CMS Page';
     document.getElementById('phase2-modal-body').innerHTML = `
       <form id="page-form" class="stack-form">
@@ -147,17 +174,26 @@ export async function renderPagesModule(container, { hasPerm }) {
             </div>
             <div class="table-wrap">
               <table>
-                <thead><tr><th>Page</th><th>Template</th><th>Status</th><th>Updated</th>${canWrite ? '<th>Actions</th>' : ''}</tr></thead>
+                <thead><tr><th>Page</th><th>Template</th><th>Status</th><th>Updated</th><th>Actions</th></tr></thead>
                 <tbody>
-                  ${pages.map((p) => `
+                  ${pages.map((p) => {
+                    const liveHref = p.slug === 'home' ? '/' : `/${encodeURIComponent(p.slug)}/`;
+                    return `
                     <tr>
                       <td><strong>${escapeHtml(p.title)}</strong><br><small>/${escapeHtml(p.slug)}</small></td>
                       <td>${escapeHtml(p.templateKey)}</td>
                       <td><span class="status-pill ${p.status === 'PUBLISHED' ? 'status-active' : 'status-warn'}">${escapeHtml(p.status)}</span></td>
                       <td>${new Date(p.updatedAt).toLocaleDateString()}</td>
-                      ${canWrite ? `<td><button type="button" class="btn btn-outline btn-sm pg-edit-btn" data-slug="${escapeHtml(p.slug)}">Edit</button></td>` : ''}
+                      <td>
+                        <div class="btn-group-inline">
+                          ${canWrite ? `<button type="button" class="btn btn-outline btn-sm pg-edit-btn" data-slug="${escapeHtml(p.slug)}">Edit</button>` : ''}
+                          ${canPublish ? `<button type="button" class="btn btn-outline btn-sm pg-render-btn" data-slug="${escapeHtml(p.slug)}">Render HTML</button>` : ''}
+                          ${p.status === 'PUBLISHED' ? `<a href="${liveHref}" target="_blank" rel="noopener noreferrer" class="btn btn-outline btn-sm">View &#8599;</a>` : ''}
+                        </div>
+                      </td>
                     </tr>
-                  `).join('')}
+                  `;
+                  }).join('')}
                 </tbody>
               </table>
             </div>
@@ -168,6 +204,21 @@ export async function renderPagesModule(container, { hasPerm }) {
         bodyEl.querySelectorAll('.pg-edit-btn').forEach((b) => b.addEventListener('click', () => {
           const found = pages.find((p) => p.slug === b.getAttribute('data-slug'));
           if (found) openPageModal(found);
+        }));
+        bodyEl.querySelectorAll('.pg-render-btn').forEach((b) => b.addEventListener('click', async () => {
+          const slug = b.getAttribute('data-slug');
+          b.disabled = true;
+          const orig = b.textContent;
+          b.textContent = 'Rendering...';
+          try {
+            const res = await apiRequest(`/admin/publish/page/${encodeURIComponent(slug)}`, { method: 'POST' });
+            showToast(res.message || `Rendered static HTML for /${slug}`, 'success');
+          } catch (err) {
+            showToast(err.message || 'Render HTML failed', 'error');
+          } finally {
+            b.disabled = false;
+            b.textContent = orig;
+          }
         }));
       } else {
         bodyEl.innerHTML = `

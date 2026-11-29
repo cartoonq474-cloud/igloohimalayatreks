@@ -11,6 +11,68 @@ const { requireCsrf } = require('../middleware/csrf');
 const { recordAuditLog } = require('../services/auditService');
 const { sanitizeRichHtml } = require('../utils/sanitize');
 const { publishPageToStatic } = require('../services/publishService');
+const { loadAboutDefaultsFromHtml } = require('../services/aboutPageSync');
+const { loadContactDefaultsFromHtml } = require('../services/contactPageSync');
+const { loadCustomPlanDefaultsFromHtml } = require('../services/customPlanPageSync');
+const { loadEquipmentDefaultsFromHtml } = require('../services/equipmentPageSync');
+const { loadHomeDefaultsFromHtml } = require('../services/homePageSync');
+const { loadLegalDefaultsFromHtml } = require('../services/legalPageSync');
+const { loadPrivacyDefaultsFromHtml } = require('../services/privacyPageSync');
+const { loadReviewsDefaultsFromHtml } = require('../services/reviewsPageSync');
+const { loadTermsDefaultsFromHtml } = require('../services/termsPageSync');
+
+const PAGE_HYDRATORS = {
+  'about-us': {
+    isHydrated: (sec) => Boolean(sec.hero && sec.story && sec.founder),
+    loadDefaults: loadAboutDefaultsFromHtml
+  },
+  'contact-us': {
+    isHydrated: (sec) => Boolean(sec.hero && sec.officeCard && sec.mapSection),
+    loadDefaults: loadContactDefaultsFromHtml
+  },
+  'custom-plan': {
+    isHydrated: (sec) => Boolean(sec.hero && sec.formCard && sec.whyCard),
+    loadDefaults: loadCustomPlanDefaultsFromHtml
+  },
+  'equipment-checklist': {
+    isHydrated: (sec) => Boolean(sec.hero && Array.isArray(sec.categories) && sec.categories.length),
+    loadDefaults: loadEquipmentDefaultsFromHtml
+  },
+  'home': {
+    isHydrated: (sec) => Boolean(sec.hero && sec.milestones && sec.whyUs && sec.faqs),
+    loadDefaults: loadHomeDefaultsFromHtml
+  },
+  'legal-documents': {
+    isHydrated: (sec) => Boolean(sec.hero && sec.matrix && sec.gallery),
+    loadDefaults: loadLegalDefaultsFromHtml
+  },
+  'privacy-policy': {
+    isHydrated: (sec) => Boolean(sec.hero && Array.isArray(sec.cards) && sec.cards.length),
+    loadDefaults: loadPrivacyDefaultsFromHtml
+  },
+  'reviews': {
+    isHydrated: (sec) => Boolean(sec.hero && sec.platformsSection && sec.leaderboard),
+    loadDefaults: loadReviewsDefaultsFromHtml
+  },
+  'terms-and-conditions': {
+    isHydrated: (sec) => Boolean(sec.hero && Array.isArray(sec.cards) && sec.cards.length),
+    loadDefaults: loadTermsDefaultsFromHtml
+  }
+};
+
+function hydratePageSections(page) {
+  if (!page) return page;
+  const spec = PAGE_HYDRATORS[page.slug];
+  if (!spec) return page;
+  const sec = page.sectionsJson && typeof page.sectionsJson === 'object' ? page.sectionsJson : {};
+  if (spec.isHydrated(sec)) return page;
+  const extracted = spec.loadDefaults();
+  if (!extracted) return page;
+  return {
+    ...page,
+    sectionsJson: { ...extracted, ...sec }
+  };
+}
 
 const router = express.Router();
 router.use(requireAuth);
@@ -62,7 +124,7 @@ router.get(
         updatedBy: { select: { id: true, fullName: true } }
       }
     });
-    return sendSuccess(res, { pages });
+    return sendSuccess(res, { pages: pages.map(hydratePageSections) });
   })
 );
 
@@ -199,7 +261,7 @@ router.get(
     if (!page) {
       return next(new AppError(404, 'PAGE_NOT_FOUND', 'Page not found.'));
     }
-    return sendSuccess(res, { page });
+    return sendSuccess(res, { page: hydratePageSections(page) });
   })
 );
 

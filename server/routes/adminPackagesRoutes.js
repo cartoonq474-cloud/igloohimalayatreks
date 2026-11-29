@@ -152,7 +152,25 @@ router.get(
     const [destinations, categories, allPackages] = await Promise.all([
       prisma.destination.findMany({ orderBy: { displayOrder: 'asc' }, select: { id: true, name: true, slug: true } }),
       prisma.packageCategory.findMany({ orderBy: { sortOrder: 'asc' }, select: { id: true, name: true, slug: true } }),
-      prisma.package.findMany({ orderBy: { title: 'asc' }, select: { id: true, title: true, slug: true, durationDays: true } })
+      prisma.package.findMany({
+        orderBy: { title: 'asc' },
+        select: {
+          id: true,
+          title: true,
+          slug: true,
+          type: true,
+          status: true,
+          durationDays: true,
+          startingPriceUsd: true,
+          heroSummary: true,
+          destination: { select: { id: true, name: true } },
+          galleries: {
+            orderBy: { sortOrder: 'asc' },
+            take: 1,
+            include: { media: { select: { legacyLocalPath: true, secureUrl: true } } }
+          }
+        }
+      })
     ]);
     return sendSuccess(res, { destinations, categories, packages: allPackages });
   })
@@ -234,7 +252,25 @@ router.get(
         faqs: { orderBy: { sortOrder: 'asc' } },
         recommendations: {
           orderBy: { sortOrder: 'asc' },
-          include: { recommendedPackage: { select: { id: true, slug: true, title: true, durationDays: true } } }
+          include: {
+            recommendedPackage: {
+              select: {
+                id: true,
+                slug: true,
+                title: true,
+                type: true,
+                status: true,
+                durationDays: true,
+                heroSummary: true,
+                destination: { select: { id: true, name: true } },
+                galleries: {
+                  orderBy: { sortOrder: 'asc' },
+                  take: 1,
+                  include: { media: { select: { legacyLocalPath: true, secureUrl: true } } }
+                }
+              }
+            }
+          }
         }
       }
     });

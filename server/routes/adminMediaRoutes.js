@@ -1,5 +1,7 @@
 'use strict';
 
+const fs = require('fs');
+const path = require('path');
 const express = require('express');
 const { z } = require('zod');
 
@@ -18,6 +20,33 @@ const {
 const router = express.Router();
 router.use(requireAuth);
 
+const ROOT_DIR = path.resolve(__dirname, '../..');
+const ALLOWED_LOCAL_EXTS = {
+  '.webp': 'IMAGE',
+  '.jpg': 'IMAGE',
+  '.jpeg': 'IMAGE',
+  '.png': 'IMAGE',
+  '.gif': 'IMAGE',
+  '.svg': 'IMAGE',
+  '.avif': 'IMAGE',
+  '.mp4': 'VIDEO',
+  '.webm': 'VIDEO',
+  '.mov': 'VIDEO'
+};
+
+const MEDIA_USAGE_COUNT_SELECT = {
+  packageGalleries: true,
+  packageRouteMaps: true,
+  packageDayMedia: true,
+  destinationHeroes: true,
+  blogHeroes: true,
+  authorAvatars: true,
+  teamAvatars: true,
+  reviewAuthorAvatars: true,
+  reviewThumbnails: true,
+  seoOgImages: true
+};
+
 const idParamSchema = z.object({
   id: z.coerce.number().int().positive()
 });
@@ -26,6 +55,8 @@ const listMediaQuerySchema = z.object({
   folder: z.string().trim().max(120).optional(),
   resourceType: z.enum(['IMAGE', 'VIDEO']).optional(),
   q: z.string().trim().max(150).optional(),
+  sort: z.enum(['newest', 'oldest', 'largest', 'name_asc', 'name_desc']).optional().default('newest'),
+  unusedOnly: z.enum(['true', 'false']).optional(),
   page: z.coerce.number().int().positive().optional().default(1),
   limit: z.coerce.number().int().min(1).max(100).optional().default(30)
 });
@@ -52,8 +83,20 @@ const registerMediaSchema = z.object({
   tagsJson: z.array(z.string().trim().max(50)).optional().nullable()
 });
 
+const localUploadSchema = z.object({
+  filename: z.string().trim().min(1).max(200),
+  dataBase64: z.string().min(4).max(15_000_000),
+  folder: z.string().trim().max(120).optional().default('images/uploads'),
+  title: z.string().trim().max(200).optional().nullable(),
+  altText: z.string().trim().max(255).optional().nullable(),
+  caption: z.string().trim().max(2000).optional().nullable(),
+  width: z.number().int().nonnegative().optional().nullable(),
+  height: z.number().int().nonnegative().optional().nullable(),
+  tagsJson: z.array(z.string().trim().max(50)).optional().nullable()
+});
+
 const updateMediaSchema = z.object({
-  folder: z.string().trim().max(120).optional(),
+  folder: z.string().trim().min(1).max(120).optional(),
   title: z.string().trim().max(200).optional().nullable(),
   altText: z.string().trim().max(255).optional().nullable(),
   caption: z.string().trim().max(2000).optional().nullable(),
@@ -66,19 +109,73 @@ const updateMediaSchema = z.object({
   bytes: z.number().int().nonnegative().optional().nullable()
 });
 
+const bulkIdsSchema = z.object({
+  ids: z.array(z.coerce.number().int().positive()).min(1).max(100)
+});
+
+const bulkMoveSchema = z.object({
+  ids: z.array(z.coerce.number().int().positive()).min(1).max(100),
+  folder: z.string().trim().min(1).max(120)
+});
+
+function sanitizeLocalSubfolder(rawFolder, resourceType) {
+  const defaultBase = resourceType === 'VIDEO' ? 'video/uploads' : 'images/uploads';
+  const cleaned = String(rawFolder || '')
+    .replace(/\\/g, '/')
+    .replace(/\.\./g, '')
+    .replace(/[^a-zA-Z0-9/_-]/g, '-')
+    .replace(/^\/+|\/+$/g, '')
+    .replace(/\/+/g, '/');
+
+  if (!cleaned) return defaultBase;
+  if (cleaned === 'images' || cleaned.startsWith('images/')) return cleaned;
+  if (cleaned === 'video' || cleaned.startsWith('video/')) return cleaned;
+  return `${resourceType === 'VIDEO' ? 'video' : 'images'}/${cleaned}`;
+}
+
+function buildUnusedWhere() {
+  return {
+    packageGalleries: { none: {} },
+    packageRouteMaps: { none: {} },
+    packageDayMedia: { none: {} },
+    destinationHeroes: { none: {} },
+    blogHeroes: { none: {} },
+    authorAvatars: { none: {} },
+    teamAvatars: { none: {} },
+    reviewAuthorAvatars: { none: {} },
+    reviewThumbnails: { none: {} },
+    seoOgImages: { none: {} }
+  };
+}
+
 router.get(
   '/status',
   requirePermission('media:read'),
   asyncHandler(async (_req, res) => {
-    const folders = await prisma.mediaAsset.groupBy({
-      by: ['folder'],
-      _count: { _all: true },
-      orderBy: { folder: 'asc' }
-    });
+    const [folders, totalAssets, imageCount, videoCount, sizeAgg, unusedCount] = await Promise.all([
+      prisma.mediaAsset.groupBy({
+        by: ['folder'],
+        _count: { _all: true },
+        orderBy: { folder: 'asc' }
+      }),
+      prisma.mediaAsset.count(),
+      prisma.mediaAsset.count({ where: { resourceType: 'IMAGE' } }),
+      prisma.mediaAsset.count({ where: { resourceType: 'VIDEO' } }),
+      prisma.mediaAsset.aggregate({ _sum: { bytes: true } }),
+      prisma.mediaAsset.count({ where: buildUnusedWhere() })
+    ]);
 
     return sendSuccess(res, {
       cloudinaryConfigured: isCloudinaryConfigured(),
-      folders: folders.map((f) => ({ folder: f.folder, count: f._count._all }))
+      folders: folders.map((f) => ({ folder: f.folder, count: f._count._all })),
+      summary: {
+        totalAssets,
+        imageCount,
+        videoCount,
+        totalBytes: Number(sizeAgg._sum.bytes || 0),
+        unusedCount,
+        referencedCount: Math.max(0, totalAssets - unusedCount)
+      }
     });
   })
 );
@@ -88,17 +185,31 @@ router.get(
   requirePermission('media:read'),
   validate({ query: listMediaQuerySchema }),
   asyncHandler(async (req, res) => {
-    const where = {};
-    if (req.query.folder) where.folder = req.query.folder;
-    if (req.query.resourceType) where.resourceType = req.query.resourceType;
+    const andClauses = [];
+    if (req.query.folder) andClauses.push({ folder: req.query.folder });
+    if (req.query.resourceType) andClauses.push({ resourceType: req.query.resourceType });
+    if (req.query.unusedOnly === 'true') andClauses.push(buildUnusedWhere());
     if (req.query.q) {
-      where.OR = [
-        { title: { contains: req.query.q, mode: 'insensitive' } },
-        { altText: { contains: req.query.q, mode: 'insensitive' } },
-        { cloudinaryPublicId: { contains: req.query.q, mode: 'insensitive' } },
-        { legacyLocalPath: { contains: req.query.q, mode: 'insensitive' } }
-      ];
+      andClauses.push({
+        OR: [
+          { title: { contains: req.query.q, mode: 'insensitive' } },
+          { altText: { contains: req.query.q, mode: 'insensitive' } },
+          { caption: { contains: req.query.q, mode: 'insensitive' } },
+          { folder: { contains: req.query.q, mode: 'insensitive' } },
+          { cloudinaryPublicId: { contains: req.query.q, mode: 'insensitive' } },
+          { legacyLocalPath: { contains: req.query.q, mode: 'insensitive' } }
+        ]
+      });
     }
+
+    const where = andClauses.length > 0 ? { AND: andClauses } : {};
+    const orderByMap = {
+      newest: [{ createdAt: 'desc' }, { id: 'desc' }],
+      oldest: [{ createdAt: 'asc' }, { id: 'asc' }],
+      largest: [{ bytes: 'desc' }, { id: 'desc' }],
+      name_asc: [{ title: 'asc' }, { id: 'asc' }],
+      name_desc: [{ title: 'desc' }, { id: 'desc' }]
+    };
 
     const skip = (req.query.page - 1) * req.query.limit;
     const [assets, total] = await Promise.all([
@@ -106,17 +217,23 @@ router.get(
         where,
         skip,
         take: req.query.limit,
-        orderBy: { createdAt: 'desc' },
+        orderBy: orderByMap[req.query.sort] || orderByMap.newest,
         include: {
-          uploadedBy: { select: { id: true, fullName: true } }
+          uploadedBy: { select: { id: true, fullName: true } },
+          _count: { select: MEDIA_USAGE_COUNT_SELECT }
         }
       }),
       prisma.mediaAsset.count({ where })
     ]);
 
+    const enrichedAssets = assets.map((asset) => {
+      const usageCount = Object.values(asset._count || {}).reduce((sum, n) => sum + n, 0);
+      return { ...asset, usageCount };
+    });
+
     return sendSuccess(
       res,
-      { assets },
+      { assets: enrichedAssets },
       200,
       {
         page: req.query.page,
@@ -125,6 +242,33 @@ router.get(
         totalPages: Math.max(1, Math.ceil(total / req.query.limit))
       }
     );
+  })
+);
+
+router.get(
+  '/:id',
+  requirePermission('media:read'),
+  validate({ params: idParamSchema }),
+  asyncHandler(async (req, res, next) => {
+    const asset = await prisma.mediaAsset.findUnique({
+      where: { id: req.params.id },
+      include: {
+        uploadedBy: { select: { id: true, fullName: true } },
+        packageGalleries: { select: { package: { select: { id: true, title: true, slug: true } } }, take: 10 },
+        packageRouteMaps: { select: { id: true, title: true, slug: true }, take: 10 },
+        destinationHeroes: { select: { id: true, name: true, slug: true }, take: 10 },
+        blogHeroes: { select: { id: true, title: true, slug: true }, take: 10 },
+        teamAvatars: { select: { id: true, name: true }, take: 10 },
+        _count: { select: MEDIA_USAGE_COUNT_SELECT }
+      }
+    });
+
+    if (!asset) {
+      return next(new AppError(404, 'MEDIA_NOT_FOUND', 'Media asset not found.'));
+    }
+
+    const usageCount = Object.values(asset._count || {}).reduce((sum, n) => sum + n, 0);
+    return sendSuccess(res, { asset: { ...asset, usageCount } });
   })
 );
 
@@ -145,6 +289,101 @@ router.post(
       );
     }
     return sendSuccess(res, signed);
+  })
+);
+
+router.post(
+  '/upload-local',
+  requireCsrf,
+  requirePermission('media:write'),
+  validate({ body: localUploadSchema }),
+  asyncHandler(async (req, res, next) => {
+    const rawName = path.basename(req.body.filename);
+    const ext = path.extname(rawName).toLowerCase();
+    const resourceType = ALLOWED_LOCAL_EXTS[ext];
+    if (!resourceType) {
+      return next(
+        new AppError(
+          400,
+          'UNSUPPORTED_FILE_TYPE',
+          `Unsupported file format "${ext || 'unknown'}". Allowed formats: WebP, JPG, PNG, GIF, SVG, AVIF, MP4, WebM, MOV.`
+        )
+      );
+    }
+
+    const base64Body = String(req.body.dataBase64).replace(/^data:[^;]+;base64,/i, '');
+    const buffer = Buffer.from(base64Body, 'base64');
+    if (!buffer.length || buffer.length > 10 * 1024 * 1024) {
+      return next(new AppError(400, 'INVALID_FILE_SIZE', 'Uploaded file must be between 1 byte and 10 MB.'));
+    }
+
+    const safeSubfolder = sanitizeLocalSubfolder(req.body.folder, resourceType);
+    const targetDir = path.resolve(ROOT_DIR, safeSubfolder);
+    if (!targetDir.startsWith(ROOT_DIR)) {
+      return next(new AppError(400, 'INVALID_FOLDER', 'Invalid destination folder path.'));
+    }
+
+    const stem = path
+      .basename(rawName, ext)
+      .toLowerCase()
+      .replace(/[^a-z0-9_-]+/g, '-')
+      .replace(/^-+|-+$/g, '') || 'asset';
+    let finalName = `${stem}${ext}`;
+    if (fs.existsSync(path.join(targetDir, finalName))) {
+      finalName = `${stem}-${Date.now()}${ext}`;
+    }
+
+    const targetFile = path.join(targetDir, finalName);
+    const relPath = `${safeSubfolder}/${finalName}`.replace(/\\/g, '/');
+
+    try {
+      fs.mkdirSync(targetDir, { recursive: true });
+      fs.writeFileSync(targetFile, buffer);
+    } catch (fsErr) {
+      if (fsErr && (fsErr.code === 'EROFS' || fsErr.code === 'EACCES' || fsErr.code === 'EPERM')) {
+        return next(
+          new AppError(
+            503,
+            'READONLY_FILESYSTEM',
+            'This hosting environment has a read-only filesystem. Configure Cloudinary credentials for cloud uploads.'
+          )
+        );
+      }
+      throw fsErr;
+    }
+
+    const asset = await prisma.mediaAsset.create({
+      data: {
+        cloudinaryPublicId: `local:${relPath}`,
+        resourceType,
+        secureUrl: `/${relPath}`,
+        legacyLocalPath: relPath,
+        format: ext.replace(/^\./, ''),
+        width: req.body.width ?? null,
+        height: req.body.height ?? null,
+        bytes: buffer.length,
+        folder: safeSubfolder,
+        title: req.body.title || finalName,
+        altText: req.body.altText || stem.replace(/[-_]+/g, ' '),
+        caption: req.body.caption || null,
+        tagsJson: req.body.tagsJson || undefined,
+        uploadedById: req.currentUser.id
+      },
+      include: {
+        _count: { select: MEDIA_USAGE_COUNT_SELECT }
+      }
+    });
+
+    await recordAuditLog({
+      userId: req.currentUser.id,
+      action: 'CREATE',
+      entityType: 'MediaAsset',
+      entityId: asset.id,
+      summary: `Uploaded local media asset /${relPath}`,
+      req
+    });
+
+    return sendSuccess(res, { asset: { ...asset, usageCount: 0 } }, 201);
   })
 );
 
@@ -182,7 +421,74 @@ router.post(
       req
     });
 
-    return sendSuccess(res, { asset }, 201);
+    return sendSuccess(res, { asset: { ...asset, usageCount: 0 } }, 201);
+  })
+);
+
+router.patch(
+  '/bulk-move',
+  requireCsrf,
+  requirePermission('media:write'),
+  validate({ body: bulkMoveSchema }),
+  asyncHandler(async (req, res) => {
+    const cleanFolder = req.body.folder.replace(/\\/g, '/').replace(/^\/+|\/+$/g, '');
+    const result = await prisma.mediaAsset.updateMany({
+      where: { id: { in: req.body.ids } },
+      data: { folder: cleanFolder }
+    });
+
+    await recordAuditLog({
+      userId: req.currentUser.id,
+      action: 'BULK_UPDATE',
+      entityType: 'MediaAsset',
+      entityId: null,
+      summary: `Moved ${result.count} media asset(s) to folder "${cleanFolder}"`,
+      req
+    });
+
+    return sendSuccess(res, { updatedCount: result.count, folder: cleanFolder });
+  })
+);
+
+router.post(
+  '/bulk-delete',
+  requireCsrf,
+  requirePermission('media:delete'),
+  validate({ body: bulkIdsSchema }),
+  asyncHandler(async (req, res) => {
+    const candidates = await prisma.mediaAsset.findMany({
+      where: { id: { in: req.body.ids } },
+      include: { _count: { select: MEDIA_USAGE_COUNT_SELECT } }
+    });
+
+    const deletedIds = [];
+    const skippedReferenced = [];
+
+    for (const asset of candidates) {
+      const totalRefs = Object.values(asset._count || {}).reduce((sum, n) => sum + n, 0);
+      if (totalRefs > 0) {
+        skippedReferenced.push({ id: asset.id, title: asset.title || asset.cloudinaryPublicId, usageCount: totalRefs });
+        continue;
+      }
+      await deleteCloudinaryAsset(asset.cloudinaryPublicId, asset.resourceType).catch((err) => {
+        console.warn('[Cloudinary] Delete notice:', err.message);
+      });
+      await prisma.mediaAsset.delete({ where: { id: asset.id } });
+      deletedIds.push(asset.id);
+    }
+
+    if (deletedIds.length > 0) {
+      await recordAuditLog({
+        userId: req.currentUser.id,
+        action: 'BULK_DELETE',
+        entityType: 'MediaAsset',
+        entityId: null,
+        summary: `Bulk deleted ${deletedIds.length} media asset(s)`,
+        req
+      });
+    }
+
+    return sendSuccess(res, { deletedIds, skippedReferenced });
   })
 );
 
@@ -211,7 +517,8 @@ router.patch(
         ...(req.body.width !== undefined ? { width: req.body.width } : {}),
         ...(req.body.height !== undefined ? { height: req.body.height } : {}),
         ...(req.body.bytes !== undefined ? { bytes: req.body.bytes } : {})
-      }
+      },
+      include: { _count: { select: MEDIA_USAGE_COUNT_SELECT } }
     });
 
     await recordAuditLog({
@@ -223,7 +530,8 @@ router.patch(
       req
     });
 
-    return sendSuccess(res, { asset: updated });
+    const usageCount = Object.values(updated._count || {}).reduce((sum, n) => sum + n, 0);
+    return sendSuccess(res, { asset: { ...updated, usageCount } });
   })
 );
 
@@ -236,18 +544,7 @@ router.delete(
     const asset = await prisma.mediaAsset.findUnique({
       where: { id: req.params.id },
       include: {
-        _count: {
-          select: {
-            packageGalleries: true,
-            packageRouteMaps: true,
-            packageDayMedia: true,
-            destinationHeroes: true,
-            blogHeroes: true,
-            authorAvatars: true,
-            teamAvatars: true,
-            seoOgImages: true
-          }
-        }
+        _count: { select: MEDIA_USAGE_COUNT_SELECT }
       }
     });
 

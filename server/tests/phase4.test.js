@@ -9,6 +9,7 @@ const path = require('path');
 
 const { validateTrekHtml, validateBlogHtml, checkTagBalance } = require('../services/publishValidator');
 const { renderCanonicalPackageHtml } = require('../services/trekTemplateRenderer');
+const { extractDestinationSections, syncDestinationHtml } = require('../services/destinationPageSyncService');
 
 const ROOT_DIR = path.resolve(__dirname, '..', '..');
 
@@ -151,5 +152,58 @@ describe('Phase 4 Publishing Engine & AGENTS.md Quality Validator', () => {
     const vEbc = validateTrekHtml(syncedEbc);
     assert.equal(vEbc.valid, true, `EBC sync errors: ${vEbc.errors.join('; ')}`);
     assert.ok(syncedEbc.includes('Weather &amp; Best Time Updated') || syncedEbc.includes('Weather & Best Time Updated'));
+  });
+
+  it('extracts and syncs all 9 sections of /everest-region-treks with zero tag mismatches', () => {
+    const everestPath = path.join(ROOT_DIR, 'everest-region-treks', 'index.html');
+    const rawEverest = fs.readFileSync(everestPath, 'utf8');
+    const extracted = extractDestinationSections('everest-region-treks');
+
+    assert.equal(extracted.hero.title, 'Everest Region Treks');
+    assert.equal(extracted.filterSection.cards.length, 7);
+    assert.equal(extracted.treksSection.cards.length, 15);
+    assert.equal(extracted.compareSection.rows.length, 8);
+    assert.equal(extracted.mapSection.legend.length, 3);
+    assert.equal(extracted.experienceSection.cards.length, 6);
+    assert.equal(extracted.guideSection.whyItems.length, 6);
+    assert.equal(extracted.guideSection.seasons.length, 4);
+    assert.equal(extracted.guideSection.altitudeItems.length, 5);
+    assert.equal(extracted.travelInfoCards.length, 4);
+    assert.equal(extracted.featureBanner.pillars.length, 4);
+    assert.equal(extracted.faqSection.faqs.length, 8);
+    assert.equal(extracted.otherRegionsSection.links.length, 6);
+    assert.equal(extracted.inquiryModal.title, 'Plan Your Everest Expedition');
+
+    const updatedSections = {
+      ...extracted,
+      hero: { ...extracted.hero, title: 'Everest Region Treks Updated', subtitle: 'Updated Khumbu hero intro.' },
+      treksSection: {
+        ...extracted.treksSection,
+        cards: [{ ...extracted.treksSection.cards[0], title: 'Everest Base Camp Classic Updated', price: '$1,495' }]
+      },
+      faqSection: {
+        ...extracted.faqSection,
+        plannerHeading: 'Speak with an Everest Expert'
+      }
+    };
+
+    const synced = syncDestinationHtml(rawEverest, {
+      slug: 'everest-region-treks',
+      name: 'Everest Region',
+      summary: 'Updated Khumbu hero intro.',
+      permitInfoJson: updatedSections,
+      faqJson: [{ question: 'Updated Everest FAQ?', answer: 'Yes, updated answer.' }],
+      seo: {
+        metaTitle: 'Everest Region Treks Updated — Igloo Himalaya Treks',
+        metaDescription: 'Updated Everest region meta description.'
+      }
+    });
+
+    assert.equal(checkTagBalance(synced).length, 0);
+    assert.ok(synced.includes('Everest Region Treks Updated'));
+    assert.ok(synced.includes('Everest Base Camp Classic Updated'));
+    assert.ok(synced.includes('$1,495'));
+    assert.ok(synced.includes('Speak with an Everest Expert'));
+    assert.ok(synced.includes('Updated Everest FAQ?'));
   });
 });

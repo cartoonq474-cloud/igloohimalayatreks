@@ -6,7 +6,17 @@ const cheerio = require('cheerio');
 const { prisma } = require('../db/prisma');
 const { renderBlogArticle } = require('../../components/blog/BlogArticleTemplate');
 const { renderCanonicalPackageHtml } = require('./trekTemplateRenderer');
-const { validateTrekHtml, validateBlogHtml } = require('./publishValidator');
+const { validateTrekHtml, validateBlogHtml, checkTagBalance } = require('./publishValidator');
+const { syncAboutPageDom } = require('./aboutPageSync');
+const { syncContactPageDom } = require('./contactPageSync');
+const { syncCustomPlanPageDom } = require('./customPlanPageSync');
+const { syncEquipmentPageDom } = require('./equipmentPageSync');
+const { syncHomePageDom } = require('./homePageSync');
+const { syncLegalPageDom } = require('./legalPageSync');
+const { syncPrivacyPageDom } = require('./privacyPageSync');
+const { syncReviewsPageDom } = require('./reviewsPageSync');
+const { syncTermsPageDom } = require('./termsPageSync');
+const { syncDestinationHtml } = require('./destinationPageSyncService');
 const { AppError } = require('../utils/http');
 
 const ROOT_DIR = path.resolve(__dirname, '..', '..');
@@ -835,7 +845,12 @@ function syncExistingPackageDom(rawHtml, pkg) {
 async function publishBlogPostToStatic(blogId) {
   const post = await prisma.blogPost.findUnique({
     where: { id: blogId },
-    include: { category: true, author: true, heroMedia: true, seo: true }
+    include: {
+      category: true,
+      author: { include: { avatarMedia: true } },
+      heroMedia: true,
+      seo: true
+    }
   });
   if (!post) throw new AppError(404, 'BLOG_NOT_FOUND', 'Blog post not found.');
 
@@ -849,19 +864,28 @@ async function publishBlogPostToStatic(blogId) {
   const nextPost = allPublished.length > 1 ? allPublished[(idx + 1) % allPublished.length] : null;
 
   const heroSrc = post.heroMedia ? (post.heroMedia.legacyLocalPath || post.heroMedia.secureUrl) : 'images/hero-himalayas.webp';
+  const catBase = post.category ? post.category.name : 'Trekking Guides';
+  const categoryLabel = post.subCategory ? `${catBase} · ${post.subCategory}` : catBase;
+  const authorAvatar = post.author && post.author.avatarMedia
+    ? (post.author.avatarMedia.legacyLocalPath || post.author.avatarMedia.secureUrl)
+    : 'images/surya-lama.webp';
   const articleObj = {
     slug: post.slug,
     title: (post.seo && post.seo.metaTitle) || post.title,
     h1: post.h1,
     breadcrumbTitle: post.breadcrumbTitle || post.h1,
-    category: post.category ? post.category.name : 'Trekking Guides',
+    category: categoryLabel,
+    authorName: (post.author && post.author.name) || 'Surya Lama',
+    authorTitle: (post.author && post.author.roleTitle) || 'Founder & Managing Director · 20+ Years Guiding',
+    authorAvatar,
+    authorUrl: post.author && post.author.slug ? `team/${post.author.slug}.html` : 'team/surya-lama.html',
     desc: (post.seo && post.seo.metaDescription) || post.excerpt || '',
     lead: post.lead || post.excerpt || '',
     readingTime: `${post.readingMinutes} min read`,
     publishedDateText: (post.publishedAt || new Date()).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' }),
     publishedDateAttr: (post.publishedAt || new Date()).toISOString().split('T')[0],
-    updatedDateText: new Date().toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' }),
-    updatedDateAttr: new Date().toISOString().split('T')[0],
+    updatedDateText: (post.updatedAt || new Date()).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' }),
+    updatedDateAttr: (post.updatedAt || new Date()).toISOString().split('T')[0],
     heroImg: heroSrc,
     heroAlt: (post.heroMedia && post.heroMedia.altText) || post.h1,
     heroCaption: post.heroCaption || '',
@@ -988,24 +1012,33 @@ async function publishDestinationToStatic(destinationId) {
     where: { id: destinationId },
     include: { seo: true }
   });
-  if (!dest) return null;
+  if (!dest) throw new AppError(404, 'DESTINATION_NOT_FOUND', 'Destination not found.');
 
   const targetFile = path.join(ROOT_DIR, dest.slug, 'index.html');
   if (!fs.existsSync(targetFile)) return null;
 
-  const $ = cheerio.load(fs.readFileSync(targetFile, 'utf8'), { decodeEntities: false });
-  const metaTitle = (dest.seo && dest.seo.metaTitle) || dest.name;
-  const metaDesc = (dest.seo && dest.seo.metaDescription) || dest.summary || '';
-  const canonical = (dest.seo && dest.seo.canonicalUrl) || `${BASE_URL}/${dest.slug}`;
+  const rawHtml = fs.readFileSync(targetFile, 'utf8');
+  const syncedHtml = syncDestinationHtml(rawHtml, dest);
+  const tagMismatches = checkTagBalance(syncedHtml);
+  if (tagMismatches.length > 0) {
+    throw new AppError(422, 'PUBLISH_VALIDATION_FAILED', 'Destination HTML failed tag balance validation.', tagMismatches);
+  }
 
-  $('title').first().text(metaTitle);
-  $('meta[name="description"]').first().attr('content', metaDesc);
-  $('link[rel="canonical"]').first().attr('href', canonical);
-  if (dest.name) $('h1').first().text(dest.name);
-
-  fs.writeFileSync(targetFile, $.html(), 'utf8');
-  return { slug: dest.slug, route: `/${dest.slug}/` };
+  fs.writeFileSync(targetFile, syncedHtml, 'utf8');
+  return { slug: dest.slug, route: `/${dest.slug}/`, filePath: targetFile };
 }
+
+const PAGE_DOM_SYNCERS = {
+  'about-us': { sync: syncAboutPageDom, isReady: (sec) => Boolean(sec && sec.hero), label: 'About Us' },
+  'contact-us': { sync: syncContactPageDom, isReady: (sec) => Boolean(sec && (sec.hero || sec.officeCard)), label: 'Contact Us' },
+  'custom-plan': { sync: syncCustomPlanPageDom, isReady: (sec) => Boolean(sec && (sec.hero || sec.formCard)), label: 'Custom Plan' },
+  'equipment-checklist': { sync: syncEquipmentPageDom, isReady: (sec) => Boolean(sec && (sec.hero || sec.categories)), label: 'Equipment Checklist' },
+  'home': { sync: syncHomePageDom, isReady: (sec) => Boolean(sec && (sec.hero || sec.whyUs)), label: 'Home Page' },
+  'legal-documents': { sync: syncLegalPageDom, isReady: (sec) => Boolean(sec && (sec.hero || sec.gallery)), label: 'Legal Documents' },
+  'privacy-policy': { sync: syncPrivacyPageDom, isReady: (sec) => Boolean(sec && (sec.hero || sec.cards)), label: 'Privacy Policy' },
+  'reviews': { sync: syncReviewsPageDom, isReady: (sec) => Boolean(sec && (sec.hero || sec.leaderboard)), label: 'Reviews Page' },
+  'terms-and-conditions': { sync: syncTermsPageDom, isReady: (sec) => Boolean(sec && (sec.hero || sec.cards)), label: 'Terms & Conditions' }
+};
 
 async function publishPageToStatic(slug) {
   const page = await prisma.page.findUnique({
@@ -1021,7 +1054,23 @@ async function publishPageToStatic(slug) {
   const targetFile = candidates.find((p) => fs.existsSync(p));
   if (!targetFile) return null;
 
-  const $ = cheerio.load(fs.readFileSync(targetFile, 'utf8'), { decodeEntities: false });
+  const resolvedRoute = slug === 'home'
+    ? '/'
+    : (targetFile.endsWith(`${slug}.html`) ? `/${slug}` : `/${slug}/`);
+
+  const rawHtml = fs.readFileSync(targetFile, 'utf8');
+  const syncSpec = PAGE_DOM_SYNCERS[slug];
+  if (syncSpec && page.sectionsJson && typeof page.sectionsJson === 'object' && syncSpec.isReady(page.sectionsJson)) {
+    const synced = syncSpec.sync(rawHtml, page);
+    const tagMismatches = checkTagBalance(synced);
+    if (tagMismatches.length > 0) {
+      throw new AppError(422, 'PUBLISH_VALIDATION_FAILED', `${syncSpec.label} HTML failed tag balance validation.`, tagMismatches);
+    }
+    fs.writeFileSync(targetFile, synced, 'utf8');
+    return { slug: page.slug, route: resolvedRoute };
+  }
+
+  const $ = cheerio.load(rawHtml, { decodeEntities: false });
   if (page.seo && page.seo.metaTitle) $('title').first().text(page.seo.metaTitle);
   if (page.seo && page.seo.metaDescription) $('meta[name="description"]').first().attr('content', page.seo.metaDescription);
   if (page.seo && page.seo.canonicalUrl) $('link[rel="canonical"]').first().attr('href', page.seo.canonicalUrl);

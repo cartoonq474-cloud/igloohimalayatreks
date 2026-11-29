@@ -164,4 +164,20 @@ describe('Phase 3 CMS Content Modules: Packages, Destinations, Blogs, Pages, Rev
     assert.equal(auditRes.statusCode, 200);
     assert.ok(typeof auditRes.body.data.totalRecords === 'number');
   });
+
+  it('hydrates /everest-region-treks sections for the Destination Visual Hub Builder API', async () => {
+    const listRes = await adminAgent.get('/api/v1/admin/destinations');
+    assert.equal(listRes.statusCode, 200);
+    const everest = (listRes.body.data.destinations || []).find((d) => d.slug === 'everest-region-treks');
+    assert.ok(everest, 'Seeded everest-region-treks destination should exist');
+    assert.equal(everest.hasLiveHtml, true);
+
+    const detailRes = await adminAgent.get(`/api/v1/admin/destinations/${everest.id}`);
+    assert.equal(detailRes.statusCode, 200);
+    const dest = detailRes.body.data.destination;
+    assert.ok(dest.permitInfoJson && dest.permitInfoJson.hero);
+    assert.equal(dest.permitInfoJson.filterSection.cards.length, 7);
+    assert.ok(dest.permitInfoJson.treksSection.cards.length >= 10);
+    assert.ok(Array.isArray(dest.faqJson) && dest.faqJson.length >= 8);
+  });
 });

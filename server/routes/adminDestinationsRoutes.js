@@ -1,6 +1,8 @@
 'use strict';
 
 const express = require('express');
+const fs = require('fs');
+const path = require('path');
 const { z } = require('zod');
 
 const { prisma } = require('../db/prisma');
@@ -11,6 +13,54 @@ const { requireCsrf } = require('../middleware/csrf');
 const { recordAuditLog } = require('../services/auditService');
 const { sanitizeRichHtml } = require('../utils/sanitize');
 const { publishDestinationToStatic } = require('../services/publishService');
+const { extractDestinationSections } = require('../services/destinationPageSyncService');
+
+const ROOT_DIR = path.resolve(__dirname, '..', '..');
+
+function hasLiveDestinationHtml(slug) {
+  if (!slug) return false;
+  return fs.existsSync(path.join(ROOT_DIR, slug, 'index.html'));
+}
+
+function hydrateDestination(dest) {
+  if (!dest) return dest;
+  const hasLiveHtml = hasLiveDestinationHtml(dest.slug);
+  const cur = dest.permitInfoJson && typeof dest.permitInfoJson === 'object' && !Array.isArray(dest.permitInfoJson)
+    ? dest.permitInfoJson
+    : null;
+
+  if (cur && cur._schemaVersion) {
+    return { ...dest, hasLiveHtml };
+  }
+
+  const live = hasLiveHtml ? extractDestinationSections(dest.slug) : {};
+  const mergedSections = {
+    ...live,
+    ...(cur || {})
+  };
+  const liveFaqs = live.faqSection && Array.isArray(live.faqSection.faqs) ? live.faqSection.faqs : [];
+  const faqJson = Array.isArray(dest.faqJson) && dest.faqJson.length > 0 ? dest.faqJson : liveFaqs;
+  const summary = dest.summary || (live.hero && live.hero.subtitle) || '';
+  const liveSeo = live.seo || {};
+  const seo = {
+    ...(dest.seo || {}),
+    metaTitle: (dest.seo && dest.seo.metaTitle) || liveSeo.metaTitle || dest.name,
+    metaDescription: (dest.seo && dest.seo.metaDescription) || liveSeo.metaDescription || '',
+    canonicalUrl: (dest.seo && dest.seo.canonicalUrl) || liveSeo.canonicalUrl || '',
+    ogTitle: (dest.seo && dest.seo.ogTitle) || liveSeo.ogTitle || '',
+    ogDescription: (dest.seo && dest.seo.ogDescription) || liveSeo.ogDescription || '',
+    ogImage: (dest.seo && dest.seo.ogImage) || liveSeo.ogImage || ''
+  };
+
+  return {
+    ...dest,
+    hasLiveHtml,
+    summary,
+    seo,
+    faqJson,
+    permitInfoJson: mergedSections
+  };
+}
 
 const router = express.Router();
 router.use(requireAuth);
@@ -33,9 +83,11 @@ const destinationSchema = z.object({
   displayOrder: z.number().int().optional().default(0),
   status: z.enum(['DRAFT', 'REVIEW', 'PUBLISHED', 'ARCHIVED']).optional().default('DRAFT'),
   seo: z.object({
-    metaTitle: z.string().trim().max(255).optional(),
+    metaTitle: z.string().trim().max(255).optional().nullable(),
     metaDescription: z.string().trim().max(500).optional().nullable(),
-    canonicalUrl: z.string().trim().max(500).optional().nullable()
+    canonicalUrl: z.string().trim().max(500).optional().nullable(),
+    ogTitle: z.string().trim().max(255).optional().nullable(),
+    ogDescription: z.string().trim().max(500).optional().nullable()
   }).optional()
 });
 
@@ -51,7 +103,12 @@ router.get(
         _count: { select: { packages: true, reviews: true } }
       }
     });
-    return sendSuccess(res, { destinations });
+    return sendSuccess(res, {
+      destinations: destinations.map((d) => ({
+        ...d,
+        hasLiveHtml: hasLiveDestinationHtml(d.slug)
+      }))
+    });
   })
 );
 
@@ -62,12 +119,34 @@ router.get(
   asyncHandler(async (req, res, next) => {
     const destination = await prisma.destination.findUnique({
       where: { id: req.params.id },
-      include: { seo: true, heroMedia: true }
+      include: {
+        seo: true,
+        heroMedia: true,
+        packages: {
+          orderBy: [{ sortOrder: 'asc' }, { title: 'asc' }],
+          select: {
+            id: true,
+            slug: true,
+            type: true,
+            title: true,
+            durationDays: true,
+            startingPriceUsd: true,
+            heroSummary: true,
+            difficulty: true,
+            status: true,
+            galleries: {
+              where: { slot: 'HERO_MAIN' },
+              take: 1,
+              select: { media: { select: { legacyLocalPath: true, secureUrl: true, altText: true } } }
+            }
+          }
+        }
+      }
     });
     if (!destination) {
       return next(new AppError(404, 'DESTINATION_NOT_FOUND', 'Destination not found.'));
     }
-    return sendSuccess(res, { destination });
+    return sendSuccess(res, { destination: hydrateDestination(destination) });
   })
 );
 
@@ -138,15 +217,24 @@ router.patch(
     const updated = await prisma.$transaction(async (tx) => {
       let seoId = existing.seoId;
       if (seo) {
+        const seoData = {
+          ...(seo.metaTitle !== undefined ? { metaTitle: seo.metaTitle || existing.name } : {}),
+          ...(seo.metaDescription !== undefined ? { metaDescription: seo.metaDescription || null } : {}),
+          ...(seo.canonicalUrl !== undefined ? { canonicalUrl: seo.canonicalUrl || null } : {}),
+          ...(seo.ogTitle !== undefined ? { ogTitle: seo.ogTitle || null } : {}),
+          ...(seo.ogDescription !== undefined ? { ogDescription: seo.ogDescription || null } : {})
+        };
         if (seoId) {
-          await tx.seoMeta.update({ where: { id: seoId }, data: seo });
-        } else if (seo.metaTitle) {
+          await tx.seoMeta.update({ where: { id: seoId }, data: seoData });
+        } else if (seoData.metaTitle) {
           const s = await tx.seoMeta.create({
             data: {
               entityType: 'Destination',
-              metaTitle: seo.metaTitle,
-              metaDescription: seo.metaDescription || null,
-              canonicalUrl: seo.canonicalUrl || null,
+              metaTitle: seoData.metaTitle,
+              metaDescription: seoData.metaDescription || null,
+              canonicalUrl: seoData.canonicalUrl || null,
+              ogTitle: seoData.ogTitle || null,
+              ogDescription: seoData.ogDescription || null,
               schemaType: 'CollectionPage'
             }
           });

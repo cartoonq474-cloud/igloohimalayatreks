@@ -1,5 +1,6 @@
 import { apiRequest, parseJsonResponse, showToast } from '../api.js';
 import { mountRichEditor, getRichEditorHtml } from '../components/richEditor.js';
+import { mountMediaPicker } from '../components/mediaPicker.js';
 
 function escapeHtml(str) {
   if (str === null || str === undefined) return '';
@@ -9,6 +10,19 @@ function escapeHtml(str) {
     .replace(/>/g, '&gt;')
     .replace(/"/g, '&quot;')
     .replace(/'/g, '&#039;');
+}
+
+function previewUrl(raw) {
+  if (!raw) return '';
+  const s = String(raw).trim();
+  if (/^https?:\/\//i.test(s) || s.startsWith('/')) return s;
+  return `/${s.replace(/^(\.\.\/)+/, '').replace(/^\.\//, '')}`;
+}
+
+function formatDisplayDate(rawDate) {
+  const dt = rawDate ? new Date(rawDate) : new Date();
+  if (Number.isNaN(dt.getTime())) return 'Today';
+  return dt.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
 }
 
 export async function renderBlogsModule(container, { hasPerm }) {
@@ -33,19 +47,135 @@ export async function renderBlogsModule(container, { hasPerm }) {
     return json;
   }
 
-  function renderBlogSectionHtml(sec = {}, idx = 0) {
-    return `
-      <div class="pkg-repeater-card" data-blog-sec>
-        <div class="pkg-repeater-head">
-          <span class="pkg-repeater-title">Article Section #${idx + 1}</span>
-          <button type="button" class="btn btn-outline btn-sm blog-remove-sec">Remove Section</button>
-        </div>
-        <div class="form-row-2" style="margin-bottom:8px;">
-          <div class="form-field"><label>Section ID Anchor</label><input type="text" data-k="id" value="${escapeHtml(sec.id || `section-${idx + 1}`)}" placeholder="section-1"></div>
-          <div class="form-field"><label>Section Heading (H2)</label><input type="text" data-k="h2" value="${escapeHtml(sec.h2 || '')}" placeholder="Trail Overview & Highlights"></div>
-        </div>
-        <div class="pkg-rte-host" data-k="content" data-initial-html="${escapeHtml(sec.content || '')}"></div>
-      </div>`;
+  function slugifyAnchor(text, usedIds) {
+    const base = String(text || 'section')
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, '-')
+      .replace(/^-+|-+$/g, '')
+      .slice(0, 64) || 'section';
+    let candidate = base;
+    let n = 2;
+    while (usedIds.has(candidate)) {
+      candidate = `${base}-${n++}`;
+    }
+    usedIds.add(candidate);
+    return candidate;
+  }
+
+  function sectionsToUnifiedHtml(sectionsList = []) {
+    if (!Array.isArray(sectionsList) || sectionsList.length === 0) return '';
+    return sectionsList
+      .filter((s) => s && (s.h2 || s.content))
+      .map((s) => {
+        const heading = s.h2
+          ? `<h2${s.id ? ` id="${escapeHtml(s.id)}"` : ''}>${escapeHtml(s.h2)}</h2>`
+          : '';
+        return `${heading}\n${s.content || ''}`.trim();
+      })
+      .join('\n\n');
+  }
+
+  function collectFlattenedNodes(parent) {
+    const out = [];
+    Array.from(parent.childNodes).forEach((node) => {
+      if (node.nodeType === 1) {
+        const tag = node.tagName.toUpperCase();
+        const isGoogleDocsWrapper = tag === 'B' && /^docs-internal-guid/i.test(node.id || '');
+        const isContainerWithHeadings = ['DIV', 'SECTION', 'ARTICLE', 'MAIN'].includes(tag) && Boolean(node.querySelector('h1, h2'));
+        if (isGoogleDocsWrapper || isContainerWithHeadings) {
+          out.push(...collectFlattenedNodes(node));
+          return;
+        }
+      }
+      out.push(node);
+    });
+    return out;
+  }
+
+  function parseUnifiedHtmlToSections(rawHtml) {
+    const trimmed = String(rawHtml || '').trim();
+    if (!trimmed) return [];
+    const host = document.createElement('div');
+    host.innerHTML = trimmed;
+    const nodes = collectFlattenedNodes(host);
+    const usedIds = new Set();
+    const sections = [];
+    let current = null;
+    const introNodes = [];
+
+    const serializeNode = (n) => {
+      if (n.nodeType === 3) {
+        const txt = n.textContent;
+        return txt && txt.trim() ? `<p>${escapeHtml(txt.trim())}</p>` : '';
+      }
+      if (n.nodeType === 1) return n.outerHTML;
+      return '';
+    };
+
+    nodes.forEach((node) => {
+      if (node.nodeType === 1 && ['H1', 'H2'].includes(node.tagName.toUpperCase())) {
+        const h2Text = (node.textContent || '').replace(/\s+/g, ' ').trim();
+        if (!h2Text) return;
+        const explicitId = node.getAttribute('id');
+        const id = explicitId && !usedIds.has(explicitId)
+          ? (usedIds.add(explicitId), explicitId)
+          : slugifyAnchor(h2Text, usedIds);
+        if (current) sections.push(current);
+        current = { id, h2: h2Text, contentParts: [] };
+        return;
+      }
+      const htmlChunk = serializeNode(node);
+      if (!htmlChunk) return;
+      if (current) {
+        current.contentParts.push(htmlChunk);
+      } else {
+        introNodes.push(htmlChunk);
+      }
+    });
+
+    if (current) sections.push(current);
+
+    if (introNodes.length > 0) {
+      const introHtml = introNodes.join('\n').trim();
+      if (sections.length > 0) {
+        sections.unshift({
+          id: slugifyAnchor('overview', usedIds),
+          h2: 'Overview',
+          contentParts: [introHtml]
+        });
+      } else {
+        sections.push({
+          id: 'article-content',
+          h2: '',
+          contentParts: [introHtml]
+        });
+      }
+    }
+
+    return sections
+      .map((s) => ({
+        id: s.id,
+        h2: s.h2,
+        content: s.contentParts.join('\n').trim()
+      }))
+      .filter((s) => s.h2 || s.content);
+  }
+
+  function attachBlogMediaPicker() {
+    const pickerHost = document.getElementById('blog-media-picker-box');
+    if (!pickerHost) return;
+    mountMediaPicker(pickerHost, {
+      title: 'Choose Hero Image from Media Library',
+      onSelect: ({ id, url, alt }) => {
+        const idEl = document.getElementById('blog-hero-media-id');
+        const urlEl = document.getElementById('blog-hero-url');
+        const altEl = document.getElementById('blog-hero-alt');
+        if (idEl) idEl.value = id ? String(id) : '';
+        if (urlEl) urlEl.value = url || '';
+        if (altEl && !altEl.value.trim() && alt) altEl.value = alt;
+        document.getElementById('blog-form')?.dispatchEvent(new CustomEvent('blog:header-refresh'));
+      }
+    });
   }
 
   async function openBlogModal(postId = null) {
@@ -62,105 +192,337 @@ export async function renderBlogsModule(container, { hasPerm }) {
       ? post.sectionsJson
       : [{ id: 'intro', h2: 'Introduction', content: '' }];
 
+    const heroMediaUrl = post && post.heroMedia ? (post.heroMedia.legacyLocalPath || post.heroMedia.secureUrl || '') : '';
+    const heroMediaAlt = (post && post.heroMedia && post.heroMedia.altText) || '';
+    const liveRoute = post && post.status === 'PUBLISHED' ? `/blog/${post.slug}/` : '';
+    const pubDateLabel = formatDisplayDate(post && post.publishedAt);
+    const updDateLabel = formatDisplayDate(post && post.updatedAt);
+
     document.getElementById('phase2-modal-title').textContent = post ? `Edit Article — ${post.h1}` : 'Create Blog Article';
     document.getElementById('phase2-modal-body').innerHTML = `
       <form id="blog-form" class="stack-form">
-        <div class="form-row-2">
-          <div class="form-field"><label>H1 Heading *</label><input id="blog-h1" type="text" value="${escapeHtml(post ? post.h1 : '')}" required></div>
-          <div class="form-field"><label>Slug *</label><input id="blog-slug" type="text" value="${escapeHtml(post ? post.slug : '')}" placeholder="everest-base-camp-guide" required></div>
+        <!-- Live Article Header Mirror Preview (Mirrors /blog/everest-base-camp-vs-annapurna-circuit/ Sections B-D) -->
+        <div class="admin-blog-preview-shell">
+          <div class="admin-blog-preview-topbar">
+            <span class="admin-blog-preview-label">
+              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="M2 12s3-7 10-7 10 7 10 7-3 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/></svg>
+              Live Article Header Preview
+            </span>
+            <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+              <span class="admin-itin-count-pill" id="blog-prev-wordpill">${post ? post.wordCount || 0 : 0} words</span>
+              ${liveRoute ? `<a href="${escapeHtml(liveRoute)}" target="_blank" rel="noopener" class="btn btn-outline btn-sm">View Live Article &#8599;</a>` : ''}
+            </div>
+          </div>
+
+          <!-- B. Breadcrumb Strip -->
+          <nav class="admin-blog-breadcrumb" aria-label="Article Breadcrumb Preview">
+            <span>Home</span>
+            <span class="sep">/</span>
+            <span>Blog</span>
+            <span class="sep">/</span>
+            <span class="cur" id="blog-prev-crumb">${escapeHtml((post && (post.breadcrumbTitle || post.h1)) || 'Article Title')}</span>
+          </nav>
+
+          <!-- C. Article Header -->
+          <span class="admin-blog-cat-badge" id="blog-prev-catbadge">Trekking Guides</span>
+          <h2 class="admin-blog-preview-h1" id="blog-prev-h1">${escapeHtml((post && post.h1) || 'Untitled Blog Article')}</h2>
+          <p class="admin-blog-preview-lead" id="blog-prev-lead">${escapeHtml((post && (post.lead || post.excerpt)) || 'Write a compelling editorial lead paragraph explaining what travellers will learn...')}</p>
+
+          <!-- Metadata Bar -->
+          <div class="admin-blog-meta-bar">
+            <div class="admin-blog-author-chip">
+              <img id="blog-prev-author-img" src="/images/surya-lama.webp" alt="Author" class="admin-blog-author-avatar">
+              <div class="admin-blog-author-info">
+                <span class="admin-blog-author-name" id="blog-prev-author-name">Surya Lama</span>
+                <span class="admin-blog-author-title" id="blog-prev-author-title">Founder &amp; Managing Director · 20+ Years Guiding</span>
+              </div>
+            </div>
+            <div class="admin-blog-meta-dot" aria-hidden="true"></div>
+            <div class="admin-blog-meta-item">
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="18" height="18" rx="2" ry="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>
+              <span>Published ${escapeHtml(pubDateLabel)}</span>
+            </div>
+            <div class="admin-blog-meta-dot" aria-hidden="true"></div>
+            <div class="admin-blog-meta-item">
+              <span>Updated ${escapeHtml(updDateLabel)}</span>
+            </div>
+            <div class="admin-blog-meta-dot" aria-hidden="true"></div>
+            <div class="admin-blog-meta-item">
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>
+              <span id="blog-prev-readtime">${post ? `${post.readingMinutes} min read` : '1 min read'}</span>
+            </div>
+          </div>
+
+          <!-- D. Hero Image & Caption -->
+          <figure class="admin-blog-hero-figure">
+            <img id="blog-prev-hero-img" src="${escapeHtml(previewUrl(heroMediaUrl || 'images/hero-himalayas.webp'))}" alt="" class="admin-blog-hero-img">
+            <figcaption class="admin-blog-hero-caption">
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><circle cx="12" cy="13" r="4"/></svg>
+              <span id="blog-prev-hero-caption">${escapeHtml((post && post.heroCaption) || 'Editorial photo caption shown below the hero image...')}</span>
+            </figcaption>
+          </figure>
         </div>
-        <div class="form-row-3">
-          <div class="form-field">
-            <label>Category</label>
-            <select id="blog-cat">
-              <option value="">Uncategorized</option>
-              ${state.options.categories.map((c) => `<option value="${c.id}" ${post && post.categoryId === c.id ? 'selected' : ''}>${escapeHtml(c.name)}</option>`).join('')}
-            </select>
+
+        <!-- Card 1: Article Header, Breadcrumb & Metadata -->
+        <div class="admin-section-card">
+          <div class="pkg-section-head" style="margin-bottom:12px;">
+            <div class="admin-itin-title-wrap">
+              <h4>Article Header, Breadcrumb &amp; Metadata</h4>
+            </div>
+            <label style="display:inline-flex; align-items:center; gap:7px; font-size:0.84rem; font-weight:600; color:#0E3458; cursor:pointer;">
+              <input id="blog-featured" type="checkbox" ${post && post.isFeatured ? 'checked' : ''} style="width:auto;"> Featured Article
+            </label>
           </div>
-          <div class="form-field">
-            <label>Author</label>
-            <select id="blog-author">
-              <option value="">Default</option>
-              ${state.options.authors.map((a) => `<option value="${a.id}" ${post && post.authorId === a.id ? 'selected' : ''}>${escapeHtml(a.name)}</option>`).join('')}
-            </select>
+          <div class="form-row-2">
+            <div class="form-field"><label>Article H1 Heading *</label><input id="blog-h1" type="text" value="${escapeHtml(post ? post.h1 : '')}" placeholder="e.g. Everest Base Camp vs. Annapurna Circuit: Which Trek Should You Choose?" required></div>
+            <div class="form-field"><label>Breadcrumb Short Title</label><input id="blog-breadcrumb" type="text" value="${escapeHtml(post ? (post.breadcrumbTitle || '') : '')}" placeholder="e.g. Everest Base Camp vs. Annapurna Circuit"></div>
           </div>
-          <div class="form-field">
-            <label>Status</label>
-            <select id="blog-status" ${!canPublish ? 'disabled' : ''}>
-              ${['DRAFT', 'REVIEW', 'PUBLISHED', 'ARCHIVED'].map((s) => `<option value="${s}" ${post && post.status === s ? 'selected' : ''}>${s}</option>`).join('')}
-            </select>
+          <div class="form-row-3" style="margin-top:8px;">
+            <div class="form-field"><label>URL Slug *</label><input id="blog-slug" type="text" value="${escapeHtml(post ? post.slug : '')}" placeholder="everest-base-camp-guide" required></div>
+            <div class="form-field">
+              <label>Category</label>
+              <select id="blog-cat">
+                <option value="">Uncategorized</option>
+                ${state.options.categories.map((c) => `<option value="${c.id}" ${post && post.categoryId === c.id ? 'selected' : ''}>${escapeHtml(c.name)}</option>`).join('')}
+              </select>
+            </div>
+            <div class="form-field"><label>Sub-Category Badge Tag</label><input id="blog-subcat" type="text" value="${escapeHtml(post ? (post.subCategory || '') : '')}" placeholder="e.g. Comparison"></div>
+          </div>
+          <div class="form-row-3" style="margin-top:8px;">
+            <div class="form-field">
+              <label>Author Profile</label>
+              <select id="blog-author">
+                <option value="">Default (Surya Lama)</option>
+                ${state.options.authors.map((a) => `<option value="${a.id}" ${post && post.authorId === a.id ? 'selected' : ''}>${escapeHtml(a.name)}</option>`).join('')}
+              </select>
+            </div>
+            <div class="form-field"><label>Reading Time Override (min)</label><input id="blog-readmins" type="number" min="1" value="${post && post.readingMinutes ? post.readingMinutes : ''}" placeholder="Auto from word count"></div>
+            <div class="form-field">
+              <label>Status</label>
+              <select id="blog-status" ${!canPublish ? 'disabled' : ''}>
+                ${['DRAFT', 'REVIEW', 'PUBLISHED', 'ARCHIVED'].map((s) => `<option value="${s}" ${post && post.status === s ? 'selected' : ''}>${s}</option>`).join('')}
+              </select>
+            </div>
+          </div>
+          <div class="form-field" style="margin-top:8px;">
+            <label>Lead Description / Editorial Intro *</label>
+            <textarea id="blog-lead" rows="3" placeholder="Compelling 2–3 sentence summary shown right beneath the H1 heading...">${escapeHtml(post ? (post.lead || post.excerpt || '') : '')}</textarea>
           </div>
         </div>
-        <div class="form-field"><label>SEO Page Title *</label><input id="blog-title" type="text" value="${escapeHtml(post ? post.title : '')}" required></div>
-        <div class="form-field"><label>Lead / Excerpt</label><textarea id="blog-lead" rows="3">${escapeHtml(post ? (post.lead || post.excerpt || '') : '')}</textarea></div>
-        <div class="pkg-section-box">
-          <div class="pkg-section-head">
-            <h4>Article Content Sections</h4>
-            <button type="button" id="blog-add-sec" class="btn btn-outline btn-sm">+ Add Section</button>
+
+        <!-- Card 2: Hero Image & Editorial Caption -->
+        <div class="admin-section-card">
+          <div class="pkg-section-head" style="margin-bottom:10px;">
+            <div class="admin-itin-title-wrap">
+              <h4>Hero Image &amp; Editorial Caption</h4>
+            </div>
+            <button type="button" id="blog-pick-hero-media" class="btn btn-outline btn-sm">Choose from Media Library</button>
           </div>
-          <div id="blog-sections-list" class="pkg-repeater-list">
-            ${sectionsList.map((s, idx) => renderBlogSectionHtml(s, idx)).join('')}
+          <input id="blog-hero-media-id" type="hidden" value="${escapeHtml(post && post.heroMediaId ? String(post.heroMediaId) : '')}">
+          <div id="blog-media-picker-box" class="hidden"></div>
+          <div class="form-row-2">
+            <div class="form-field"><label>Hero Image URL / Local Path</label><input id="blog-hero-url" type="text" value="${escapeHtml(heroMediaUrl)}" placeholder="images/everest-base-camp-vs-annapurna-circuit-hero.webp"></div>
+            <div class="form-field"><label>Hero Image Alt Text</label><input id="blog-hero-alt" type="text" value="${escapeHtml(heroMediaAlt)}" placeholder="Descriptive alt text for accessibility &amp; SEO"></div>
+          </div>
+          <div class="form-field" style="margin-top:8px;">
+            <label>Photo Caption (shown in bar beneath Hero Image)</label>
+            <input id="blog-hero-caption" type="text" value="${escapeHtml(post ? (post.heroCaption || '') : '')}" placeholder="Editorial Himalayan comparison: ...">
           </div>
         </div>
+
+        <!-- Card 3: Unified Full-Article Main Content Editor (Direct Paste) -->
+        <div class="admin-section-card">
+          <div class="pkg-section-head" style="margin-bottom:10px;">
+            <div>
+              <div class="admin-itin-title-wrap">
+                <h4>
+                  Main Article Content (Direct Paste All Content)
+                  <span class="admin-itin-count-pill" id="blog-sec-count-pill">${sectionsList.length} ${sectionsList.length === 1 ? 'Section' : 'Sections'}</span>
+                </h4>
+              </div>
+              <small style="color:#64748B;">Paste your entire article from Google Docs, Word, or HTML right below. Any <code>H2</code> headings automatically build the live Table of Contents &amp; sections.</small>
+            </div>
+          </div>
+          <div id="blog-toc-strip" class="admin-blog-toc-strip"></div>
+          <div id="blog-main-editor"></div>
+        </div>
+
+        <!-- Card 4: SEO & OpenGraph -->
+        <div class="admin-section-card">
+          <div class="pkg-section-head" style="margin-bottom:10px;">
+            <div class="admin-itin-title-wrap">
+              <h4>SEO &amp; Canonical Metadata</h4>
+            </div>
+          </div>
+          <div class="form-row-2">
+            <div class="form-field"><label>SEO Page Title *</label><input id="blog-title" type="text" value="${escapeHtml(post ? post.title : '')}" required></div>
+            <div class="form-field"><label>Canonical URL</label><input id="blog-seo-canon" type="text" value="${escapeHtml(post && post.seo ? (post.seo.canonicalUrl || '') : '')}" placeholder="https://www.igloohimalayatreks.com/blog/..."></div>
+          </div>
+          <div class="form-field" style="margin-top:8px;">
+            <label>SEO Meta Description</label>
+            <textarea id="blog-seo-desc" rows="2" placeholder="140–160 character search snippet description...">${escapeHtml(post && post.seo ? (post.seo.metaDescription || '') : '')}</textarea>
+          </div>
+        </div>
+
         <div id="blog-err" class="alert alert-error hidden"></div>
         <div class="modal-actions" style="justify-content:space-between;">
           ${post && canDelete ? '<button type="button" id="blog-del-btn" class="btn btn-danger-outline btn-sm">Delete Article</button>' : '<span></span>'}
-          <button type="submit" class="btn btn-primary btn-sm">Save Article</button>
+          <div style="display:flex; gap:10px;">
+            <button type="button" id="blog-cancel-btn" class="btn btn-outline btn-sm">Cancel</button>
+            <button type="submit" class="btn btn-primary btn-sm">Save &amp; Sync Article</button>
+          </div>
         </div>
       </form>
     `;
     modal.classList.remove('hidden');
 
-    const mountSectionEditors = (root) => {
-      root.querySelectorAll('.pkg-rte-host').forEach((host) => {
-        if (host.dataset.rteMounted === '1') return;
-        host.dataset.rteMounted = '1';
-        mountRichEditor(host, {
-          initialHtml: host.dataset.initialHtml || '',
-          minHeight: 190,
-          placeholder: 'Write rich article section content...'
-        });
-      });
-    };
-    const secListEl = document.getElementById('blog-sections-list');
-    mountSectionEditors(secListEl);
+    const mainEditorHost = document.getElementById('blog-main-editor');
+    const initialUnifiedHtml = sectionsToUnifiedHtml(Array.isArray(post && post.sectionsJson) ? post.sectionsJson : []);
 
-    document.getElementById('blog-add-sec').addEventListener('click', () => {
-      const idx = secListEl.querySelectorAll('[data-blog-sec]').length;
-      secListEl.insertAdjacentHTML('beforeend', renderBlogSectionHtml({}, idx));
-      mountSectionEditors(secListEl.lastElementChild);
+    const syncArticleHeaderPreview = () => {
+      const h1Val = document.getElementById('blog-h1')?.value.trim() || 'Untitled Blog Article';
+      const crumbVal = document.getElementById('blog-breadcrumb')?.value.trim() || h1Val;
+      const leadVal = document.getElementById('blog-lead')?.value.trim() || 'Write a compelling editorial lead paragraph explaining what travellers will learn...';
+      const catSel = document.getElementById('blog-cat');
+      const catText = catSel && catSel.value ? (catSel.options[catSel.selectedIndex]?.text || 'Trekking Guides') : 'Trekking Guides';
+      const subCat = document.getElementById('blog-subcat')?.value.trim() || '';
+      const badgeTxt = subCat ? `${catText} · ${subCat}` : catText;
+
+      const authSel = document.getElementById('blog-author');
+      const authId = authSel && authSel.value ? Number(authSel.value) : null;
+      const authObj = state.options.authors.find((a) => a.id === authId) || null;
+      const authName = authObj ? authObj.name : 'Surya Lama';
+      const authRole = authObj && authObj.roleTitle ? authObj.roleTitle : 'Founder & Managing Director · 20+ Years Guiding';
+      const authImg = authObj && authObj.avatarMedia
+        ? previewUrl(authObj.avatarMedia.legacyLocalPath || authObj.avatarMedia.secureUrl)
+        : '/images/surya-lama.webp';
+
+      const heroUrlVal = document.getElementById('blog-hero-url')?.value.trim() || 'images/hero-himalayas.webp';
+      const heroCapVal = document.getElementById('blog-hero-caption')?.value.trim() || 'Editorial photo caption shown below the hero image...';
+
+      const rawBodyHtml = mainEditorHost ? getRichEditorHtml(mainEditorHost) : initialUnifiedHtml;
+      const parsedSections = parseUnifiedHtmlToSections(rawBodyHtml);
+      const headingSections = parsedSections.filter((s) => s.h2);
+
+      const plainBody = rawBodyHtml.replace(/<[^>]+>/g, ' ');
+      const wordCount = `${leadVal} ${plainBody}`.trim().split(/\s+/).filter(Boolean).length;
+      const overrideMins = Number(document.getElementById('blog-readmins')?.value || 0);
+      const readMins = overrideMins > 0 ? overrideMins : Math.max(1, Math.ceil(wordCount / 220));
+
+      const setTxt = (id, t) => { const el = document.getElementById(id); if (el) el.textContent = t; };
+      setTxt('blog-prev-crumb', crumbVal);
+      setTxt('blog-prev-catbadge', badgeTxt);
+      setTxt('blog-prev-h1', h1Val);
+      setTxt('blog-prev-lead', leadVal);
+      setTxt('blog-prev-author-name', authName);
+      setTxt('blog-prev-author-title', authRole);
+      setTxt('blog-prev-hero-caption', heroCapVal);
+      setTxt('blog-prev-readtime', `${readMins} min read`);
+      setTxt('blog-prev-wordpill', `${wordCount.toLocaleString()} words`);
+      setTxt('blog-sec-count-pill', `${parsedSections.length} ${parsedSections.length === 1 ? 'Section' : 'Sections'}`);
+
+      const tocStrip = document.getElementById('blog-toc-strip');
+      if (tocStrip) {
+        tocStrip.innerHTML = headingSections.length > 0
+          ? `<span style="font-weight:700; color:#64748B;">Detected TOC:</span> ${headingSections.map((s, idx) => `<span class="admin-blog-toc-pill"><b>${String(idx + 1).padStart(2, '0')}</b> ${escapeHtml(s.h2)}</span>`).join('')}`
+          : '<span style="color:#64748B;">Tip: Use <strong>Heading 2</strong> inside the editor to auto-generate Table of Contents sections, or paste directly with headings included.</span>';
+      }
+
+      const prevAuthImg = document.getElementById('blog-prev-author-img');
+      if (prevAuthImg && authImg) prevAuthImg.src = authImg;
+      const prevHeroImg = document.getElementById('blog-prev-hero-img');
+      if (prevHeroImg) prevHeroImg.src = previewUrl(heroUrlVal);
+    };
+
+    if (mainEditorHost) {
+      mountRichEditor(mainEditorHost, {
+        initialHtml: initialUnifiedHtml,
+        minHeight: 460,
+        placeholder: 'Paste your entire blog article content directly here (headings, paragraphs, tables, lists, images)...',
+        onChange: syncArticleHeaderPreview
+      });
+    }
+
+    syncArticleHeaderPreview();
+
+    if (!post) {
+      const h1Inp = document.getElementById('blog-h1');
+      const slugInp = document.getElementById('blog-slug');
+      const titleInp = document.getElementById('blog-title');
+      let slugManual = false;
+      let titleManual = false;
+      slugInp?.addEventListener('input', () => { slugManual = true; });
+      titleInp?.addEventListener('input', () => { titleManual = true; });
+      h1Inp?.addEventListener('input', () => {
+        const val = h1Inp.value;
+        if (!slugManual && slugInp) {
+          slugInp.value = val.toLowerCase().trim().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
+        }
+        if (!titleManual && titleInp) {
+          titleInp.value = val ? `${val} — Igloo Himalaya Treks` : '';
+        }
+      });
+    }
+
+    const blogForm = document.getElementById('blog-form');
+    blogForm.addEventListener('input', syncArticleHeaderPreview);
+    blogForm.addEventListener('change', syncArticleHeaderPreview);
+    blogForm.addEventListener('blog:header-refresh', syncArticleHeaderPreview);
+
+    document.getElementById('blog-hero-url')?.addEventListener('input', () => {
+      const idEl = document.getElementById('blog-hero-media-id');
+      if (idEl) idEl.value = '';
     });
-    secListEl.addEventListener('click', (e) => {
-      const rem = e.target.closest('.blog-remove-sec');
-      if (rem) rem.closest('[data-blog-sec]').remove();
-    });
+    document.getElementById('blog-pick-hero-media')?.addEventListener('click', attachBlogMediaPicker);
+
+    const closeModal = () => {
+      if (modalPanel) modalPanel.classList.remove('modal-panel-xl');
+      modal.classList.add('hidden');
+    };
+    document.getElementById('blog-cancel-btn')?.addEventListener('click', closeModal);
     const closeHeader = document.getElementById('close-phase2-modal');
     if (closeHeader) closeHeader.addEventListener('click', () => {
       if (modalPanel) modalPanel.classList.remove('modal-panel-xl');
     }, { once: true });
 
-    document.getElementById('blog-form').addEventListener('submit', async (e) => {
+    blogForm.addEventListener('submit', async (e) => {
       e.preventDefault();
       const errEl = document.getElementById('blog-err');
       errEl.classList.add('hidden');
       try {
-        const sectionsJson = Array.from(secListEl.querySelectorAll('[data-blog-sec]')).map((secEl, idx) => ({
-          id: secEl.querySelector('[data-k="id"]').value.trim() || `section-${idx + 1}`,
-          h2: secEl.querySelector('[data-k="h2"]').value.trim(),
-          content: getRichEditorHtml(secEl.querySelector('[data-k="content"]')).trim()
-        })).filter((s) => s.h2 || s.content);
+        const rawBodyHtml = mainEditorHost ? getRichEditorHtml(mainEditorHost) : '';
+        const sectionsJson = parseUnifiedHtmlToSections(rawBodyHtml);
         const catId = document.getElementById('blog-cat').value;
         const authId = document.getElementById('blog-author').value;
+        const heroMediaIdVal = document.getElementById('blog-hero-media-id')?.value;
+        const heroUrlVal = document.getElementById('blog-hero-url')?.value.trim();
+        const heroAltVal = document.getElementById('blog-hero-alt')?.value.trim();
+        const readMinsVal = Number(document.getElementById('blog-readmins')?.value || 0);
+        const leadVal = document.getElementById('blog-lead').value.trim();
+
         const payload = {
           h1: document.getElementById('blog-h1').value.trim(),
+          breadcrumbTitle: document.getElementById('blog-breadcrumb')?.value.trim() || null,
           title: document.getElementById('blog-title').value.trim(),
           slug: document.getElementById('blog-slug').value.trim(),
-          lead: document.getElementById('blog-lead').value.trim() || null,
-          excerpt: document.getElementById('blog-lead').value.trim() || null,
+          subCategory: document.getElementById('blog-subcat')?.value.trim() || null,
+          lead: leadVal || null,
+          excerpt: leadVal || null,
           categoryId: catId ? Number(catId) : null,
           authorId: authId ? Number(authId) : null,
+          heroMediaId: heroMediaIdVal ? Number(heroMediaIdVal) : null,
+          heroImageUrl: heroUrlVal || null,
+          heroAlt: heroAltVal || null,
+          heroCaption: document.getElementById('blog-hero-caption')?.value.trim() || null,
+          isFeatured: Boolean(document.getElementById('blog-featured')?.checked),
+          ...(readMinsVal > 0 ? { readingMinutes: readMinsVal } : {}),
           status: document.getElementById('blog-status').value,
-          sectionsJson
+          sectionsJson,
+          seo: {
+            metaTitle: document.getElementById('blog-title').value.trim(),
+            metaDescription: document.getElementById('blog-seo-desc')?.value.trim() || null,
+            canonicalUrl: document.getElementById('blog-seo-canon')?.value.trim() || null
+          }
         };
         let saveRes;
         if (post) {
@@ -168,8 +530,7 @@ export async function renderBlogsModule(container, { hasPerm }) {
         } else {
           saveRes = await apiRequest('/admin/blogs', { method: 'POST', body: payload });
         }
-        if (modalPanel) modalPanel.classList.remove('modal-panel-xl');
-        modal.classList.add('hidden');
+        closeModal();
         if (saveRes && saveRes.publishedRoute) {
           showToast(`Saved & updated live article ${saveRes.publishedRoute}`, 'success', { href: saveRes.publishedRoute, label: 'View Live ↗' });
         } else {
@@ -187,7 +548,7 @@ export async function renderBlogsModule(container, { hasPerm }) {
       delBtn.addEventListener('click', async () => {
         if (!confirm(`Delete "${post.h1}"?`)) return;
         await apiRequest(`/admin/blogs/${post.id}`, { method: 'DELETE' });
-        modal.classList.add('hidden');
+        closeModal();
         draw();
       });
     }
@@ -220,19 +581,22 @@ export async function renderBlogsModule(container, { hasPerm }) {
               : `<table>
                   <thead><tr><th>Article</th><th>Category</th><th>Read Time</th><th>Status</th><th>Actions</th></tr></thead>
                   <tbody>
-                    ${posts.map((p) => `
+                    ${posts.map((p) => {
+                      const catLabel = p.category ? (p.subCategory ? `${p.category.name} · ${p.subCategory}` : p.category.name) : (p.subCategory || '-');
+                      return `
                       <tr>
                         <td><strong>${escapeHtml(p.h1)}</strong><br><small>/blog/${escapeHtml(p.slug)}</small></td>
-                        <td>${escapeHtml(p.category ? p.category.name : '-')}</td>
+                        <td>${escapeHtml(catLabel)}</td>
                         <td>${p.readingMinutes} min (${p.wordCount} words)</td>
                         <td><span class="status-pill ${p.status === 'PUBLISHED' ? 'status-active' : 'status-warn'}">${escapeHtml(p.status)}</span></td>
-                        <td style="display:flex; gap:6px;">
+                        <td style="display:flex; gap:6px; flex-wrap:wrap;">
                           ${canWrite ? `<button type="button" class="btn btn-outline btn-sm blog-edit-btn" data-id="${p.id}">Edit</button>` : ''}
                           ${canPublish ? `<button type="button" class="btn btn-outline btn-sm blog-pub-btn" data-id="${p.id}">${p.status === 'PUBLISHED' ? 'Unpublish' : 'Publish'}</button>` : ''}
                           ${canPublish ? `<button type="button" class="btn btn-primary btn-sm blog-html-btn" data-id="${p.id}">Render HTML</button>` : ''}
+                          ${p.status === 'PUBLISHED' ? `<a href="/blog/${escapeHtml(p.slug)}/" target="_blank" rel="noopener" class="btn btn-outline btn-sm">View &#8599;</a>` : ''}
                         </td>
-                      </tr>
-                    `).join('')}
+                      </tr>`;
+                    }).join('')}
                   </tbody>
                 </table>`}
           </div>

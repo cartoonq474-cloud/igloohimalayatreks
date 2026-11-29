@@ -59,7 +59,41 @@ function getFooterMarkup(prefix = '../../') {
 
 const STAR_SVG = '<svg width="15" height="15" viewBox="0 0 24 24" fill="#1A96C8" stroke="none" style="display:inline-block; vertical-align:middle;"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg>';
 const CHECK_SVG = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#10B981" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>';
+const DETAIL_BUBBLE_CHECK_SVG = '<svg width="8" height="8" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>';
 const BLUE_CHECK_SVG = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#1A96C8" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" style="display:inline-block; vertical-align:middle;"><polyline points="20 6 9 17 4 12"/></svg>';
+
+function buildReadBeforeIconSvg(key = '') {
+  const k = String(key || '').toLowerCase();
+  const base = 'width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"';
+  if (k.includes('difficulty') || k.includes('fitness')) {
+    return `<svg ${base}><polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/></svg>`;
+  }
+  if (k.includes('altitude') || k.includes('acclimat')) {
+    return `<svg ${base}><path d="m8 3 4 8 5-5 5 15H2L8 3z"/></svg>`;
+  }
+  if (k.includes('insurance') || k.includes('medical')) {
+    return `<svg ${base}><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><path d="M12 8v8"/><path d="M8 12h8"/></svg>`;
+  }
+  if (k.includes('accommodation') || k.includes('room') || k.includes('lodge')) {
+    return `<svg ${base}><path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><polyline points="9 22 9 12 15 12 15 22"/></svg>`;
+  }
+  if (k.includes('food') || k.includes('diet') || k.includes('meal')) {
+    return `<svg ${base}><path d="M3 2v7c0 1.1.9 2 2 2h4a2 2 0 0 0 2-2V2"/><path d="M7 2v20"/><path d="M21 15V2a5 5 0 0 0-5 5v6c0 1.1.9 2 2 2h3zm0 0v7"/></svg>`;
+  }
+  if (k.includes('water') || k.includes('drink')) {
+    return `<svg ${base}><path d="M12 2.69l5.66 5.66a8 8 0 1 1-11.31 0z"/></svg>`;
+  }
+  if (k.includes('guide') || k.includes('porter')) {
+    return `<svg ${base}><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>`;
+  }
+  if (k.includes('shower') || k.includes('charg') || k.includes('comm')) {
+    return `<svg ${base}><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>`;
+  }
+  if (k.includes('flight') || k.includes('transport') || k.includes('delay')) {
+    return `<svg ${base}><path d="M17.8 19.2 16 11l3.5-3.5C21 6 21.5 4 21 3c-1-.5-3 0-4.5 1.5L13 8 4.8 6.2c-.5-.1-.9.1-1.1.5l-.3.5c-.2.5-.1 1 .3 1.3L9 12l-2 3H4l-1 1 3 2 2 3 1-1v-3l3-2 3.5 5.3c.3.4.8.5 1.3.3l.5-.2c.4-.3.6-.7.5-1.2z"/></svg>`;
+  }
+  return `<svg ${base}><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/></svg>`;
+}
 const SPARKLE_SVG = '<svg width="15" height="15" viewBox="0 0 24 24" fill="#1A96C8" style="flex-shrink: 0;"><path d="M12 2l2.4 7.2L21.6 12l-7.2 2.4L12 21.6l-2.4-7.2L2.4 12l7.2-2.4z"/></svg>';
 
 function buildTripFactIcon(category) {
@@ -569,7 +603,10 @@ function renderCanonicalPackageHtml(pkg, siteSetting) {
   const waPrefill = encodeURIComponent(`Hello Igloo Himalaya Treks, I would like to inquire about ${fullDisplayTitle} starting from USD ${priceNum}.`);
 
   const galleries = Array.isArray(pkg.galleries) ? pkg.galleries : [];
-  const findGal = (slot, fallbackIdx) => galleries.find((g) => g.slot === slot) || galleries[fallbackIdx] || null;
+  const findGal = (slot, fallbackIdx) => (
+    galleries.find((g) => g.slot === slot)
+    || (galleries[fallbackIdx] && galleries[fallbackIdx].slot !== 'GALLERY' ? galleries[fallbackIdx] : null)
+  );
   const resolveGalImg = (gal) => {
     const raw = gal && gal.media ? (gal.media.legacyLocalPath || gal.media.secureUrl) : '';
     return raw ? toRelMedia(raw, prefix) : `${prefix}images/hero-himalayas.webp`;
@@ -585,6 +622,24 @@ function renderCanonicalPackageHtml(pkg, siteSetting) {
       };
     }))
   ];
+  const heroRawUrlSet = new Set([
+    mainGal && mainGal.media ? (mainGal.media.legacyLocalPath || mainGal.media.secureUrl) : '',
+    ...['HERO_TILE_1', 'HERO_TILE_2', 'HERO_TILE_3', 'HERO_TILE_4'].map((slot, i) => {
+      const g = findGal(slot, i + 1);
+      return g && g.media ? (g.media.legacyLocalPath || g.media.secureUrl) : '';
+    })
+  ].filter(Boolean));
+  const heroSlotNames = new Set(['HERO_MAIN', 'HERO_TILE_1', 'HERO_TILE_2', 'HERO_TILE_3', 'HERO_TILE_4']);
+  const extraGalleryImgs = galleries
+    .filter((g) => g && g.media && (g.slot === 'GALLERY' || !heroSlotNames.has(g.slot)))
+    .filter((g) => {
+      const raw = g.media.legacyLocalPath || g.media.secureUrl || '';
+      return raw && !heroRawUrlSet.has(raw);
+    })
+    .map((g, idx) => ({
+      src: resolveGalImg(g),
+      alt: (g.caption || g.media?.altText) || `${pkg.title} Gallery Photo ${idx + 1}`
+    }));
 
   const mainRawImg = mainGal && mainGal.media ? (mainGal.media.legacyLocalPath || mainGal.media.secureUrl) : 'images/hero-himalayas.webp';
   const ogImage = mainRawImg.startsWith('http')
@@ -709,6 +764,22 @@ function renderCanonicalPackageHtml(pkg, siteSetting) {
         { tag: 'Highlight Point', altitude: pkg.maxAltitudeM ? `${pkg.maxAltitudeM.toLocaleString()} m` : 'Summit View', title: `${pkg.title} Panoramic High Point`, desc: 'Highest sightseeing / trail viewpoint reached during the day before returning to comfortable overnight altitude.' },
         { tag: 'Acclimatisation', altitude: 'Steady Gain', title: 'Built-In Acclimatisation & Pacing', desc: 'Scheduled elevation stops help every traveller adapt smoothly while enjoying cultural landmarks along the route.' }
       ];
+  const parseAltMeters = (val) => {
+    const num = parseInt(String(val || '').replace(/,/g, ''), 10);
+    return Number.isFinite(num) && num > 0 ? num : null;
+  };
+  const numericStops = overnightTable
+    .map((r) => ({ ...r, meters: parseAltMeters(r.altitude) }))
+    .filter((r) => r.meters !== null);
+  const peakStopObj = numericStops.reduce((best, cur) => (!best || cur.meters > best.meters ? cur : best), null);
+  const minStopObj = numericStops.reduce((best, cur) => (!best || cur.meters < best.meters ? cur : best), null);
+  const firstStopObj = numericStops[0] || null;
+  const altPeakM = Math.max(Number(pkg.maxAltitudeM || 0), peakStopObj ? peakStopObj.meters : 0) || 2500;
+  const altBaseM = (firstStopObj && firstStopObj.meters) || (minStopObj && minStopObj.meters) || 1400;
+  const altSpanM = Math.max(0, altPeakM - (minStopObj ? minStopObj.meters : altBaseM));
+  const peakStopSubtitle = peakStopObj ? `${peakStopObj.stop} (${peakStopObj.day})` : pkg.title;
+  const baseStopSubtitle = firstStopObj ? `${firstStopObj.stop} (${firstStopObj.day})` : 'Itinerary Start';
+  const getAltBadgeClass = (meters) => (!meters ? 'alt-val-low' : meters >= 3800 ? 'alt-val-high' : meters >= 2500 ? 'alt-val-med' : 'alt-val-low');
 
   const weatherObj = (pkg.weatherProfileJson && typeof pkg.weatherProfileJson === 'object') ? pkg.weatherProfileJson : {};
   const seasonCards = Array.isArray(weatherObj.seasonCards) && weatherObj.seasonCards.length > 0
@@ -818,7 +889,7 @@ function renderCanonicalPackageHtml(pkg, siteSetting) {
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Caveat:wght@600;700&family=Inter:wght@300;400;500;600;700&family=Outfit:wght@400;500;600;700;800;900&family=Plus+Jakarta+Sans:wght@500;600;700&display=swap">
-  <link rel="stylesheet" href="${prefix}index.css?v=41">
+  <link rel="stylesheet" href="${prefix}index.css?v=46">
 </head>
 <body>
   <header class="main-header header-solid">
@@ -942,6 +1013,11 @@ function renderCanonicalPackageHtml(pkg, siteSetting) {
               ${i === 1 ? `<button class="trek-gallery-see-all-btn" type="button" aria-label="See all photos"><span>See all photos</span></button>` : ''}
             </div>
           `).join('')}
+          ${extraGalleryImgs.length > 0 ? `
+            <div class="trek-gallery-extra-sources" hidden style="display: none;" aria-hidden="true">
+              ${extraGalleryImgs.map((img) => `<img src="${escapeHtml(img.src)}" alt="${escapeHtml(img.alt)}" loading="lazy">`).join('')}
+            </div>
+          ` : ''}
         </div>
       </div>
 
@@ -1399,14 +1475,21 @@ function renderCanonicalPackageHtml(pkg, siteSetting) {
             <!-- Section 6: Read Before You Book (EBC Standalone Section with Ring Tracker) -->
             <section id="section-details" class="trek-detail-section">
               <div class="details-section-container">
-                <div class="details-header-bar">
-                  <div>
-                    <div class="details-title-wrapper">
-                      <h2 class="details-main-title">${escapeHtml(readBefore.title || 'Read Before You Book')}</h2>
-                      <div style="width: 48px; height: 4px; background: var(--color-copper-orange, #F6851F); border-radius: 2px; margin-top: 8px;"></div>
+                <div class="details-title-wrapper">
+                  <h2 class="details-main-title">${escapeHtml(readBefore.title || 'Read Before You Book')}</h2>
+                </div>
+                <p class="details-subtitle-text">${escapeHtml(readBefore.subtitle || `Before booking ${pkg.title}, review the route pacing, altitude precautions, accommodation standard, and permit arrangements below.`)}</p>
+                <p class="details-subtitle-text" style="margin-bottom: 24px;">${readBefore.secondarySubtitle || `Need advice before booking? Feel free to <a href="https://wa.me/${escapeHtml(whatsappDigits)}" target="_blank" rel="noopener">WhatsApp us</a> directly.`}</p>
+
+                <div class="details-controls-bar">
+                  <div class="details-progress-badge">
+                    <div class="details-progress-ring-box">
+                      <svg width="44" height="44"><circle class="details-progress-ring-bg" r="18" cx="22" cy="22"></circle><circle class="details-progress-ring-bar" r="18" cx="22" cy="22"></circle></svg>
                     </div>
-                    <p class="details-subtitle-text" style="margin-top: 12px; margin-bottom: 4px;">${escapeHtml(readBefore.subtitle || `Before booking ${pkg.title}, review the route pacing, altitude precautions, accommodation standard, and permit arrangements below.`)}</p>
-                    <p class="details-subtitle-text" style="margin-bottom: 0;">${readBefore.secondarySubtitle || `Need advice before booking? Feel free to <a href="https://wa.me/${escapeHtml(whatsappDigits)}" target="_blank" rel="noopener">WhatsApp us</a> directly.`}</p>
+                    <div class="details-progress-text-box">
+                      <span class="details-progress-count">0/${detailTopics.length} read</span>
+                      <span class="details-progress-status">Click topics below to explore essential briefings</span>
+                    </div>
                   </div>
                   <div class="details-header-actions">
                     <button type="button" class="details-toggle-all-btn details-expand-all-btn" id="expand-all-details">
@@ -1420,26 +1503,14 @@ function renderCanonicalPackageHtml(pkg, siteSetting) {
                   </div>
                 </div>
 
-                <div class="details-progress-wrapper">
-                  <div class="details-progress-badge">
-                    <div class="details-progress-ring-box">
-                      <svg width="44" height="44"><circle class="details-progress-ring-bg" r="18" cx="22" cy="22"></circle><circle class="details-progress-ring-bar" r="18" cx="22" cy="22"></circle></svg>
-                    </div>
-                    <div class="details-progress-text-box">
-                      <span class="details-progress-count">0/${detailTopics.length} read</span>
-                      <span class="details-progress-status">Click topics below to explore essential briefings</span>
-                    </div>
-                  </div>
-                </div>
-
                 <div class="detail-accordion-list">
                   ${detailTopics.map((topic, idx) => `
                     <div class="detail-accordion-card" data-detail-id="${escapeHtml(topic.id || `topic-${idx + 1}`)}">
                       <div class="detail-accordion-header">
                         <div class="detail-accordion-header-left">
                           <div class="detail-icon-container">
-                            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/></svg>
-                            <div class="detail-check-bubble">${CHECK_SVG}</div>
+                            ${buildReadBeforeIconSvg(topic.id || topic.title)}
+                            <div class="detail-check-bubble">${DETAIL_BUBBLE_CHECK_SVG}</div>
                           </div>
                           <h4 class="detail-accordion-title">${escapeHtml(topic.title)}</h4>
                         </div>
@@ -1458,54 +1529,156 @@ function renderCanonicalPackageHtml(pkg, siteSetting) {
 
             <!-- Section 7: Elevation Profile (Standalone Section matching EBC) -->
             <section id="section-altitude-profile" class="trek-detail-section">
-              <div class="details-title-wrapper" style="margin-bottom: 24px;">
+              <div class="details-title-wrapper">
                 <h2 class="details-main-title">${escapeHtml(altObj.sectionTitle || `Altitude Profile of ${pkg.title}`)}</h2>
-                <div style="width: 48px; height: 4px; background: var(--color-copper-orange, #F6851F); border-radius: 2px; margin-top: 8px;"></div>
               </div>
-              <p style="color: var(--color-neutral-700); font-size: 1.02rem; line-height: 1.7; margin-bottom: 20px;">${escapeHtml(altObj.intro || 'Interactive elevation map showing daily gain and acclimatisation stopping points. Switch units below to convert between meters (m) and feet (ft).')}</p>
-              <div style="background: white; padding: 24px; border-radius: var(--radius-md); border: 1px solid var(--color-neutral-100); box-shadow: var(--shadow-sm); margin-bottom: 30px;">
-                <p style="font-size: 0.9rem; color: var(--color-neutral-600); margin-bottom: 20px;">Interactive elevation profile along the itinerary stages.</p>
+              <p class="details-subtitle-text" style="margin-bottom: 24px;">${escapeHtml(altObj.intro || 'Interactive elevation map showing daily gain and acclimatisation stopping points. Switch units below to convert between metres (m) and feet (ft).')}</p>
+
+              <!-- 4-Card Quick-Metric Altitude Ribbon -->
+              <div class="alt-stats-grid">
+                <div class="alt-stat-card">
+                  <div class="alt-stat-header">
+                    <span class="alt-stat-tag" style="color: #B45309; background: #FEF3C7;">Peak Objective</span>
+                    <span class="alt-stat-icon-wrap" style="background: #FFF7ED; color: #D97706;">
+                      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m8 3 4 8 5-5 5 15H2L8 3z"/></svg>
+                    </span>
+                  </div>
+                  <div class="alt-stat-value" data-altitude-m="${altPeakM}" data-alt-unit-sync="true">${altPeakM.toLocaleString()} m</div>
+                  <div class="alt-stat-label">${escapeHtml(peakStopSubtitle)}</div>
+                </div>
+
+                <div class="alt-stat-card">
+                  <div class="alt-stat-header">
+                    <span class="alt-stat-tag" style="color: #1D4ED8; background: #EFF6FF;">Base Overnight</span>
+                    <span class="alt-stat-icon-wrap" style="background: #F0F9FF; color: #0284C7;">
+                      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><polyline points="9 22 9 12 15 12 15 22"/></svg>
+                    </span>
+                  </div>
+                  <div class="alt-stat-value" data-altitude-m="${altBaseM}" data-alt-unit-sync="true">${altBaseM.toLocaleString()} m</div>
+                  <div class="alt-stat-label">${escapeHtml(baseStopSubtitle)}</div>
+                </div>
+
+                <div class="alt-stat-card">
+                  <div class="alt-stat-header">
+                    <span class="alt-stat-tag" style="color: #047857; background: #ECFDF5;">Elevation Span</span>
+                    <span class="alt-stat-icon-wrap" style="background: #ECFDF5; color: #10B981;">
+                      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="23 6 13.5 15.5 8.5 10.5 1 18"/><polyline points="17 6 23 6 23 12"/></svg>
+                    </span>
+                  </div>
+                  <div class="alt-stat-value" data-altitude-m="${altSpanM}" data-alt-prefix="+" data-alt-unit-sync="true">+${altSpanM.toLocaleString()} m</div>
+                  <div class="alt-stat-label">Net ascent between listed camps</div>
+                </div>
+
+                <div class="alt-stat-card">
+                  <div class="alt-stat-header">
+                    <span class="alt-stat-tag" style="color: #6D28D9; background: #F5F3FF;">Route Pacing</span>
+                    <span class="alt-stat-icon-wrap" style="background: #F5F3FF; color: #7C3AED;">
+                      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>
+                    </span>
+                  </div>
+                  <div class="alt-stat-value">${escapeHtml(pkg.durationLabel || `${pkg.durationDays || 1} Days`)}</div>
+                  <div class="alt-stat-label">Gradual acclimatisation itinerary</div>
+                </div>
+              </div>
+
+              <!-- Interactive Elevation Chart Card -->
+              <div class="altitude-chart-card">
+                <div class="altitude-chart-card-header">
+                  <div>
+                    <h3 class="altitude-chart-card-title">
+                      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#1A96C8" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/></svg>
+                      Interactive Elevation Map
+                    </h3>
+                    <p class="altitude-chart-card-subtitle">Daily gain and acclimatisation stopping points along the itinerary stages.</p>
+                  </div>
+                  <span class="altitude-max-pill" data-altitude-m="${altPeakM}" data-alt-prefix="Max: " data-alt-unit-sync="true">Max: ${altPeakM.toLocaleString()} m</span>
+                </div>
                 <div id="altitude-chart-wrapper" data-trek-key="${escapeHtml(pkg.trekKey)}"></div>
               </div>
 
-              <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 24px; margin-bottom: 30px;">
-                <div style="background: #ffffff; border: 1px solid #e2e8f0; border-radius: 12px; padding: 22px;">
-                  <h3 style="font-size: 1.15rem; margin-bottom: 14px; color: var(--color-primary-navy); font-weight: 700;">Overnight Altitudes</h3>
-                  <div style="overflow-x: auto;">
-                    <table style="width: 100%; border-collapse: collapse; font-size: 0.92rem; text-align: left;">
-                      <thead>
-                        <tr style="border-bottom: 2px solid #e2e8f0; color: #475569;">
-                          <th style="padding: 8px 10px;">Day</th>
-                          <th style="padding: 8px 10px;">Overnight Stop</th>
-                          <th style="padding: 8px 10px; text-align: right;">Approx. Altitude</th>
-                        </tr>
-                      </thead>
-                      <tbody>
-                        ${overnightTable.map((row) => `
-                          <tr style="border-bottom: 1px solid #f1f5f9;">
-                            <td style="padding: 7px 10px;">${escapeHtml(row.day)}</td>
-                            <td style="padding: 7px 10px;">${escapeHtml(row.stop)}</td>
-                            <td style="padding: 7px 10px; text-align: right;">${escapeHtml(row.altitude)}</td>
-                          </tr>
-                        `).join('')}
-                      </tbody>
-                    </table>
-                  </div>
+              <!-- Full-Width Overnight Altitudes Card -->
+              <div class="alt-table-card">
+                <div class="alt-table-header-bar">
+                  <h3 class="alt-table-title">
+                    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#1A96C8" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m8 3 4 8 5-5 5 15H2L8 3z"/></svg>
+                    Overnight Altitudes
+                  </h3>
+                  <span class="alt-table-badge">Elevation Breakdown</span>
                 </div>
-                <div style="background: #F8FAFC; border: 1px solid #e2e8f0; border-radius: 12px; padding: 22px;">
-                  <h3 style="font-size: 1.15rem; margin-bottom: 14px; color: var(--color-primary-navy); font-weight: 700;">Higher Places You Visit</h3>
-                  <ul style="list-style: none; padding: 0; margin: 0 0 16px 0; display: flex; flex-direction: column; gap: 12px; font-size: 0.94rem; color: var(--color-neutral-700);">
-                    ${higherPlaces.map((hp) => `
-                      <li style="display: flex; gap: 10px; align-items: flex-start;">
-                        <span style="color: #1A96C8; font-weight: 700;">&bull;</span>
-                        <div><strong>${escapeHtml(hp.title)}${hp.altitude ? ` (${escapeHtml(hp.altitude)})` : ''}:</strong> ${escapeHtml(hp.desc || '')}</div>
-                      </li>
-                    `).join('')}
-                  </ul>
-                  <div style="background: #ffffff; border: 1px solid #cbd5e1; border-radius: 8px; padding: 12px; font-size: 0.88rem; color: #475569; line-height: 1.5;">
-                    <svg class="icon-svg icon-lightbulb" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#1A96C8" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 14c.2-1 .7-1.7 1.5-2.5 1-1 1.5-2.2 1.5-3.5A6 6 0 0 0 6 8c0 1 .2 2.2 1.5 3.5.7.7 1.3 1.5 1.5 2.5"/><path d="M9 18h6"/><path d="M10 22h4"/></svg> Gradual elevation scheduling allows your body time to acclimatise before reaching the highest section of the itinerary.
-                  </div>
+                <div class="alt-table-responsive">
+                  <table class="alt-custom-table">
+                    <thead>
+                      <tr>
+                        <th style="width: 18%;">Day</th>
+                        <th style="width: 52%;">Overnight Stop</th>
+                        <th style="width: 30%; text-align: right;">Approx. Altitude</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      ${overnightTable.map((row) => {
+                        const rowM = parseAltMeters(row.altitude);
+                        const badgeCls = getAltBadgeClass(rowM);
+                        return `
+                      <tr>
+                        <td><span class="alt-day-pill">${escapeHtml(row.day)}</span></td>
+                        <td><span class="alt-stop-name">${escapeHtml(row.stop)}</span></td>
+                        <td style="text-align: right;"><span class="alt-val-badge ${badgeCls}"${rowM ? ` data-altitude-m="${rowM}" data-alt-unit-sync="true"` : ''}>${escapeHtml(row.altitude)}</span></td>
+                      </tr>`;
+                      }).join('')}
+                    </tbody>
+                  </table>
                 </div>
+                <div style="padding: 12px 18px; background: #F8FAFC; border-top: 1px solid #E2E8F0; font-size: 0.82rem; color: #64748B;">
+                  Elevations are approximate and follow the overnight stops in our itinerary.
+                </div>
+              </div>
+
+              <!-- Higher Places You Visit Card Grid -->
+              <div style="margin-bottom: 24px;">
+                <div style="margin-bottom: 16px;">
+                  <h3 style="font-size: 1.2rem; color: #0E3458; margin: 0 0 4px 0; font-weight: 700; display: flex; align-items: center; gap: 8px;">
+                    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#F6851F" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg>
+                    Higher Places You Visit
+                  </h3>
+                  <p style="font-size: 0.9rem; color: #64748B; margin: 0;">Daytime viewpoints and high-altitude milestones along the route.</p>
+                </div>
+
+                <div class="higher-places-grid">
+                  ${higherPlaces.map((hp, hpIdx) => {
+                    const hpM = parseAltMeters(hp.altitude);
+                    const isFirst = hpIdx % 2 === 0;
+                    return `
+                  <article class="higher-place-card">
+                    <div>
+                      <div class="higher-place-card-top">
+                        <span class="higher-place-tag" style="background: ${isFirst ? '#FEF3C7' : '#E0F2FE'}; color: ${isFirst ? '#B45309' : '#0E3458'}; border: 1px solid ${isFirst ? '#FDE68A' : '#BAE6FD'};">${escapeHtml(hp.tag || (isFirst ? 'Highlight Point' : 'Route Milestone'))}</span>
+                        ${hp.altitude ? `<span class="higher-place-alt-badge ${getAltBadgeClass(hpM || 3000)}"${hpM ? ` data-altitude-m="${hpM}" data-alt-unit-sync="true"` : ''}>${escapeHtml(hp.altitude)}</span>` : ''}
+                      </div>
+                      <div class="higher-place-title-wrap">
+                        <span class="higher-place-icon-box" style="background: ${isFirst ? '#FFF7ED' : '#F0F9FF'}; color: ${isFirst ? '#D97706' : '#0284C7'};">
+                          ${isFirst
+                            ? '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m8 3 4 8 5-5 5 15H2L8 3z"/></svg>'
+                            : '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/></svg>'}
+                        </span>
+                        <h4 class="higher-place-title">${escapeHtml(hp.title)}</h4>
+                      </div>
+                      <p class="higher-place-desc">${escapeHtml(hp.desc || '')}</p>
+                    </div>
+                    <span class="higher-place-feature-tag">
+                      <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="${isFirst ? '#1A96C8' : '#10B981'}" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><line x1="12" y1="16" x2="12" y2="12"/><line x1="12" y1="8" x2="12.01" y2="8"/></svg>
+                      <span>${escapeHtml(hp.featureTag || (isFirst ? 'Scenic Himalayan Vista' : 'Safe Ascent Profile'))}</span>
+                    </span>
+                  </article>`;
+                  }).join('')}
+                </div>
+              </div>
+
+              <!-- Acclimatisation & Altitude Guidance Banner -->
+              <div class="alt-lodging-note-card">
+                <div class="alt-lodging-note-icon">
+                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><line x1="12" y1="16" x2="12" y2="12"/><line x1="12" y1="8" x2="12.01" y2="8"/></svg>
+                </div>
+                <p class="alt-lodging-note-text">${escapeHtml(altObj.lodgingNote || 'Gradual elevation scheduling allows your body time to acclimatise before reaching the highest section of the itinerary.')}</p>
               </div>
             </section>
 
@@ -1515,52 +1688,129 @@ function renderCanonicalPackageHtml(pkg, siteSetting) {
                 <h2 class="details-main-title">${escapeHtml(weatherObj.sectionTitle || `Weather and Best Time for ${pkg.title}`)}</h2>
                 <div style="width: 48px; height: 4px; background: var(--color-copper-orange, #F6851F); border-radius: 2px; margin-top: 8px;"></div>
               </div>
-              <p style="font-size: 1.02rem; color: var(--color-neutral-700); line-height: 1.7; margin-bottom: 20px;">${escapeHtml(weatherObj.intro || 'Spring (March–May) and autumn (September–November) generally provide the clearest visibility and most comfortable temperatures along Himalayan routes.')}</p>
-              <div style="background: white; padding: 24px; border-radius: var(--radius-md); border: 1px solid var(--color-neutral-100); box-shadow: var(--shadow-sm); margin-bottom: 30px;">
+              <p style="font-size: 1.02rem; color: var(--color-neutral-700); line-height: 1.7; margin-bottom: 22px;">${escapeHtml(weatherObj.intro || 'Spring (March–May) and autumn (September–November) generally provide the clearest visibility and most comfortable temperatures along Himalayan routes.')}</p>
+
+              <div class="alt-stats-grid" style="margin-bottom: 26px;">
+                ${seasonCards.map((sc, idx) => {
+                  const statThemes = [
+                    {
+                      tagBg: '#FEF3C7', tagColor: '#B45309', iconBg: '#FFFBEB', iconColor: '#D97706',
+                      icon: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polygon points="12 2 2 22 22 22"></polygon><line x1="2" y1="22" x2="22" y2="22"></line></svg>'
+                    },
+                    {
+                      tagBg: '#ECFDF5', tagColor: '#059669', iconBg: '#ECFDF5', iconColor: '#10B981',
+                      icon: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="5"></circle><line x1="12" y1="1" x2="12" y2="3"></line><line x1="12" y1="21" x2="12" y2="23"></line><line x1="4.22" y1="4.22" x2="5.64" y2="5.64"></line><line x1="18.36" y1="18.36" x2="19.78" y2="19.78"></line><line x1="1" y1="12" x2="3" y2="12"></line><line x1="21" y1="12" x2="23" y2="12"></line><line x1="4.22" y1="19.78" x2="5.64" y2="18.36"></line><line x1="18.36" y1="5.64" x2="19.78" y2="4.22"></line></svg>'
+                    },
+                    {
+                      tagBg: '#EFF6FF', tagColor: '#1D4ED8', iconBg: '#EFF6FF', iconColor: '#2563EB',
+                      icon: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 17.58A5 5 0 0 0 18 8h-1.26A8 8 0 1 0 4 16.25"></path><line x1="8" y1="16" x2="8.01" y2="16"></line><line x1="12" y1="18" x2="12.01" y2="18"></line><line x1="16" y1="16" x2="16.01" y2="16"></line></svg>'
+                    },
+                    {
+                      tagBg: '#F0FDFA', tagColor: '#0F766E', iconBg: '#F0FDFA', iconColor: '#0D9488',
+                      icon: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2.69l5.66 5.66a8 8 0 1 1-11.31 0z"></path></svg>'
+                    }
+                  ];
+                  const theme = statThemes[idx % statThemes.length];
+                  return `
+                  <div class="alt-stat-card">
+                    <div class="alt-stat-header">
+                      <span class="alt-stat-tag" style="background: ${theme.tagBg}; color: ${theme.tagColor};">${escapeHtml(sc.tag || 'Season')}</span>
+                      <div class="alt-stat-icon-wrap" style="background: ${theme.iconBg}; color: ${theme.iconColor};">${theme.icon}</div>
+                    </div>
+                    <div class="alt-stat-value" style="font-size: 0.96rem; letter-spacing: -0.01em; line-height: 1.3;">${escapeHtml(sc.season)}</div>
+                    <div class="alt-stat-label">${escapeHtml(sc.rangeDesc)}</div>
+                  </div>`;
+                }).join('')}
+              </div>
+
+              <div class="altitude-chart-card">
+                <div class="altitude-chart-card-header">
+                  <div>
+                    <h3 class="altitude-chart-card-title">
+                      <span style="display: inline-flex; width: 32px; height: 32px; border-radius: 8px; background: #FEF3C7; color: #D97706; align-items: center; justify-content: center; flex-shrink: 0;">
+                        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 14.76V3.5a2.5 2.5 0 0 0-5 0v11.26a4.5 4.5 0 1 0 5 0z"></path></svg>
+                      </span>
+                      Interactive Temperature &amp; Climate Visualizer
+                    </h3>
+                    <p class="altitude-chart-card-subtitle">Explore daily temperature variation along the trail or view month-to-month regional averages. Toggle between Celsius (&deg;C) and Fahrenheit (&deg;F).</p>
+                  </div>
+                  <span class="altitude-max-pill" style="background: #ECFDF5; color: #059669; border-color: #A7F3D0;">Optimal Seasons: Spring &amp; Autumn</span>
+                </div>
                 <div id="weather-chart-wrapper" data-trek-key="${escapeHtml(pkg.trekKey)}"></div>
               </div>
 
-              <div class="alt-stats-grid" style="margin-bottom: 24px;">
-                ${seasonCards.map((sc) => `
-                  <div class="alt-stat-card">
-                    <div class="alt-stat-header"><span class="alt-stat-tag">${escapeHtml(sc.tag || 'Season')}</span></div>
-                    <div class="alt-stat-value">${escapeHtml(sc.season)}</div>
-                    <div class="alt-stat-label">${escapeHtml(sc.rangeDesc)}</div>
-                  </div>
-                `).join('')}
-              </div>
-
-              <div style="background: #ffffff; border: 1px solid #e2e8f0; border-radius: 12px; padding: 24px; margin-bottom: 28px;">
-                <h3 style="font-size: 1.2rem; color: var(--color-primary-navy); margin-bottom: 16px; font-weight: 700;">Seasonal Weather Conditions</h3>
+              <div style="background: #FFFFFF; border: 1px solid #E2E8F0; border-radius: 14px; padding: 24px; margin-bottom: 28px; box-shadow: 0 2px 10px rgba(15, 23, 42, 0.03);">
+                <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 18px; flex-wrap: wrap; gap: 10px;">
+                  <h3 style="font-size: 1.2rem; color: #0E3458; margin: 0; font-weight: 700; display: flex; align-items: center; gap: 10px;">
+                    <span style="display: inline-flex; width: 32px; height: 32px; border-radius: 8px; background: #EFF8FC; color: #1A96C8; align-items: center; justify-content: center; flex-shrink: 0;">
+                      <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="5"></circle><line x1="12" y1="1" x2="12" y2="3"></line><line x1="12" y1="21" x2="12" y2="23"></line><line x1="4.22" y1="4.22" x2="5.64" y2="5.64"></line><line x1="18.36" y1="18.36" x2="19.78" y2="19.78"></line><line x1="1" y1="12" x2="3" y2="12"></line><line x1="21" y1="12" x2="23" y2="12"></line></svg>
+                    </span>
+                    Seasonal Weather Conditions
+                  </h3>
+                  <span style="font-size: 0.78rem; font-weight: 700; color: #0369A1; background: #E0F2FE; border: 1px solid #BAE6FD; padding: 4px 12px; border-radius: 20px;">Year-Round Patterns</span>
+                </div>
                 <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 16px;">
                   ${seasonalTable.map((row, idx) => {
-                    const pillColors = [
-                      { bg: '#DCFCE7', col: '#166534' },
-                      { bg: '#DCFCE7', col: '#166534' },
-                      { bg: '#E0E7FF', col: '#3730A3' },
-                      { bg: '#FEF3C7', col: '#92400E' }
+                    const seasonStyles = [
+                      { accent: '#10B981', pillBg: '#DCFCE7', pillCol: '#166534', iconColor: '#059669' },
+                      { accent: '#F59E0B', pillBg: '#FEF3C7', pillCol: '#B45309', iconColor: '#D97706' },
+                      { accent: '#3B82F6', pillBg: '#EFF6FF', pillCol: '#1D4ED8', iconColor: '#2563EB' },
+                      { accent: '#14B8A6', pillBg: '#F0FDFA', pillCol: '#0F766E', iconColor: '#0D9488' }
                     ];
-                    const pc = pillColors[idx % pillColors.length];
+                    const st = seasonStyles[idx % seasonStyles.length];
                     return `
-                      <div style="background: #F8FAFC; border: 1px solid #E2E8F0; border-radius: 10px; padding: 16px;">
-                        <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px;">
-                          <strong style="color: #0E3458; font-size: 1.05rem;">${escapeHtml(row.season)}</strong>
-                          <span style="font-size: 0.8rem; background: ${pc.bg}; color: ${pc.col}; font-weight: 700; padding: 2px 8px; border-radius: 12px;">${escapeHtml(row.months)}</span>
+                      <div style="background: #F8FAFC; border: 1px solid #E2E8F0; border-top: 4px solid ${st.accent}; border-radius: 12px; padding: 18px; display: flex; flex-direction: column; justify-content: space-between; gap: 12px;">
+                        <div>
+                          <div style="display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 10px;">
+                            <strong style="color: #0E3458; font-size: 1.05rem;">${escapeHtml(row.season)}</strong>
+                            <span style="font-size: 0.78rem; background: ${st.pillBg}; color: ${st.pillCol}; font-weight: 700; padding: 3px 10px; border-radius: 999px; white-space: nowrap;">${escapeHtml(row.months)}</span>
+                          </div>
+                          <p style="font-size: 0.9rem; color: #475569; line-height: 1.55; margin: 0;">${escapeHtml(row.expect)}</p>
                         </div>
-                        <p style="font-size: 0.9rem; color: #475569; line-height: 1.5; margin: 0;">${escapeHtml(row.expect)}</p>
+                        ${row.bestFor ? `<div style="background: #FFFFFF; border: 1px solid #E2E8F0; border-radius: 8px; padding: 8px 12px; font-size: 0.82rem; color: #0E3458; display: flex; align-items: center; gap: 6px;"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="${st.iconColor}" stroke-width="2.5"><polyline points="20 6 9 17 4 12"/></svg><span><strong>Best For:</strong> ${escapeHtml(row.bestFor)}</span></div>` : ''}
                       </div>`;
                   }).join('')}
+                </div>
+                <div style="display: flex; align-items: center; gap: 8px; font-size: 0.84rem; color: #64748B; margin-top: 16px;">
+                  <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="#64748B" stroke-width="2" style="flex-shrink: 0;"><circle cx="12" cy="12" r="10"/><line x1="12" y1="16" x2="12" y2="12"/><line x1="12" y1="8" x2="12.01" y2="8"/></svg>
+                  <span>These are seasonal patterns; conditions can vary from year to year and during an individual trek.</span>
                 </div>
               </div>
 
               <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 20px;">
-                <div style="background: #F8FAFC; border: 1px solid #e2e8f0; border-radius: 12px; padding: 20px;">
-                  <h4 style="font-size: 1.1rem; color: var(--color-primary-navy); margin-bottom: 8px; font-weight: 700;">${escapeHtml(weatherObj.routeChangeTitle || 'How Weather Changes Along the Route')}</h4>
-                  <p style="font-size: 0.92rem; color: var(--color-neutral-700); line-height: 1.6; margin: 0;">${escapeHtml(weatherObj.routeChangeText || 'Daytime stages feel pleasant in sunshine at lower stops, becoming progressively cooler as altitude increases, especially before sunrise and after sunset. Wind-exposed passes require warm layering.')}</p>
+                <div style="background: #FFFFFF; border: 1px solid #E2E8F0; border-radius: 14px; padding: 24px; box-shadow: 0 2px 8px rgba(15, 23, 42, 0.04); display: flex; flex-direction: column; justify-content: space-between; gap: 14px;">
+                  <div>
+                    <div style="display: flex; align-items: center; gap: 12px; margin-bottom: 16px;">
+                      <div style="width: 38px; height: 38px; border-radius: 8px; background: #E0F2FE; display: flex; align-items: center; justify-content: center; flex-shrink: 0;">
+                        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#0284C7" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17.5 19H9a7 7 0 1 1 6.71-9h1.79a4.5 4.5 0 1 1 0 9Z"/></svg>
+                      </div>
+                      <div>
+                        <h4 style="font-size: 1.15rem; color: #0E3458; margin: 0 0 2px 0; font-weight: 700;">${escapeHtml(weatherObj.routeChangeTitle || 'How Weather Changes Along the Route')}</h4>
+                        <span style="font-size: 0.8rem; color: #64748B; font-weight: 500;">Elevation gradients &amp; trail exposure</span>
+                      </div>
+                    </div>
+                    <div style="background: #F8FAFC; border: 1px solid #E2E8F0; border-left: 4px solid #0284C7; border-radius: 8px; padding: 14px 16px;">
+                      <p style="font-size: 0.92rem; color: #334155; line-height: 1.65; margin: 0;">${escapeHtml(weatherObj.routeChangeText || 'Daytime stages feel pleasant in sunshine at lower stops, becoming progressively cooler as altitude increases, especially before sunrise and after sunset. Wind-exposed passes require warm layering.')}</p>
+                    </div>
+                  </div>
+                  ${weatherObj.routeChangeTip ? `<div style="background: #EFF6FF; border: 1px solid #BFDBFE; border-left: 4px solid #1A96C8; border-radius: 8px; padding: 12px 14px; display: flex; align-items: flex-start; gap: 10px;"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#1A96C8" stroke-width="2" style="flex-shrink: 0; margin-top: 2px;"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg><p style="font-size: 0.88rem; color: #0E3458; margin: 0; line-height: 1.55; font-weight: 600;">${escapeHtml(weatherObj.routeChangeTip)}</p></div>` : ''}
                 </div>
-                <div style="background: #F8FAFC; border: 1px solid #e2e8f0; border-radius: 12px; padding: 20px;">
-                  <h4 style="font-size: 1.1rem; color: var(--color-primary-navy); margin-bottom: 8px; font-weight: 700;">${escapeHtml(weatherObj.bestSeasonTitle || 'Which Season Should You Choose?')}</h4>
-                  <p style="font-size: 0.92rem; color: var(--color-neutral-700); line-height: 1.6; margin: 0;">${escapeHtml(weatherObj.bestSeasonText || 'Choose spring (March–May) for warmer trails and wildflowers, or autumn (October–November) for the crispest panoramic skies. Winter and summer departures suit flexible travellers.')}</p>
+                <div style="background: #FFFFFF; border: 1px solid #E2E8F0; border-radius: 14px; padding: 24px; box-shadow: 0 2px 8px rgba(15, 23, 42, 0.04); display: flex; flex-direction: column; justify-content: space-between; gap: 14px;">
+                  <div>
+                    <div style="display: flex; align-items: center; gap: 12px; margin-bottom: 16px;">
+                      <div style="width: 38px; height: 38px; border-radius: 8px; background: #ECFDF5; display: flex; align-items: center; justify-content: center; flex-shrink: 0;">
+                        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#10B981" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><polygon points="16.24 7.76 14.12 14.12 7.76 16.24 9.88 9.88 16.24 7.76"/></svg>
+                      </div>
+                      <div>
+                        <h4 style="font-size: 1.15rem; color: #0E3458; margin: 0 0 2px 0; font-weight: 700;">${escapeHtml(weatherObj.bestSeasonTitle || 'Which Season Should You Choose?')}</h4>
+                        <span style="font-size: 0.8rem; color: #64748B; font-weight: 500;">Optimal timing for trek priorities</span>
+                      </div>
+                    </div>
+                    <div style="background: #F0FDF4; border: 1px solid #BBF7D0; border-left: 4px solid #10B981; border-radius: 8px; padding: 14px 16px;">
+                      <p style="font-size: 0.92rem; color: #334155; line-height: 1.65; margin: 0;">${escapeHtml(weatherObj.bestSeasonText || 'Choose spring (March–May) for warmer trails and wildflowers, or autumn (October–November) for the crispest panoramic skies. Winter and summer departures suit flexible travellers.')}</p>
+                    </div>
+                  </div>
+                  ${weatherObj.bestSeasonTip ? `<div style="background: #EFF6FF; border: 1px solid #BFDBFE; border-left: 4px solid #1A96C8; border-radius: 8px; padding: 12px 14px; display: flex; align-items: flex-start; gap: 10px;"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#1A96C8" stroke-width="2" style="flex-shrink: 0; margin-top: 2px;"><circle cx="12" cy="12" r="10"/><line x1="12" y1="16" x2="12" y2="12"/><line x1="12" y1="8" x2="12.01" y2="8"/></svg><p style="font-size: 0.88rem; color: #0E3458; margin: 0; line-height: 1.55; font-weight: 600;">${escapeHtml(weatherObj.bestSeasonTip)}</p></div>` : ''}
                 </div>
               </div>
             </section>
@@ -2001,7 +2251,7 @@ function renderCanonicalPackageHtml(pkg, siteSetting) {
     window.__CMS_ALTITUDE_PROFILE__ = ${JSON.stringify(altRuntime)};
     window.__CMS_WEATHER_PROFILE__ = ${JSON.stringify(weatherRuntime)};
   </script>
-  <script type="module" src="${prefix}js/altitude-visualizer.js"></script>
+  <script type="module" src="${prefix}js/altitude-visualizer.js?v=4"></script>
   <script type="module" src="${prefix}js/weather-visualizer.js"></script>
   <script type="module" src="${prefix}js/inquiry-modal.js"></script>
   <script src="${prefix}js/jspdf.umd.min.js"></script>

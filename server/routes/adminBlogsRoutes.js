@@ -44,6 +44,8 @@ const blogPayloadSchema = z.object({
   categoryId: z.number().int().positive().optional().nullable(),
   authorId: z.number().int().positive().optional().nullable(),
   heroMediaId: z.number().int().positive().optional().nullable(),
+  heroImageUrl: z.string().trim().max(500).optional().nullable(),
+  heroAlt: z.string().trim().max(255).optional().nullable(),
   heroCaption: z.string().optional().nullable(),
   isFeatured: z.boolean().optional().default(false),
   status: z.enum(['DRAFT', 'REVIEW', 'PUBLISHED', 'ARCHIVED']).optional().default('DRAFT'),
@@ -53,6 +55,40 @@ const blogPayloadSchema = z.object({
     canonicalUrl: z.string().trim().max(500).optional().nullable()
   }).optional()
 });
+
+async function resolveBlogHeroMediaId(tx, rawUrl, altText) {
+  const cleanUrl = String(rawUrl || '').trim().replace(/^(\.\.\/)+/, '').replace(/^\.\//, '');
+  if (!cleanUrl) return null;
+  const noLeadingSlash = cleanUrl.replace(/^\/+/, '');
+  const existing = await tx.mediaAsset.findFirst({
+    where: {
+      OR: [
+        { secureUrl: cleanUrl },
+        { secureUrl: `/${noLeadingSlash}` },
+        { legacyLocalPath: noLeadingSlash }
+      ]
+    }
+  });
+  if (existing) {
+    if (altText && altText !== existing.altText) {
+      await tx.mediaAsset.update({ where: { id: existing.id }, data: { altText } });
+    }
+    return existing.id;
+  }
+  const publicId = `cms/blog-${noLeadingSlash.replace(/[^a-z0-9/_-]+/gi, '-')}-${Date.now()}`.slice(0, 250);
+  const created = await tx.mediaAsset.create({
+    data: {
+      cloudinaryPublicId: publicId,
+      resourceType: 'IMAGE',
+      secureUrl: cleanUrl.startsWith('http') ? cleanUrl : `/${noLeadingSlash}`,
+      legacyLocalPath: cleanUrl.startsWith('http') ? null : noLeadingSlash,
+      folder: 'blog',
+      title: noLeadingSlash.split('/').pop(),
+      altText: altText || null
+    }
+  });
+  return created.id;
+}
 
 function computeWordStats(sectionsJson, lead) {
   const parts = [lead || ''];
@@ -83,7 +119,7 @@ router.get(
   asyncHandler(async (_req, res) => {
     const [categories, authors] = await Promise.all([
       prisma.blogCategory.findMany({ orderBy: { sortOrder: 'asc' } }),
-      prisma.authorProfile.findMany({ orderBy: { name: 'asc' } })
+      prisma.authorProfile.findMany({ orderBy: { name: 'asc' }, include: { avatarMedia: true } })
     ]);
     return sendSuccess(res, { categories, authors });
   })
@@ -133,6 +169,7 @@ router.get(
           slug: true,
           title: true,
           h1: true,
+          subCategory: true,
           readingMinutes: true,
           wordCount: true,
           status: true,
@@ -167,7 +204,7 @@ router.get(
   asyncHandler(async (req, res, next) => {
     const post = await prisma.blogPost.findUnique({
       where: { id: req.params.id },
-      include: { category: true, author: true, heroMedia: true, seo: true }
+      include: { category: true, author: { include: { avatarMedia: true } }, heroMedia: true, seo: true }
     });
     if (!post) {
       return next(new AppError(404, 'BLOG_NOT_FOUND', 'Blog post not found.'));
@@ -182,7 +219,7 @@ router.post(
   requirePermission('blogs:write'),
   validate({ body: blogPayloadSchema }),
   asyncHandler(async (req, res) => {
-    const { seo, ...fields } = req.body;
+    const { seo, heroImageUrl, heroAlt, ...fields } = req.body;
     const cleanSections = sanitizeBlogSections(fields.sectionsJson);
     const stats = computeWordStats(cleanSections, fields.lead);
 
@@ -200,9 +237,18 @@ router.post(
         });
         seoId = s.id;
       }
+
+      let resolvedHeroId = fields.heroMediaId || null;
+      if (!resolvedHeroId && heroImageUrl) {
+        resolvedHeroId = await resolveBlogHeroMediaId(tx, heroImageUrl, heroAlt);
+      } else if (resolvedHeroId && heroAlt) {
+        await tx.mediaAsset.update({ where: { id: resolvedHeroId }, data: { altText: heroAlt } }).catch(() => {});
+      }
+
       return tx.blogPost.create({
         data: {
           ...fields,
+          heroMediaId: resolvedHeroId,
           sectionsJson: cleanSections || undefined,
           wordCount: stats.wordCount,
           readingMinutes: fields.readingMinutes || stats.readingMinutes,
@@ -239,7 +285,7 @@ router.patch(
       return next(new AppError(403, 'FORBIDDEN', 'Missing required permission: blogs:publish'));
     }
 
-    const { seo, ...fields } = req.body;
+    const { seo, heroImageUrl, heroAlt, ...fields } = req.body;
     const nextSections = fields.sectionsJson !== undefined ? sanitizeBlogSections(fields.sectionsJson) : existing.sectionsJson;
     const nextLead = fields.lead !== undefined ? fields.lead : existing.lead;
     const stats = computeWordStats(nextSections, nextLead);
@@ -263,10 +309,23 @@ router.patch(
         }
       }
 
+      let nextHeroId = fields.heroMediaId !== undefined ? fields.heroMediaId : existing.heroMediaId;
+      if (heroImageUrl !== undefined) {
+        if (!fields.heroMediaId && heroImageUrl) {
+          nextHeroId = await resolveBlogHeroMediaId(tx, heroImageUrl, heroAlt);
+        } else if (!fields.heroMediaId && !heroImageUrl) {
+          nextHeroId = null;
+        }
+      }
+      if (nextHeroId && heroAlt) {
+        await tx.mediaAsset.update({ where: { id: nextHeroId }, data: { altText: heroAlt } }).catch(() => {});
+      }
+
       return tx.blogPost.update({
         where: { id: existing.id },
         data: {
           ...fields,
+          ...(fields.heroMediaId !== undefined || heroImageUrl !== undefined ? { heroMediaId: nextHeroId } : {}),
           ...(fields.sectionsJson !== undefined ? { sectionsJson: nextSections } : {}),
           wordCount: stats.wordCount,
           readingMinutes: fields.readingMinutes || stats.readingMinutes,
