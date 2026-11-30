@@ -41,7 +41,7 @@ async function sendInquiryNotifications(inquiry) {
   }
 
   const fromAddress = process.env.MAIL_FROM || 'Igloo Himalaya Treks <info@igloohimalayatreks.com>';
-  const toAddress = process.env.MAIL_TO_INQUIRIES || 'info@igloohimalayatreks.com';
+  const toAddress = process.env.MAIL_TO_INQUIRIES || 'igloohimalayatreks@gmail.com';
 
   try {
     await transporter.sendMail({

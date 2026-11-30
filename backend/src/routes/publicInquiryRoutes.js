@@ -106,9 +106,14 @@ router.post(
       }
     });
 
-    // Dispatch email asynchronously without blocking response
+    // Dispatch email notification before returning so serverless runtimes complete SMTP delivery
+    let emailResult = { sent: false };
     if (!env.isTest) {
-      sendInquiryNotifications(created).catch(() => {});
+      try {
+        emailResult = await sendInquiryNotifications(created);
+      } catch (_err) {
+        emailResult = { sent: false };
+      }
     }
 
     const waText =
@@ -124,6 +129,7 @@ router.post(
         id: created.id,
         referenceCode: created.referenceCode,
         createdAt: created.createdAt,
+        emailSent: Boolean(emailResult && emailResult.sent),
         whatsappUrl: `https://wa.me/${whatsappDigits}?text=${encodeURIComponent(waText)}`
       },
       201

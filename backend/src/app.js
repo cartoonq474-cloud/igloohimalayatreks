@@ -56,8 +56,9 @@ function createApp() {
           imgSrc: ["'self'", 'data:', 'https://res.cloudinary.com', 'https://www.igloohimalayatreks.com'],
           mediaSrc: ["'self'", 'https://res.cloudinary.com', 'data:'],
           connectSrc: env.isProd
-            ? ["'self'", 'https://api.cloudinary.com']
-            : ["'self'", 'http://localhost:*', 'http://127.0.0.1:*', 'https://api.cloudinary.com'],
+            ? ["'self'", 'https://api.cloudinary.com', 'https://formsubmit.co']
+            : ["'self'", 'http://localhost:*', 'http://127.0.0.1:*', 'https://api.cloudinary.com', 'https://formsubmit.co'],
+          formAction: ["'self'", 'https://formsubmit.co'],
           frameAncestors: ["'none'"],
           upgradeInsecureRequests: env.isProd ? [] : null
         }

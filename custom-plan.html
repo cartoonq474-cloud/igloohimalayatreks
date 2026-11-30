@@ -1633,9 +1633,9 @@
           const accommodation = accEl ? accEl.options[accEl.selectedIndex].text : '';
           const helicopter = heliEl ? heliEl.options[heliEl.selectedIndex].text : '';
           const pace = paceEl ? paceEl.options[paceEl.selectedIndex].text : '';
-          const travelers = travEl ? travEl.options[travEl.selectedIndex].text : '';
+          const travelers = travEl ? (travEl.options ? travEl.options[travEl.selectedIndex].text : travEl.value.trim()) : '';
 
-          // Transmit custom trip details directly to info@igloohimalayatreks.com
+          // Transmit custom trip details directly to igloohimalayatreks@gmail.com
           const emailPayload = {
             "Inquiry Type": "Custom Tailor-Made Himalayan Expedition",
             "Full Name": name,
@@ -1656,6 +1656,17 @@
             "_autoresponse": `Namaste from Igloo Himalaya Treks! Thank you for requesting a custom Himalayan itinerary for ${region} (${duration}). Our lead Sherpa planner will prepare a detailed day-by-day itinerary and pricing proposal for you within 2–4 hours.`
           };
 
+          const sendFormSubmitFallback = (refCode = '') => {
+            const payload = refCode
+              ? { "Reference Code": refCode, ...emailPayload }
+              : emailPayload;
+            return fetch('https://formsubmit.co/ajax/igloohimalayatreks@gmail.com', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' },
+              body: JSON.stringify(payload)
+            }).catch(() => {});
+          };
+
           fetch('/api/v1/public/inquiries', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' },
@@ -1670,15 +1681,15 @@
               sourceUrl: window.location.href,
               customPlanJson: { region, duration, accommodation, helicopter, pace, travelers }
             })
-          }).then(res => {
-            if (!res.ok) throw new Error('API unavailable');
-            return res.json();
+          }).then(async res => {
+            const data = await res.json().catch(() => null);
+            if (!res.ok || !data || !data.success) throw new Error('API unavailable');
+            if (!data.data.emailSent) {
+              sendFormSubmitFallback(data.data.referenceCode);
+            }
+            return data;
           }).catch(() => {
-            fetch('https://formsubmit.co/ajax/info@igloohimalayatreks.com', {
-              method: 'POST',
-              headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' },
-              body: JSON.stringify(emailPayload)
-            }).catch(() => {});
+            sendFormSubmitFallback();
           });
 
           setTimeout(() => {

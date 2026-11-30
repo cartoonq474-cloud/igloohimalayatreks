@@ -194,7 +194,7 @@ export function getInquiryFormBodyTemplate({
   messageRows = 2
 } = {}) {
   return `
-      <form id="${prefix === 'inq' ? 'custom-inquiry-form' : formId}" class="inq-form inq-v2-form" action="https://formsubmit.co/info@igloohimalayatreks.com" method="POST" novalidate>
+      <form id="${prefix === 'inq' ? 'custom-inquiry-form' : formId}" class="inq-form inq-v2-form" action="https://formsubmit.co/igloohimalayatreks@gmail.com" method="POST" novalidate>
         <input type="hidden" name="_captcha" value="false">
         <input type="hidden" name="_template" value="table">
         <input type="hidden" name="_autoresponse" value="Namaste from Igloo Himalaya Treks! Thank you for inquiring. Our Senior Sherpa Expedition Team in Kathmandu has received your details and is preparing your personalized itinerary and confirmed quotation. We will reach out to you within 2–4 hours.">
@@ -978,6 +978,20 @@ function createInquiryFormInstance({
         }
       };
 
+      const sendFormSubmitFallback = (refCode = '') => {
+        const payload = refCode
+          ? { "Reference Code": refCode, ...emailPayload }
+          : emailPayload;
+        return fetch('https://formsubmit.co/ajax/igloohimalayatreks@gmail.com', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'Accept': 'application/json'
+          },
+          body: JSON.stringify(payload)
+        }).catch(() => {});
+      };
+
       fetch('/api/v1/public/inquiries', {
         method: 'POST',
         headers: {
@@ -991,17 +1005,13 @@ function createInquiryFormInstance({
           if (!res.ok || !data || !data.success) {
             throw new Error('Backend API unavailable');
           }
+          if (!data.data.emailSent) {
+            sendFormSubmitFallback(data.data.referenceCode);
+          }
           renderSuccess(data.data.referenceCode, data.data.whatsappUrl);
         })
         .catch(() => {
-          fetch('https://formsubmit.co/ajax/info@igloohimalayatreks.com', {
-            method: 'POST',
-            headers: {
-              'Content-Type': 'application/json',
-              'Accept': 'application/json'
-            },
-            body: JSON.stringify(emailPayload)
-          }).catch(() => {});
+          sendFormSubmitFallback();
           setTimeout(() => renderSuccess('', ''), 450);
         });
     });
