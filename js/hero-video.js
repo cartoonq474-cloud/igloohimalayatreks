@@ -4,7 +4,7 @@
 (function () {
   function initHeroVideo() {
     // 1. Performance Gate: Never download heavy video backgrounds on mobile screens or when Save-Data is enabled
-    const isMobile = window.innerWidth < 768;
+    const isMobile = window.matchMedia('(max-width: 767px)').matches;
     const isSaveData = navigator.connection && (navigator.connection.saveData === true || navigator.connection.effectiveType === '2g');
     if (isMobile || isSaveData) {
       // Keep static poster image for ultra-fast LCP & zero unnecessary cellular data usage

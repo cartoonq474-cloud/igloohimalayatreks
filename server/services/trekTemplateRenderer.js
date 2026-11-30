@@ -711,15 +711,15 @@ function renderCanonicalPackageHtml(pkg, siteSetting) {
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Caveat:wght@600;700&family=Inter:wght@300;400;500;600;700&family=Outfit:wght@400;500;600;700;800;900&family=Plus+Jakarta+Sans:wght@500;600;700&display=swap" media="print" onload="this.media='all'">
   <noscript><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Caveat:wght@600;700&family=Inter:wght@300;400;500;600;700&family=Outfit:wght@400;500;600;700;800;900&family=Plus+Jakarta+Sans:wght@500;600;700&display=swap"></noscript>
   <link rel="preload" as="image" href="${escapeHtml(routeBadgeImg)}" fetchpriority="high">
-  <link rel="stylesheet" href="${prefix}index.css?v=46">
-  <link rel="stylesheet" href="${prefix}footer.css?v=3" media="print" onload="this.media='all'">
-  <noscript><link rel="stylesheet" href="${prefix}footer.css?v=3"></noscript>
+  <link rel="stylesheet" href="${prefix}index.min.css?v=41">
+  <link rel="stylesheet" href="${prefix}footer.min.css?v=4" media="print" onload="this.media='all'">
+  <noscript><link rel="stylesheet" href="${prefix}footer.min.css?v=4"></noscript>
 </head>
 <body>
   <header class="main-header header-solid">
     <div class="container flex-between">
       <a href="${prefix}index.html" class="logo-brand" aria-label="Igloo Himalaya Treks">
-        <img src="${prefix}images/logo.png" alt="Igloo Himalaya Treks" width="85" height="70" style="height: 70px; width: auto; object-fit: contain;" loading="eager">
+        <img src="${prefix}images/logo.webp" alt="Igloo Himalaya Treks" width="85" height="70" style="height: 70px; width: auto; object-fit: contain;" loading="eager" decoding="async" fetchpriority="high">
       </a>
       <nav>
         <ul class="nav-menu">
@@ -1756,7 +1756,7 @@ function renderCanonicalPackageHtml(pkg, siteSetting) {
                   <div class="customer-review-card">
                     <div class="customer-review-header">
                       <div class="reviewer-profile">
-                        <img src="${prefix}images/avatar-madeline.png" alt="Madeline Thomson" class="reviewer-avatar">
+                        <img src="${prefix}images/avatar-madeline.webp" alt="Madeline Thomson" class="reviewer-avatar">
                         <div class="reviewer-info">
                           <div class="reviewer-name-row"><span class="reviewer-name">Madeline Thomson</span><span class="reviewer-country">&middot; AUSTRALIA</span></div>
                           <div class="review-date-txt">16th June 2026</div>
@@ -1778,14 +1778,14 @@ function renderCanonicalPackageHtml(pkg, siteSetting) {
                       <img src="${escapeHtml(heroImgs[2].src)}" alt="${escapeHtml(heroImgs[2].alt)}" class="review-photo-thumb">
                     </div>
                     <div class="customer-review-footer">
-                      <div class="guided-by-tag"><img src="${prefix}images/avatar-sagar.png" alt="Sagar Gurung" class="guide-avatar-sm"> Guided by <strong>Sagar Gurung</strong></div>
+                      <div class="guided-by-tag"><img src="${prefix}images/avatar-sagar.webp" alt="Sagar Gurung" class="guide-avatar-sm"> Guided by <strong>Sagar Gurung</strong></div>
                       <button type="button" class="helpful-vote-btn" data-votes="15"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 9V5a3 3 0 0 0-3-3l-4 9v11h11.28a2 2 0 0 0 2-1.7l1.38-9a2 2 0 0 0-2-2.3zM7 22H4a2 2 0 0 1-2-2v-7a2 2 0 0 1 2-2h3"/></svg> Helpful (<span class="vote-count">15</span>)</button>
                     </div>
                   </div>
                   <div class="customer-review-card">
                     <div class="customer-review-header">
                       <div class="reviewer-profile">
-                        <img src="${prefix}images/avatar-brenna.png" alt="Brenna Shaw" class="reviewer-avatar">
+                        <img src="${prefix}images/avatar-brenna.webp" alt="Brenna Shaw" class="reviewer-avatar">
                         <div class="reviewer-info">
                           <div class="reviewer-name-row"><span class="reviewer-name">Brenna Shaw</span><span class="reviewer-country">&middot; UNITED STATES</span></div>
                           <div class="review-date-txt">9th June 2026</div>
@@ -1802,7 +1802,7 @@ function renderCanonicalPackageHtml(pkg, siteSetting) {
                       <p class="review-text-content">Absolute 5-star planning from start to finish. Daily safety checks, clean accommodation arrangements, and zero hidden costs. Highly recommend booking directly with Igloo Himalaya Treks!</p>
                     </div>
                     <div class="customer-review-footer">
-                      <div class="guided-by-tag"><img src="${prefix}images/avatar-sagar.png" alt="Sagar Gurung" class="guide-avatar-sm"> Guided by <strong>Sagar Gurung</strong></div>
+                      <div class="guided-by-tag"><img src="${prefix}images/avatar-sagar.webp" alt="Sagar Gurung" class="guide-avatar-sm"> Guided by <strong>Sagar Gurung</strong></div>
                       <button type="button" class="helpful-vote-btn" data-votes="22"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 9V5a3 3 0 0 0-3-3l-4 9v11h11.28a2 2 0 0 0 2-1.7l1.38-9a2 2 0 0 0-2-2.3zM7 22H4a2 2 0 0 1-2-2v-7a2 2 0 0 1 2-2h3"/></svg> Helpful (<span class="vote-count">22</span>)</button>
                     </div>
                   </div>
@@ -1838,7 +1838,7 @@ function renderCanonicalPackageHtml(pkg, siteSetting) {
                 <div class="customer-reviews-stack" id="platform-cards-container">
                   <div class="customer-review-card platform-review-item" data-platform="google">
                     <div class="customer-review-header">
-                      <div class="reviewer-profile"><img src="${prefix}images/avatar-madeline.png" alt="Madeline Thomson" class="reviewer-avatar"><div class="reviewer-info"><div class="reviewer-name-row"><span class="reviewer-name">Madeline Thomson</span><span class="reviewer-country">&middot; AUSTRALIA</span></div><div class="review-date-txt">16th June 2026</div></div></div>
+                      <div class="reviewer-profile"><img src="${prefix}images/avatar-madeline.webp" alt="Madeline Thomson" class="reviewer-avatar"><div class="reviewer-info"><div class="reviewer-name-row"><span class="reviewer-name">Madeline Thomson</span><span class="reviewer-country">&middot; AUSTRALIA</span></div><div class="review-date-txt">16th June 2026</div></div></div>
                       <div class="verified-badge">Verified Purchase</div>
                     </div>
                     <div class="review-rating-row"><span class="stars-gold">${STAR_SVG}${STAR_SVG}${STAR_SVG}${STAR_SVG}${STAR_SVG}</span><h3 class="review-heading-title">Seamless Planning &amp; Expert Team</h3></div>
@@ -1846,7 +1846,7 @@ function renderCanonicalPackageHtml(pkg, siteSetting) {
                   </div>
                   <div class="customer-review-card platform-review-item" data-platform="tripadvisor" style="display: none;">
                     <div class="customer-review-header">
-                      <div class="reviewer-profile"><img src="${prefix}images/avatar-brenna.png" alt="Travelers Choice Review" class="reviewer-avatar"><div class="reviewer-info"><div class="reviewer-name-row"><span class="reviewer-name">James R.</span><span class="reviewer-country">&middot; TRIPADVISOR</span></div><div class="review-date-txt">12th April 2026</div></div></div>
+                      <div class="reviewer-profile"><img src="${prefix}images/avatar-brenna.webp" alt="Travelers Choice Review" class="reviewer-avatar"><div class="reviewer-info"><div class="reviewer-name-row"><span class="reviewer-name">James R.</span><span class="reviewer-country">&middot; TRIPADVISOR</span></div><div class="review-date-txt">12th April 2026</div></div></div>
                       <div class="verified-badge">Verified Purchase</div>
                     </div>
                     <div class="review-rating-row"><span class="stars-gold">${STAR_SVG}${STAR_SVG}${STAR_SVG}${STAR_SVG}${STAR_SVG}</span><h3 class="review-heading-title">Travelers' Choice Worthy Operator</h3></div>
@@ -1854,7 +1854,7 @@ function renderCanonicalPackageHtml(pkg, siteSetting) {
                   </div>
                   <div class="customer-review-card platform-review-item" data-platform="trustpilot" style="display: none;">
                     <div class="customer-review-header">
-                      <div class="reviewer-profile"><img src="${prefix}images/avatar-brenna.png" alt="Emily Taylor" class="reviewer-avatar"><div class="reviewer-info"><div class="reviewer-name-row"><span class="reviewer-name">Emily Taylor</span><span class="reviewer-country">&middot; TRUSTPILOT</span></div><div class="review-date-txt">19th February 2026</div></div></div>
+                      <div class="reviewer-profile"><img src="${prefix}images/avatar-brenna.webp" alt="Emily Taylor" class="reviewer-avatar"><div class="reviewer-info"><div class="reviewer-name-row"><span class="reviewer-name">Emily Taylor</span><span class="reviewer-country">&middot; TRUSTPILOT</span></div><div class="review-date-txt">19th February 2026</div></div></div>
                       <div class="verified-badge">Verified Purchase</div>
                     </div>
                     <div class="review-rating-row"><span class="stars-gold">${STAR_SVG}${STAR_SVG}${STAR_SVG}${STAR_SVG}${STAR_SVG}</span><h3 class="review-heading-title">Transparent &amp; Reliable Company</h3></div>

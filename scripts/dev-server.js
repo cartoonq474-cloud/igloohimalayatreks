@@ -7,6 +7,10 @@ const { exec } = require('child_process');
 
 const ROOT = path.resolve(__dirname, '..');
 
+try {
+  require('./build_css.js').buildCssAssets();
+} catch (_err) {}
+
 // Parse CLI options
 const args = process.argv.slice(2);
 const shouldOpen = args.includes('--open');

@@ -1037,19 +1037,6 @@ function createInquiryFormInstance({
 
 export function setupInquiryModal() {
   let modalOverlay = document.getElementById('inquiry-modal');
-
-  if (!modalOverlay) {
-    modalOverlay = document.createElement('div');
-    modalOverlay.id = 'inquiry-modal';
-    modalOverlay.className = 'modal-overlay';
-    modalOverlay.style.display = 'none';
-    modalOverlay.innerHTML = getModalTemplate();
-    document.body.appendChild(modalOverlay);
-  } else if (!modalOverlay.querySelector('.inq-v2-card') || !modalOverlay.querySelector('#inq-country-picker')) {
-    modalOverlay.className = 'modal-overlay';
-    modalOverlay.innerHTML = getModalTemplate();
-  }
-
   let controller = null;
 
   const closeModal = () => {
@@ -1063,16 +1050,34 @@ export function setupInquiryModal() {
     document.body.style.overflow = '';
   };
 
-  controller = createInquiryFormInstance({
-    root: modalOverlay,
-    cardSelector: '.modal-card',
-    prefix: 'inq',
-    source: 'MODAL',
-    doneButtonText: 'Close & Back to Page',
-    onBeforeReset: closeModal
-  });
+  const ensureModalInitialized = () => {
+    modalOverlay = document.getElementById('inquiry-modal');
+    if (!modalOverlay) {
+      modalOverlay = document.createElement('div');
+      modalOverlay.id = 'inquiry-modal';
+      modalOverlay.className = 'modal-overlay';
+      modalOverlay.style.display = 'none';
+      modalOverlay.innerHTML = getModalTemplate();
+      document.body.appendChild(modalOverlay);
+    } else if (!modalOverlay.querySelector('.inq-v2-card') || !modalOverlay.querySelector('#inq-country-picker')) {
+      modalOverlay.className = 'modal-overlay';
+      modalOverlay.innerHTML = getModalTemplate();
+    }
+
+    if (!controller) {
+      controller = createInquiryFormInstance({
+        root: modalOverlay,
+        cardSelector: '.modal-card',
+        prefix: 'inq',
+        source: 'MODAL',
+        doneButtonText: 'Close & Back to Page',
+        onBeforeReset: closeModal
+      });
+    }
+  };
 
   const openModal = (title = "", departure = "") => {
+    ensureModalInitialized();
     const cleanTitle = (title || "")
       .replace(/^Inquiry:\s*/i, '')
       .trim();
@@ -1200,18 +1205,17 @@ export function setupInquiryModal() {
       }
 
       const inquiryMessage = btn.getAttribute('data-inquiry-message');
-      const messageInput = controller.el('message');
+      openModal(title, departureInfo);
+      const messageInput = controller ? controller.el('message') : null;
       if (inquiryMessage && messageInput) {
         messageInput.value = inquiryMessage;
       }
-
-      openModal(title, departureInfo);
     }
   });
 
   document.addEventListener('keydown', (e) => {
     if (e.key === 'Escape' && modalOverlay && modalOverlay.classList.contains('active')) {
-      const anyOpen = controller.pickerControllers.some(ctrl => ctrl.wrap.classList.contains('open'));
+      const anyOpen = controller && controller.pickerControllers.some(ctrl => ctrl.wrap.classList.contains('open'));
       if (anyOpen) {
         controller.closeAllDropdowns();
       } else {

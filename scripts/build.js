@@ -6,6 +6,14 @@ console.log('⚡ Building Igloo Himalaya Treks static site...');
 const startTime = Date.now();
 
 try {
+  const { buildCssAssets } = require('./build_css.js');
+  const cssStats = buildCssAssets();
+  console.log(`✔ Built minified CSS (home: ${cssStats.homeMinGzKB} KB gz, index: ${cssStats.indexMinGzKB} KB gz, footer: ${cssStats.footerMinGzKB} KB gz)`);
+} catch (err) {
+  console.error('❌ Error building CSS assets:', err);
+}
+
+try {
   require('./build_blog_articles.js');
 } catch (err) {
   console.error('❌ Error rendering blog articles:', err);

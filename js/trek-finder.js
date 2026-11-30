@@ -256,7 +256,7 @@ export function initTrekFinder(containerId, treks = sampleTreks) {
               <span class="price-label">Starting From</span>
               <strong class="price-amount">$${t.basePriceUSD}</strong>
             </div>
-            <button class="btn-inquire-orange open-inquiry-btn" data-trek-title="${t.title}" onclick="document.getElementById('inquiry-modal').classList.add('active'); document.body.style.overflow='hidden';">
+            <button class="btn-inquire-orange open-inquiry-btn" data-trek-title="${t.title}">
               Inquire Now
             </button>
             ${isTreksPage && t.slug ? `<a href="${linkPrefix}trek/${t.slug}/" class="btn-inquire-orange" style="text-decoration:none; text-align:center;">View Itinerary</a>` : ''}

@@ -5,19 +5,27 @@
 (function () {
   'use strict';
 
-  // 1. Sticky Header Scroll Effect
+  // 1. Sticky Header Scroll Effect (batched in rAF to prevent forced layout reflows)
   const header = document.querySelector('.main-header');
   if (header) {
     const SCROLL_THRESHOLD = 30;
-    function onScroll() {
+    let scrollTicking = false;
+    function updateHeaderScroll() {
+      scrollTicking = false;
       if (window.scrollY > SCROLL_THRESHOLD) {
         header.classList.add('header-scrolled');
       } else {
         header.classList.remove('header-scrolled');
       }
     }
+    function onScroll() {
+      if (!scrollTicking) {
+        scrollTicking = true;
+        requestAnimationFrame(updateHeaderScroll);
+      }
+    }
     window.addEventListener('scroll', onScroll, { passive: true });
-    onScroll();
+    requestAnimationFrame(updateHeaderScroll);
   }
 
   // 2. Mobile Navigation & In-Place Accordion Controller
@@ -79,7 +87,7 @@
     }
 
     function syncResponsiveVisibility() {
-      const isDesktop = window.innerWidth > 1024;
+      const isDesktop = window.matchMedia('(min-width: 1025px)').matches;
       if (drawerFooter) {
         drawerFooter.style.display = isDesktop ? 'none' : 'flex';
       }
@@ -87,7 +95,7 @@
         actionsWrapper.style.display = isDesktop ? 'none' : 'flex';
       }
     }
-    syncResponsiveVisibility();
+    requestAnimationFrame(syncResponsiveVisibility);
 
     // Open / Close Controllers
     function closeMobileMenu() {
