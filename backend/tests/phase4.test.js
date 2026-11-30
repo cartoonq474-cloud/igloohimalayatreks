@@ -7,9 +7,9 @@ const assert = require('node:assert/strict');
 const fs = require('fs');
 const path = require('path');
 
-const { validateTrekHtml, validateBlogHtml, checkTagBalance } = require('../services/publishValidator');
-const { renderCanonicalPackageHtml } = require('../services/trekTemplateRenderer');
-const { extractDestinationSections, syncDestinationHtml } = require('../services/destinationPageSyncService');
+const { validateTrekHtml, validateBlogHtml, checkTagBalance } = require('../src/services/publishValidator');
+const { renderCanonicalPackageHtml } = require('../src/services/trekTemplateRenderer');
+const { extractDestinationSections, syncDestinationHtml } = require('../src/services/destinationPageSyncService');
 
 const ROOT_DIR = path.resolve(__dirname, '..', '..');
 
@@ -76,7 +76,7 @@ describe('Phase 4 Publishing Engine & AGENTS.md Quality Validator', () => {
   });
 
   it('syncs all editable sections into existing tour and trek HTML while keeping AGENTS.md valid', () => {
-    const { syncExistingPackageDom } = require('../services/publishService');
+    const { syncExistingPackageDom } = require('../src/services/publishService');
 
     const tourPath = path.join(ROOT_DIR, 'tour', 'one-day-kathmandu-city-tour', 'index.html');
     const rawTour = fs.readFileSync(tourPath, 'utf8');

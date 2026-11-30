@@ -5,7 +5,7 @@ const { spawnSync } = require('child_process');
 
 const args = process.argv.slice(2);
 if (args.length === 0) {
-  console.error('Usage: node scripts/run_with_env.js <command> [...args]');
+  console.error('Usage: node backend/scripts/run_with_env.js <command> [...args]');
   process.exit(1);
 }
 

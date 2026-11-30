@@ -20,7 +20,7 @@ const {
 const router = express.Router();
 router.use(requireAuth);
 
-const ROOT_DIR = path.resolve(__dirname, '../..');
+const ROOT_DIR = path.resolve(__dirname, '../../..');
 const ALLOWED_LOCAL_EXTS = {
   '.webp': 'IMAGE',
   '.jpg': 'IMAGE',

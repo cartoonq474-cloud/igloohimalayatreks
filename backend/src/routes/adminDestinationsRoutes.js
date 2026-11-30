@@ -15,7 +15,7 @@ const { sanitizeRichHtml } = require('../utils/sanitize');
 const { publishDestinationToStatic } = require('../services/publishService');
 const { extractDestinationSections } = require('../services/destinationPageSyncService');
 
-const ROOT_DIR = path.resolve(__dirname, '..', '..');
+const ROOT_DIR = path.resolve(__dirname, '..', '..', '..');
 
 function hasLiveDestinationHtml(slug) {
   if (!slug) return false;

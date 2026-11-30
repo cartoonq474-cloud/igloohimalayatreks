@@ -30,7 +30,7 @@
   ],
   "functions": {
     "api/index.js": {
-      "includeFiles": "{server/**,prisma/**,components/**,data/**}"
+      "includeFiles": "{backend/**,components/**,data/**}"
     }
   },
   "rewrites": [
@@ -39,11 +39,7 @@
       "destination": "/api/index"
     },
     {
-      "source": "/server/(.*)",
-      "destination": "/api/index"
-    },
-    {
-      "source": "/prisma/(.*)",
+      "source": "/backend/(.*)",
       "destination": "/api/index"
     }
   ]

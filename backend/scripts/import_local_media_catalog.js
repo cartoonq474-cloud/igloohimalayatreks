@@ -9,10 +9,10 @@ require('dotenv').config({ override: false });
 const fs = require('fs');
 const path = require('path');
 const { PrismaClient } = require('@prisma/client');
-const { isCloudinaryConfigured, getConfiguredCloudinary } = require('../server/services/cloudinaryService');
+const { isCloudinaryConfigured, getConfiguredCloudinary } = require('../src/services/cloudinaryService');
 
 const prisma = new PrismaClient();
-const ROOT_DIR = path.resolve(__dirname, '..');
+const ROOT_DIR = path.resolve(__dirname, '..', '..');
 const IMAGES_DIR = path.join(ROOT_DIR, 'images');
 const VIDEO_DIR = path.join(ROOT_DIR, 'video');
 const CACHE_PATH = path.join(ROOT_DIR, 'data', 'image_cache.json');

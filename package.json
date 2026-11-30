@@ -10,16 +10,17 @@
     "open": "node scripts/dev-server.js --open",
     "build": "node scripts/build.js",
     "vercel-build": "npx prisma generate && npm run build",
-    "cms:dev": "node --watch-path=server server/index.js",
-    "cms:start": "node server/index.js",
-    "prisma:generate": "node scripts/run_with_env.js npx prisma generate",
-    "prisma:push": "node scripts/run_with_env.js npx prisma db push",
-    "prisma:migrate": "node scripts/run_with_env.js npx prisma migrate dev",
-    "prisma:seed": "node prisma/seed.js",
-    "test:backend": "node scripts/run_with_env.js node --test server/tests/*.test.js"
+    "cms:dev": "node --watch-path=backend/src backend/src/index.js",
+    "cms:start": "node backend/src/index.js",
+    "prisma:generate": "node backend/scripts/run_with_env.js npx prisma generate",
+    "prisma:push": "node backend/scripts/run_with_env.js npx prisma db push",
+    "prisma:migrate": "node backend/scripts/run_with_env.js npx prisma migrate dev",
+    "prisma:seed": "node backend/prisma/seed.js",
+    "test:backend": "node backend/scripts/run_with_env.js node --test backend/tests/*.test.js"
   },
   "prisma": {
-    "seed": "node prisma/seed.js"
+    "schema": "backend/prisma/schema.prisma",
+    "seed": "node backend/prisma/seed.js"
   },
   "keywords": [
     "nepal",

@@ -32,7 +32,7 @@ const publicInquiryRoutes = require('./routes/publicInquiryRoutes');
 const publicSettingsRoutes = require('./routes/publicSettingsRoutes');
 const publicCatalogRoutes = require('./routes/publicCatalogRoutes');
 
-const ROOT_DIR = path.resolve(__dirname, '..');
+const ROOT_DIR = path.resolve(__dirname, '..', '..');
 const ADMIN_DIR = path.join(ROOT_DIR, 'admin');
 
 function createApp() {
@@ -148,11 +148,11 @@ function createApp() {
       // Never expose internal backend/config folders as public static assets
       const rel = path.relative(ROOT_DIR, normalized).replace(/\\/g, '/');
       if (
-        rel.startsWith('server/') ||
-        rel.startsWith('prisma/') ||
+        rel.startsWith('backend/') ||
+        rel.startsWith('api/') ||
         rel.startsWith('.env') ||
-        rel === 'server' ||
-        rel === 'prisma'
+        rel === 'backend' ||
+        rel === 'api'
       ) {
         return res.status(404).send('Not Found');
       }

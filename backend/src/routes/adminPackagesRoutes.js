@@ -5,7 +5,7 @@ const path = require('path');
 const express = require('express');
 const { z } = require('zod');
 
-const ROOT_DIR = path.resolve(__dirname, '..', '..');
+const ROOT_DIR = path.resolve(__dirname, '..', '..', '..');
 
 const { prisma } = require('../db/prisma');
 const { AppError, asyncHandler, sendSuccess } = require('../utils/http');

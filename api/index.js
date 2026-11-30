@@ -1,7 +1,7 @@
 'use strict';
 
-const env = require('../server/config/env');
-const { createApp } = require('../server/app');
+const env = require('../backend/src/config/env');
+const { createApp } = require('../backend/src/app');
 
 let cachedApp = null;
 

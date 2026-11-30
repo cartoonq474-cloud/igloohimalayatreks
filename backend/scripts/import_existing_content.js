@@ -12,10 +12,10 @@ const path = require('path');
 const vm = require('vm');
 const cheerio = require('cheerio');
 const { PrismaClient } = require('@prisma/client');
-const mapper = require('../server/services/packageDomMapper');
+const mapper = require('../src/services/packageDomMapper');
 
 const prisma = new PrismaClient();
-const ROOT_DIR = path.resolve(__dirname, '..');
+const ROOT_DIR = path.resolve(__dirname, '..', '..');
 
 function loadVisualizerMaps() {
   let altitudeProfiles = {};
@@ -447,7 +447,7 @@ async function importBlogs() {
     }
   });
 
-  const { articles } = require('../data/blog/articles');
+  const { articles } = require('../../data/blog/articles');
   const seenSlugs = new Set();
 
   for (const art of articles) {

@@ -2,9 +2,9 @@
 
 const fs = require('fs');
 const path = require('path');
-const { generateMobileAccordion, generateMegaMenu, generateTourDropdown } = require('../../scripts/menu_generators');
+const { generateMobileAccordion, generateMegaMenu, generateTourDropdown } = require('../../../scripts/menu_generators');
 
-const ROOT_DIR = path.resolve(__dirname, '..', '..');
+const ROOT_DIR = path.resolve(__dirname, '..', '..', '..');
 const FAQ_CAT_DEFAULTS = [
   { enumKey: 'GENERAL', domKey: 'general', label: 'General & Route' },
   { enumKey: 'GEAR', domKey: 'gear', label: 'Gear & Porters' },

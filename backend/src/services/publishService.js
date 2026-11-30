@@ -4,7 +4,7 @@ const fs = require('fs');
 const path = require('path');
 const cheerio = require('cheerio');
 const { prisma } = require('../db/prisma');
-const { renderBlogArticle } = require('../../components/blog/BlogArticleTemplate');
+const { renderBlogArticle } = require('../../../components/blog/BlogArticleTemplate');
 const { renderCanonicalPackageHtml } = require('./trekTemplateRenderer');
 const { validateTrekHtml, validateBlogHtml, checkTagBalance } = require('./publishValidator');
 const { syncAboutPageDom } = require('./aboutPageSync');
@@ -19,7 +19,7 @@ const { syncTermsPageDom } = require('./termsPageSync');
 const { syncDestinationHtml } = require('./destinationPageSyncService');
 const { AppError } = require('../utils/http');
 
-const ROOT_DIR = path.resolve(__dirname, '..', '..');
+const ROOT_DIR = path.resolve(__dirname, '..', '..', '..');
 const BASE_URL = 'https://www.igloohimalayatreks.com';
 const FAQ_ENUM_ORDER = ['GENERAL', 'GEAR', 'HEALTH', 'BOOKING'];
 

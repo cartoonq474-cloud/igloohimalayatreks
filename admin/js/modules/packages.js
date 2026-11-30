@@ -4174,7 +4174,7 @@ export async function renderPackagesModule(container, { hasPerm }) {
 
           <div class="table-wrap">
             ${packages.length === 0
-              ? '<p class="metric-sub">No packages found. Run <code>node scripts/import_existing_content.js</code> or click "+ New Package".</p>'
+              ? '<p class="metric-sub">No packages found. Run <code>node backend/scripts/import_existing_content.js</code> or click "+ New Package".</p>'
               : `<table>
                   <thead><tr><th>Title / Slug</th><th>Region</th><th>Days / Alt</th><th>Price</th><th>Status</th><th>Actions</th></tr></thead>
                   <tbody>

@@ -577,7 +577,7 @@ export async function renderBlogsModule(container, { hasPerm }) {
 
           <div class="table-wrap">
             ${posts.length === 0
-              ? '<p class="metric-sub">No blog articles found. Run <code>node scripts/import_existing_content.js</code> or click "+ New Article".</p>'
+              ? '<p class="metric-sub">No blog articles found. Run <code>node backend/scripts/import_existing_content.js</code> or click "+ New Article".</p>'
               : `<table>
                   <thead><tr><th>Article</th><th>Category</th><th>Read Time</th><th>Status</th><th>Actions</th></tr></thead>
                   <tbody>

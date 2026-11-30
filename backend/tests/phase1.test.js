@@ -6,8 +6,8 @@ const { describe, it, before, after } = require('node:test');
 const assert = require('node:assert/strict');
 const request = require('supertest');
 
-const { createApp } = require('../app');
-const { prisma, pgPool } = require('../db/prisma');
+const { createApp } = require('../src/app');
+const { prisma, pgPool } = require('../src/db/prisma');
 
 const app = createApp();
 const TEST_STAFF_EMAIL = `test-sales-${Date.now()}@igloohimalayatreks.com`;
