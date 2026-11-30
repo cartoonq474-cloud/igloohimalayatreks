@@ -31,8 +31,8 @@ function getImageCache() {
 }
 
 // Extract Header & Footer from canonical gold-standard template
-const headerMatch = canonicalHtml.match(/<header class="main-header">[\s\S]*?<\/header>/);
-const footerMatch = canonicalHtml.match(/<footer class="(?:himalayan-ref-footer|site-footer)"[^>]*>[\s\S]*?<\/footer>/);
+const headerMatch = canonicalHtml.match(/<header class="main-header[^"]*">[\s\S]*?<\/header>/);
+const footerMatch = canonicalHtml.match(/<footer class="(?:himalayan-ref-footer|site-footer)[^"]*"[^>]*>[\s\S]*?<\/footer>/);
 
 // Standardized FAQ Categories matching EBC vs ACT gold standard
 const CATEGORY_DEFS = [
@@ -70,9 +70,11 @@ const CATEGORY_DEFS = [
 
 function categorizeFaqs(faqs) {
   if (!faqs || !faqs.length) return [];
+  const validCatIds = new Set(CATEGORY_DEFS.map(d => d.id));
   const normalized = faqs.map(f => ({
+    category: (f.category && validCatIds.has(String(f.category).toLowerCase())) ? String(f.category).toLowerCase() : '',
     q: (f.q || f.question || '').trim(),
-    a: (f.a || f.answer || '').trim()
+    a: (f.a || f.answer || f.answerHtml || '').trim()
   })).filter(f => f.q && f.a);
 
   if (!normalized.length) return [];
@@ -86,6 +88,10 @@ function categorizeFaqs(faqs) {
   };
 
   normalized.forEach(faq => {
+    if (faq.category && buckets[faq.category]) {
+      buckets[faq.category].push(faq);
+      return;
+    }
     const text = (faq.q + ' ' + faq.a).toLowerCase();
     let bestCat = 'general';
     let maxMatches = 0;
@@ -139,7 +145,7 @@ function categorizeFaqs(faqs) {
 }
 
 function buildCategorizedFaqSection(article, faqId, faqHeading) {
-  const rawFaqs = article.faqs || [];
+  const rawFaqs = article.faqs || article.faq || [];
   if (!rawFaqs.length) return '';
 
   const categories = categorizeFaqs(rawFaqs);
@@ -256,20 +262,31 @@ function renderBlogArticle(article, relPath = '../../', prevArticle = null, next
   const quickAnswerCtaText = article.quickAnswerCtaText || 'Planning your travel dates or have questions?';
 
   // Sections & FAQ Handling
-  const sections = article.sections ? article.sections.map(s => ({ ...s })) : [];
+  const rawFaqList = article.faqs || article.faq || [];
+  const hasStructuredFaqs = rawFaqList.some(f => f && (f.q || f.question || '').trim() && (f.a || f.answer || f.answerHtml || '').trim());
+  let sections = article.sections ? article.sections.map(s => ({ ...s })) : [];
   let faqSecIndex = sections.findIndex(s => s && s.id && (s.id.toLowerCase().includes('faq') || (s.h2 && s.h2.toLowerCase().includes('frequently'))));
 
   let faqHeading = 'Frequently Asked Questions';
   let faqSectionId = 'frequently-asked-questions';
 
   if (faqSecIndex !== -1) {
-    const rawH2 = sections[faqSecIndex].h2 || '';
-    const cleaned = rawH2.replace(/^\d+[\.\:\s\-]+/, '').trim();
-    if (cleaned) {
-      faqHeading = cleaned.toLowerCase().includes('frequently asked') ? cleaned : `Frequently Asked Questions: ${cleaned}`;
+    if (hasStructuredFaqs) {
+      const rawH2 = sections[faqSecIndex].h2 || '';
+      const cleaned = rawH2.replace(/^\d+[\.\:\s\-]+/, '').trim();
+      if (cleaned) {
+        faqHeading = cleaned.toLowerCase().includes('frequently asked') ? cleaned : `Frequently Asked Questions: ${cleaned}`;
+      }
+      faqSectionId = sections[faqSecIndex].id || 'frequently-asked-questions';
+    } else {
+      // No structured FAQs yet: keep prose if present, otherwise drop empty placeholder FAQ section
+      const plainSec = String(sections[faqSecIndex].content || '').replace(/<[^>]+>/g, '').trim();
+      if (!plainSec) {
+        sections.splice(faqSecIndex, 1);
+      }
+      faqSecIndex = -1;
     }
-    faqSectionId = sections[faqSecIndex].id || 'frequently-asked-questions';
-  } else if (article.faqs && article.faqs.length > 0) {
+  } else if (hasStructuredFaqs) {
     faqSecIndex = sections.length;
     sections.push({
       id: faqSectionId,
@@ -460,9 +477,9 @@ function renderBlogArticle(article, relPath = '../../', prevArticle = null, next
   ];
 
   // Optional FAQ schema
-  const normalizedFaqs = (article.faqs || []).map(faq => ({
+  const normalizedFaqs = (article.faqs || article.faq || []).map(faq => ({
     q: (faq.q || faq.question || '').trim(),
-    a: (faq.a || faq.answer || '').trim()
+    a: (faq.a || faq.answer || faq.answerHtml || '').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim()
   })).filter(faq => faq.q && faq.a);
 
   if (normalizedFaqs.length > 0) {

@@ -1,7 +1,11 @@
 'use strict';
 
+const fs = require('fs');
+const path = require('path');
 const express = require('express');
 const { z } = require('zod');
+
+const ROOT_DIR = path.resolve(__dirname, '..', '..', '..');
 
 const { prisma } = require('../db/prisma');
 const { AppError, asyncHandler, sendSuccess } = require('../utils/http');
@@ -113,6 +117,23 @@ function sanitizeBlogSections(sectionsJson) {
   }));
 }
 
+function sanitizeBlogFaqs(faqJson) {
+  if (!Array.isArray(faqJson)) return faqJson;
+  return faqJson
+    .map((item) => {
+      const q = String((item && (item.q || item.question)) || '').trim();
+      const rawA = (item && (item.a || item.answer || item.answerHtml)) || '';
+      const cleanA = rawA ? sanitizeRichHtml(rawA) : '';
+      const cat = item && item.category ? String(item.category).trim().toLowerCase() : '';
+      return {
+        ...(cat ? { category: cat } : {}),
+        q,
+        a: cleanA
+      };
+    })
+    .filter((item) => item.q && item.a);
+}
+
 router.get(
   '/options',
   requirePermission('blogs:read'),
@@ -221,6 +242,7 @@ router.post(
   asyncHandler(async (req, res) => {
     const { seo, heroImageUrl, heroAlt, ...fields } = req.body;
     const cleanSections = sanitizeBlogSections(fields.sectionsJson);
+    const cleanFaqs = sanitizeBlogFaqs(fields.faqJson);
     const stats = computeWordStats(cleanSections, fields.lead);
 
     const created = await prisma.$transaction(async (tx) => {
@@ -250,6 +272,7 @@ router.post(
           ...fields,
           heroMediaId: resolvedHeroId,
           sectionsJson: cleanSections || undefined,
+          faqJson: cleanFaqs || undefined,
           wordCount: stats.wordCount,
           readingMinutes: fields.readingMinutes || stats.readingMinutes,
           seoId,
@@ -287,6 +310,7 @@ router.patch(
 
     const { seo, heroImageUrl, heroAlt, ...fields } = req.body;
     const nextSections = fields.sectionsJson !== undefined ? sanitizeBlogSections(fields.sectionsJson) : existing.sectionsJson;
+    const nextFaqs = fields.faqJson !== undefined ? sanitizeBlogFaqs(fields.faqJson) : existing.faqJson;
     const nextLead = fields.lead !== undefined ? fields.lead : existing.lead;
     const stats = computeWordStats(nextSections, nextLead);
 
@@ -327,6 +351,7 @@ router.patch(
           ...fields,
           ...(fields.heroMediaId !== undefined || heroImageUrl !== undefined ? { heroMediaId: nextHeroId } : {}),
           ...(fields.sectionsJson !== undefined ? { sectionsJson: nextSections } : {}),
+          ...(fields.faqJson !== undefined ? { faqJson: nextFaqs } : {}),
           wordCount: stats.wordCount,
           readingMinutes: fields.readingMinutes || stats.readingMinutes,
           seoId,
@@ -404,6 +429,13 @@ router.delete(
       return next(new AppError(404, 'BLOG_NOT_FOUND', 'Blog post not found.'));
     }
     await prisma.blogPost.delete({ where: { id: existing.id } });
+
+    const targetDir = path.join(ROOT_DIR, 'blog', existing.slug);
+    if (fs.existsSync(targetDir)) {
+      fs.rmSync(targetDir, { recursive: true, force: true });
+    }
+    await rebuildSitemapXml().catch(() => {});
+
     await recordAuditLog({
       userId: req.currentUser.id,
       action: 'DELETE',

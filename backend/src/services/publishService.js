@@ -4,8 +4,15 @@ const fs = require('fs');
 const path = require('path');
 const cheerio = require('cheerio');
 const { prisma } = require('../db/prisma');
-const { renderBlogArticle } = require('../../../components/blog/BlogArticleTemplate');
-const { renderCanonicalPackageHtml } = require('./trekTemplateRenderer');
+const BLOG_TEMPLATE_PATH = path.resolve(__dirname, '..', '..', '..', 'components', 'blog', 'BlogArticleTemplate.js');
+
+function getRenderBlogArticle() {
+  if (process.env.NODE_ENV !== 'production') {
+    delete require.cache[require.resolve(BLOG_TEMPLATE_PATH)];
+  }
+  return require(BLOG_TEMPLATE_PATH).renderBlogArticle;
+}
+const { renderCanonicalPackageHtml, normalizeItineraryDescriptionHtml } = require('./trekTemplateRenderer');
 const { validateTrekHtml, validateBlogHtml, checkTagBalance } = require('./publishValidator');
 const { syncAboutPageDom } = require('./aboutPageSync');
 const { syncContactPageDom } = require('./contactPageSync');
@@ -362,8 +369,8 @@ function syncItinerarySection($, pkg) {
     if (day.descriptionHtml !== undefined && day.descriptionHtml !== null) {
       const descBox = card.find('.itinerary-description').first();
       if (descBox.length) {
-        const htmlVal = String(day.descriptionHtml).trim();
-        descBox.html(htmlVal.startsWith('<') ? htmlVal : `<p>${escapeHtml(htmlVal)}</p>`);
+        const normalized = normalizeItineraryDescriptionHtml(day.descriptionHtml, '../../');
+        if (normalized) descBox.html(normalized);
       }
     }
   });
@@ -890,13 +897,15 @@ async function publishBlogPostToStatic(blogId) {
     heroAlt: (post.heroMedia && post.heroMedia.altText) || post.h1,
     heroCaption: post.heroCaption || '',
     sections: Array.isArray(post.sectionsJson) ? post.sectionsJson : [],
-    faq: Array.isArray(post.faqJson) ? post.faqJson : []
+    faqs: Array.isArray(post.faqJson) ? post.faqJson : []
   };
 
+  const renderBlogArticle = getRenderBlogArticle();
   const html = renderBlogArticle(articleObj, '../../', prevPost, nextPost);
   const validation = validateBlogHtml(html);
   if (!validation.valid) {
-    throw new AppError(422, 'PUBLISH_VALIDATION_FAILED', 'Blog HTML failed template quality validation.', validation.errors);
+    const detailText = validation.errors.length ? ` (${validation.errors.join('; ')})` : '';
+    throw new AppError(422, 'PUBLISH_VALIDATION_FAILED', `Blog HTML failed template quality validation.${detailText}`, validation.errors);
   }
 
   const targetDir = path.join(ROOT_DIR, 'blog', post.slug);
@@ -952,7 +961,8 @@ async function publishPackageToStatic(packageId) {
     const fallbackCandidates = await prisma.package.findMany({
       where: {
         status: 'PUBLISHED',
-        id: { notIn: Array.from(existingRecIds) }
+        id: { notIn: Array.from(existingRecIds) },
+        NOT: { title: { startsWith: 'Redirecting to' } }
       },
       orderBy: [{ isFeatured: 'desc' }, { updatedAt: 'desc' }],
       take: 4 - (pkg.recommendations || []).length,
@@ -993,7 +1003,8 @@ async function publishPackageToStatic(packageId) {
 
   const validation = validateTrekHtml(html);
   if (!validation.valid) {
-    throw new AppError(422, 'PUBLISH_VALIDATION_FAILED', 'Package HTML failed template quality validation.', validation.errors);
+    const detailText = validation.errors.length ? ` (${validation.errors.join('; ')})` : '';
+    throw new AppError(422, 'PUBLISH_VALIDATION_FAILED', `Package HTML failed template quality validation.${detailText}`, validation.errors);
   }
 
   if (!fs.existsSync(targetDir)) fs.mkdirSync(targetDir, { recursive: true });
@@ -1014,16 +1025,20 @@ async function publishDestinationToStatic(destinationId) {
   });
   if (!dest) throw new AppError(404, 'DESTINATION_NOT_FOUND', 'Destination not found.');
 
-  const targetFile = path.join(ROOT_DIR, dest.slug, 'index.html');
-  if (!fs.existsSync(targetFile)) return null;
+  const targetDir = path.join(ROOT_DIR, dest.slug);
+  const targetFile = path.join(targetDir, 'index.html');
+  const scaffoldFile = path.join(ROOT_DIR, 'everest-region-treks', 'index.html');
+  const sourceFile = fs.existsSync(targetFile) ? targetFile : scaffoldFile;
+  if (!fs.existsSync(sourceFile)) return null;
 
-  const rawHtml = fs.readFileSync(targetFile, 'utf8');
+  const rawHtml = fs.readFileSync(sourceFile, 'utf8');
   const syncedHtml = syncDestinationHtml(rawHtml, dest);
   const tagMismatches = checkTagBalance(syncedHtml);
   if (tagMismatches.length > 0) {
     throw new AppError(422, 'PUBLISH_VALIDATION_FAILED', 'Destination HTML failed tag balance validation.', tagMismatches);
   }
 
+  if (!fs.existsSync(targetDir)) fs.mkdirSync(targetDir, { recursive: true });
   fs.writeFileSync(targetFile, syncedHtml, 'utf8');
   return { slug: dest.slug, route: `/${dest.slug}/`, filePath: targetFile };
 }

@@ -295,18 +295,111 @@ export async function renderPackagesModule(container, { hasPerm }) {
       </div>`;
   }
 
+  function splitDayNarrativeAndPhotos(rawHtml) {
+    const html = String(rawHtml || '').trim();
+    if (!html) return { narrativeHtml: '', photos: [] };
+    const tmp = document.createElement('div');
+    tmp.innerHTML = html;
+    const photos = [];
+    const seen = new Set();
+    const pushImg = (img) => {
+      const src = img.getAttribute('src') || '';
+      if (!src) return;
+      const cleanSrc = previewUrl(src);
+      if (seen.has(cleanSrc)) return;
+      seen.add(cleanSrc);
+      photos.push({ src: cleanSrc, alt: img.getAttribute('alt') || '' });
+    };
+
+    tmp.querySelectorAll('.itinerary-photos-grid, .itinerary-single-figure').forEach((grid) => {
+      grid.querySelectorAll('img').forEach(pushImg);
+      grid.remove();
+    });
+    tmp.querySelectorAll('figure').forEach((fig) => {
+      if (fig.querySelector('img')) {
+        const textNodes = [];
+        Array.from(fig.childNodes).forEach((node) => {
+          if (node.nodeType === 3 && node.textContent.trim()) {
+            textNodes.push(node.textContent.trim());
+          }
+        });
+        fig.querySelectorAll('img').forEach(pushImg);
+        if (textNodes.length > 0) {
+          const p = document.createElement('p');
+          p.textContent = textNodes.join(' ');
+          fig.replaceWith(p);
+        } else {
+          fig.remove();
+        }
+      }
+    });
+    tmp.querySelectorAll('p').forEach((p) => {
+      if (!p.querySelector('img, iframe, video') && !p.textContent.replace(/\u00a0/g, '').trim()) {
+        p.remove();
+      }
+    });
+    return { narrativeHtml: tmp.innerHTML.trim(), photos };
+  }
+
+  function renderItinPhotoCardHtml(photo = {}) {
+    const srcVal = previewUrl(photo.src || '');
+    return `
+      <div class="admin-itin-photo-card" data-itin-photo-item data-src="${escapeHtml(srcVal)}">
+        <div class="admin-itin-photo-thumb">
+          <img src="${escapeHtml(srcVal)}" alt="${escapeHtml(photo.alt || '')}" loading="lazy" decoding="async">
+          <div class="admin-itin-photo-actions">
+            <button type="button" class="admin-itin-photo-left" title="Move Left">&larr;</button>
+            <button type="button" class="admin-itin-photo-right" title="Move Right">&rarr;</button>
+            <button type="button" class="danger admin-itin-photo-remove" title="Remove Photo">&times;</button>
+          </div>
+        </div>
+        <div class="admin-itin-photo-meta">
+          <input type="text" data-k="photoAlt" value="${escapeHtml(photo.alt || '')}" placeholder="Alt text / caption">
+        </div>
+      </div>`;
+  }
+
+  function buildEbcStyleSubtitle(d = {}) {
+    const parts = [];
+    if (d.routeSummary) {
+      parts.push(String(d.routeSummary).trim());
+    } else if (d.altitudeM !== '' && d.altitudeM !== null && d.altitudeM !== undefined && Number.isFinite(Number(d.altitudeM))) {
+      parts.push(`Overnight ~${Number(d.altitudeM).toLocaleString()} m`);
+    }
+    if (d.distanceKm) parts.push(String(d.distanceKm).trim());
+    if (d.durationHours) parts.push(String(d.durationHours).trim());
+    if (parts.length < 2 && d.accommodation) parts.push(String(d.accommodation).trim());
+    if (parts.length < 3 && d.meals) parts.push(String(d.meals).trim());
+    return parts.filter(Boolean).slice(0, 3).join(' • ');
+  }
+
   function formatDaySubPreview(d) {
     const cleanTitle = String(d.title || '').replace(/^Day\s+\d+\s*[:–—-]*\s*/i, '').trim();
-    const parts = [d.subtitle, d.altitudeM !== '' && d.altitudeM !== null && d.altitudeM !== undefined ? `${Number(d.altitudeM).toLocaleString()} m` : '', d.durationHours].filter(Boolean);
+    const split = d._split || splitDayNarrativeAndPhotos(d.descriptionHtml || '');
+    const photoCount = typeof d._photoCount === 'number' ? d._photoCount : split.photos.length;
+    const hasNarrative = Boolean(String(split.narrativeHtml || '').replace(/<[^>]+>/g, '').trim() || /<img\b/i.test(String(split.narrativeHtml || '')));
+    const chips = [];
+    if (d.altitudeM !== '' && d.altitudeM !== null && d.altitudeM !== undefined && Number.isFinite(Number(d.altitudeM))) {
+      chips.push({ cls: 'alt', label: `${Number(d.altitudeM).toLocaleString()} m` });
+    }
+    if (d.durationHours) chips.push({ cls: 'time', label: String(d.durationHours).trim() });
+    if (d.distanceKm) chips.push({ cls: '', label: String(d.distanceKm).trim() });
+    if (d.accommodation) chips.push({ cls: 'stay', label: String(d.accommodation).trim() });
+    if (hasNarrative) chips.push({ cls: 'narrative', label: 'Narrative ✓' });
+    if (photoCount > 0) chips.push({ cls: 'photos', label: `${photoCount} ${photoCount === 1 ? 'Photo' : 'Photos'}` });
+    const ebcSub = buildEbcStyleSubtitle(d);
     return {
       cleanTitle: cleanTitle || 'Untitled Day Stage',
-      subLine: parts.join(' — ') || 'Full trail schedule'
+      subLine: String(d.subtitle || '').trim() || ebcSub || 'Full trail schedule',
+      chipsHtml: chips.map((c) => `<span class="admin-itin-chip ${c.cls}">${escapeHtml(c.label)}</span>`).join('')
     };
   }
 
   function renderDayRowHtml(d = {}, idx = 0, isOpen = idx === 0) {
     const dayNum = d.dayNumber || idx + 1;
-    const prev = formatDaySubPreview(d);
+    const split = splitDayNarrativeAndPhotos(d.descriptionHtml || '');
+    const prev = formatDaySubPreview({ ...d, _split: split });
+    const photos = split.photos;
     return `
       <div class="admin-itin-card ${isOpen ? 'is-open' : ''}" data-day-row>
         <div class="admin-itin-header" role="button" tabindex="0" aria-expanded="${isOpen ? 'true' : 'false'}">
@@ -316,10 +409,12 @@ export async function renderPackagesModule(container, { hasPerm }) {
               <span class="admin-itin-title-text">${escapeHtml(prev.cleanTitle)}</span>
             </h5>
             <p class="admin-itin-subtitle-preview">${escapeHtml(prev.subLine)}</p>
+            <div class="admin-itin-preview-chips">${prev.chipsHtml}</div>
           </div>
           <div class="admin-itin-header-right">
             <button type="button" class="admin-itin-mini-btn admin-itin-up" title="Move Day Up">&uarr;</button>
             <button type="button" class="admin-itin-mini-btn admin-itin-down" title="Move Day Down">&darr;</button>
+            <button type="button" class="admin-itin-mini-btn admin-itin-insert-below" title="Insert New Day Below">+ Below</button>
             <button type="button" class="admin-itin-mini-btn admin-itin-dup" title="Duplicate Day">Duplicate</button>
             <button type="button" class="admin-itin-mini-btn danger pkg-remove-row" title="Remove Day">Remove</button>
             <span class="admin-itin-chevron" aria-hidden="true">
@@ -328,14 +423,17 @@ export async function renderPackagesModule(container, { hasPerm }) {
           </div>
         </div>
         <div class="admin-itin-body">
-          <div class="form-row-3">
+          <div class="admin-itin-core-grid">
             <div class="form-field"><label>Day #</label><input type="number" data-k="dayNumber" min="1" value="${escapeHtml(dayNum)}"></div>
-            <div class="form-field"><label>Day Title *</label><input type="text" data-k="title" value="${escapeHtml(d.title || '')}" placeholder="e.g. Kathmandu to Somdang" required></div>
-            <div class="form-field"><label>Max Altitude (m)</label><input type="number" data-k="altitudeM" min="0" value="${escapeHtml(d.altitudeM ?? '')}" placeholder="3270"></div>
+            <div class="form-field"><label>Day Title *</label><input type="text" data-k="title" value="${escapeHtml(d.title || '')}" placeholder="e.g. Arrival in Kathmandu" required></div>
+            <div class="form-field"><label>Max Altitude (m)</label><input type="number" data-k="altitudeM" min="0" value="${escapeHtml(d.altitudeM ?? '')}" placeholder="1400"></div>
           </div>
           <div class="form-field" style="margin-top:8px;">
-            <label>Card Header Subtitle <small style="color:#64748B; font-weight:500;">(renders above badges alongside Altitude &amp; Travel Time)</small></label>
-            <input type="text" data-k="subtitle" value="${escapeHtml(d.subtitle || '')}" placeholder="e.g. Scenic mountain drive into Ruby Valley">
+            <div class="admin-itin-sub-row">
+              <label style="margin:0;">Card Header Subtitle <small style="color:#64748B; font-weight:500;">(EBC format: Route • Distance • Travel Time or Overnight Alt • Stay • Meals)</small></label>
+              <button type="button" class="admin-itin-autofill-btn" title="Generate EBC-style subtitle from fields below">Auto-fill EBC Style</button>
+            </div>
+            <input type="text" data-k="subtitle" value="${escapeHtml(d.subtitle || '')}" placeholder="e.g. Overnight ~1,400 m • 3-Star Hotel in Kathmandu • Welcome Dinner">
           </div>
 
           <!-- 6 Color-Coded Meta Badges Mirroring Frontend .itinerary-meta-box -->
@@ -344,43 +442,70 @@ export async function renderPackagesModule(container, { hasPerm }) {
               <div class="admin-itin-meta-badge" style="background: #FAF5FF; color: #7C3AED;">
                 <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M20 10c0 6-8 12-8 12s-8-6-8-12a8 8 0 0 1 16 0Z"/><circle cx="12" cy="10" r="3"/></svg>
               </div>
-              <div class="form-field"><label>Route</label><input type="text" data-k="routeSummary" value="${escapeHtml(d.routeSummary || '')}" placeholder="Kathmandu -> Syabrubesi"></div>
+              <div class="form-field"><label>Route</label><input type="text" data-k="routeSummary" value="${escapeHtml(d.routeSummary || '')}" placeholder="Lukla (2,860 m) to Phakding (2,610 m)"></div>
             </div>
             <div class="admin-itin-meta-field">
               <div class="admin-itin-meta-badge" style="background: #EFF6FF; color: #1D4ED8;">
                 <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><polygon points="16.24 7.76 14.12 14.12 7.76 16.24 9.88 9.88 16.24 7.76"/></svg>
               </div>
-              <div class="form-field"><label>Main Activity</label><input type="text" data-k="activityType" value="${escapeHtml(d.activityType || '')}" placeholder="Mountain Jeep Drive / Trek"></div>
+              <div class="form-field"><label>Main Activity</label><input type="text" data-k="activityType" value="${escapeHtml(d.activityType || '')}" placeholder="Airport Pickup &amp; Briefing"></div>
             </div>
             <div class="admin-itin-meta-field">
               <div class="admin-itin-meta-badge" style="background: #EEF2FF; color: #4F46E5;">
                 <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>
               </div>
-              <div class="form-field"><label>Travel Time</label><input type="text" data-k="durationHours" value="${escapeHtml(d.durationHours || '')}" placeholder="6–7 hrs"></div>
+              <div class="form-field"><label>Travel Time</label><input type="text" data-k="durationHours" value="${escapeHtml(d.durationHours || '')}" placeholder="~3–4 hours walking"></div>
             </div>
             <div class="admin-itin-meta-field">
               <div class="admin-itin-meta-badge" style="background: #FFFBEB; color: #D97706;">
                 <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="m8 3 4 8 5-5 5 15H2L8 3z"/></svg>
               </div>
-              <div class="form-field"><label>Distance</label><input type="text" data-k="distanceKm" value="${escapeHtml(d.distanceKm || '')}" placeholder="12 km"></div>
+              <div class="form-field"><label>Distance</label><input type="text" data-k="distanceKm" value="${escapeHtml(d.distanceKm || '')}" placeholder="~8 km"></div>
             </div>
             <div class="admin-itin-meta-field">
               <div class="admin-itin-meta-badge" style="background: #ECFDF5; color: #059669;">
                 <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><polyline points="9 22 9 12 15 12 15 22"/></svg>
               </div>
-              <div class="form-field"><label>Stay</label><input type="text" data-k="accommodation" value="${escapeHtml(d.accommodation || '')}" placeholder="Mountain Teahouse / Lodge"></div>
+              <div class="form-field"><label>Stay</label><input type="text" data-k="accommodation" value="${escapeHtml(d.accommodation || '')}" placeholder="Teahouse / 3-Star Hotel"></div>
             </div>
             <div class="admin-itin-meta-field">
               <div class="admin-itin-meta-badge" style="background: #FFF1F2; color: #E11D48;">
                 <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M18 8h1a4 4 0 0 1 0 8h-1M2 8h16v9a4 4 0 0 1-4 4H6a4 4 0 0 1-4-4V8z"/></svg>
               </div>
-              <div class="form-field"><label>Meals</label><input type="text" data-k="meals" value="${escapeHtml(d.meals || '')}" placeholder="Breakfast, Lunch, Dinner"></div>
+              <div class="form-field"><label>Meals</label><input type="text" data-k="meals" value="${escapeHtml(d.meals || '')}" placeholder="Breakfast, lunch and dinner"></div>
             </div>
           </div>
 
           <div class="form-field" style="margin-top:12px;">
             <label>Day Narrative Description</label>
-            <div class="pkg-rte-host" data-k="descriptionHtml" data-rte-compact="1" data-initial-html="${escapeHtml(d.descriptionHtml || '')}"></div>
+            <div class="pkg-rte-host" data-k="descriptionHtml" data-rte-compact="1" data-initial-html="${escapeHtml(split.narrativeHtml)}"></div>
+          </div>
+
+          <!-- Dedicated Day Photos Grid (Mirrors EBC 4-Column 4:3 .itinerary-photos-grid) -->
+          <div class="admin-itin-photos-section">
+            <div class="admin-itin-photos-head">
+              <div class="admin-itin-photos-title">
+                <span>Day Photos (EBC 4:3 Grid)</span>
+                <span class="admin-itin-count-pill" data-itin-photo-count>${photos.length} ${photos.length === 1 ? 'Photo' : 'Photos'}</span>
+              </div>
+              <div style="display:flex; gap:6px; flex-wrap:wrap;">
+                <button type="button" class="btn btn-outline btn-sm admin-itin-add-photo">+ Pick Photo</button>
+                <button type="button" class="btn btn-outline btn-sm admin-itin-toggle-url-bar">+ Paste URL</button>
+              </div>
+            </div>
+            <div class="rte-drawer-bar hidden" data-itin-url-bar style="margin-bottom:10px;">
+              <input type="text" data-k="newPhotoUrl" placeholder="images/... or https://...">
+              <input type="text" data-k="newPhotoAlt" placeholder="Alt text">
+              <button type="button" class="btn btn-primary btn-sm admin-itin-add-photo-url-apply">Add</button>
+              <button type="button" class="btn btn-outline btn-sm admin-itin-add-photo-url-close">Cancel</button>
+            </div>
+            <div class="admin-itin-photos-empty ${photos.length > 0 ? 'hidden' : ''}" data-itin-photos-empty>
+              No day photos yet — pick 1 to 4 photos from Media Library to mirror the Everest Base Camp 4:3 day gallery.
+            </div>
+            <div class="admin-itin-photos-grid ${photos.length === 0 ? 'hidden' : ''}" data-itin-photos-grid>
+              ${photos.map((p) => renderItinPhotoCardHtml(p)).join('')}
+            </div>
+            <div class="admin-itin-photo-picker-host hidden" data-itin-picker-host></div>
           </div>
         </div>
       </div>`;
@@ -869,7 +994,7 @@ export async function renderPackagesModule(container, { hasPerm }) {
     titleEl.textContent = pkg ? `Edit Package — ${pkg.title}` : 'New Trekking / Tour Package';
 
     bodyEl.innerHTML = `
-      <form id="pkg-form" class="stack-form">
+      <form id="pkg-form" class="stack-form" novalidate>
         <div class="pkg-quickstart-bar">
           <div class="pkg-quickstart-left">
             <span class="pkg-quickstart-label">Quick Template:</span>
@@ -1383,21 +1508,36 @@ export async function renderPackagesModule(container, { hasPerm }) {
             <div class="admin-itin-title-wrap">
               <h4>
                 Itinerary — Day by Day
-                <span class="admin-itin-count-pill" id="pkg-itin-count-pill">${itineraryDays.length} Days</span>
+                <span class="admin-itin-count-pill" id="pkg-itin-count-pill">${itineraryDays.length} ${itineraryDays.length === 1 ? 'Day' : 'Days'}</span>
               </h4>
+              <div class="admin-itin-stats-row">
+                <span class="admin-itin-stat-pill" id="pkg-itin-peak-pill">Peak: -- m</span>
+                <span class="admin-itin-stat-pill" id="pkg-itin-narr-pill">0/${itineraryDays.length} Narratives</span>
+                <span class="admin-itin-stat-pill" id="pkg-itin-photos-pill">0 Photos</span>
+              </div>
             </div>
             <div class="admin-itin-actions">
               <button type="button" id="pkg-itin-expand-all" class="btn btn-outline btn-sm">Expand All Days</button>
               <button type="button" id="pkg-itin-renumber" class="btn btn-outline btn-sm">Auto-Number (1..N)</button>
+              <button type="button" id="pkg-itin-sync-duration" class="btn btn-outline btn-sm">Match Duration</button>
               <button type="button" id="pkg-add-day" class="btn btn-primary btn-sm">+ Add Day</button>
             </div>
-            <div class="form-field" style="flex: 1 1 100%; margin: 4px 0 0 0;">
+            <div class="form-field" style="flex: 1 1 100%; margin: 2px 0 0 0;">
               <label>Itinerary Intro Paragraph <small style="color:#64748B; font-weight:500;">(shown right beneath the Itinerary heading on the live page)</small></label>
               <textarea id="pkg-itin-intro" rows="2" placeholder="Leave blank to use default duration summary, or write a custom itinerary overview paragraph...">${escapeHtml(tagsMeta.itineraryIntro || '')}</textarea>
             </div>
           </div>
 
-          <div id="pkg-days-list" class="admin-itin-timeline">
+          <div id="pkg-itin-empty" class="admin-itin-empty-card ${itineraryDays.length > 0 ? 'hidden' : ''}">
+            <h5>No itinerary days added yet</h5>
+            <p>Build your day-by-day route timeline, altitude tags, stay/meal badges, and narrative descriptions.</p>
+            <div style="display:flex; gap:8px; justify-content:center; flex-wrap:wrap;">
+              <button type="button" class="btn btn-primary btn-sm" id="pkg-empty-add-day">+ Add Day 1</button>
+              <button type="button" class="btn btn-outline btn-sm" id="pkg-empty-gen-days">Generate Days from Duration</button>
+            </div>
+          </div>
+
+          <div id="pkg-days-list" class="admin-itin-timeline ${itineraryDays.length === 0 ? 'is-empty' : ''}">
             ${itineraryDays.map((d, i) => renderDayRowHtml(d, i, i === 0)).join('')}
           </div>
         </div>
@@ -1974,14 +2114,16 @@ export async function renderPackagesModule(container, { hasPerm }) {
           </div>
         </div>
 
-        <div id="pkg-form-err" class="alert alert-error hidden"></div>
-        <div class="modal-actions" style="justify-content:space-between; align-items:center;">
-          <div>
-            ${pkg && canDelete ? '<button type="button" id="pkg-delete-btn" class="btn btn-outline" style="color:#B91C1C;">Delete Package</button>' : ''}
-          </div>
-          <div style="display:flex; gap:10px;">
-            <button type="button" class="btn btn-outline" id="pkg-cancel-btn">Cancel</button>
-            <button type="submit" class="btn btn-primary" id="pkg-save-btn">Save &amp; Sync Package</button>
+        <div class="pkg-modal-footer">
+          <div id="pkg-form-err" class="alert alert-error hidden"></div>
+          <div class="modal-actions" style="justify-content:space-between; align-items:center;">
+            <div>
+              ${pkg && canDelete ? '<button type="button" id="pkg-delete-btn" class="btn btn-outline" style="color:#B91C1C;">Delete Package</button>' : ''}
+            </div>
+            <div style="display:flex; gap:10px;">
+              <button type="button" class="btn btn-outline" id="pkg-cancel-btn">Cancel</button>
+              <button type="submit" class="btn btn-primary" id="pkg-save-btn">Save &amp; Sync Package</button>
+            </div>
           </div>
         </div>
       </form>
@@ -2013,8 +2155,9 @@ export async function renderPackagesModule(container, { hasPerm }) {
     };
     mountCompactEditors(bodyEl);
 
+    const setTxt = (id, txt) => { const el = document.getElementById(id); if (el) el.textContent = txt; };
+
     const refreshTabBadges = () => {
-      const setTxt = (id, txt) => { const el = document.getElementById(id); if (el) el.textContent = txt; };
       const heroFilled = Array.from(bodyEl.querySelectorAll('[data-hero-slot] input[data-k="imageUrl"]')).filter((i) => i.value.trim()).length;
       const extraGalCount = bodyEl.querySelectorAll('#pkg-extra-gallery-grid [data-extra-gal-row] input[data-k="imageUrl"]').length
         ? Array.from(bodyEl.querySelectorAll('#pkg-extra-gallery-grid [data-extra-gal-row] input[data-k="imageUrl"]')).filter((i) => i.value.trim()).length
@@ -2056,6 +2199,72 @@ export async function renderPackagesModule(container, { hasPerm }) {
       setTxt('pkg-faqs-count-pill', `${faqCount} ${faqCount === 1 ? 'FAQ' : 'FAQs'}`);
     };
 
+    const assembleDayDescriptionHtml = (card) => {
+      if (!card) return '';
+      const rteHost = card.querySelector('[data-k="descriptionHtml"]');
+      const proseHtml = rteHost ? getRichEditorHtml(rteHost).trim() : '';
+      const photos = Array.from(card.querySelectorAll('[data-itin-photo-item]')).map((item) => ({
+        src: previewUrl(item.getAttribute('data-src') || ''),
+        alt: (item.querySelector('[data-k="photoAlt"]')?.value || '').trim()
+      })).filter((p) => p.src);
+
+      let photosHtml = '';
+      if (photos.length === 1) {
+        const p = photos[0];
+        photosHtml = `<figure class="itinerary-single-figure"><img src="${escapeHtml(p.src)}" alt="${escapeHtml(p.alt)}" loading="lazy" decoding="async"></figure>`;
+      } else if (photos.length >= 2) {
+        photosHtml = `<div class="itinerary-photos-grid">${photos
+          .map((p) => `<div class="itinerary-photo-wrapper"><img src="${escapeHtml(p.src)}" alt="${escapeHtml(p.alt)}" loading="lazy" decoding="async"></div>`)
+          .join('')}</div>`;
+      }
+      return [proseHtml, photosHtml].filter(Boolean).join('\n').trim();
+    };
+
+    const syncItineraryStats = () => {
+      const daysListEl = document.getElementById('pkg-days-list');
+      const emptyEl = document.getElementById('pkg-itin-empty');
+      const cards = Array.from(bodyEl.querySelectorAll('#pkg-days-list [data-day-row]'));
+      if (daysListEl) daysListEl.classList.toggle('is-empty', cards.length === 0);
+      if (emptyEl) emptyEl.classList.toggle('hidden', cards.length > 0);
+
+      let peakAlt = 0;
+      let narrCount = 0;
+      let totalPhotos = 0;
+      cards.forEach((card, idx) => {
+        const altRaw = card.querySelector('[data-k="altitudeM"]')?.value;
+        const altNum = altRaw !== '' && altRaw !== undefined ? Number(altRaw) : 0;
+        if (Number.isFinite(altNum) && altNum > peakAlt) peakAlt = altNum;
+        const rteHost = card.querySelector('[data-k="descriptionHtml"]');
+        const html = rteHost ? getRichEditorHtml(rteHost) : '';
+        if (String(html).replace(/<[^>]+>/g, '').trim() || /<img\b/i.test(String(html))) {
+          narrCount++;
+        }
+        const photoCards = card.querySelectorAll('[data-itin-photo-item]');
+        const pCount = photoCards.length;
+        totalPhotos += pCount;
+        const countPill = card.querySelector('[data-itin-photo-count]');
+        if (countPill) countPill.textContent = `${pCount} ${pCount === 1 ? 'Photo' : 'Photos'}`;
+        const gridEl = card.querySelector('[data-itin-photos-grid]');
+        const emptyPhEl = card.querySelector('[data-itin-photos-empty]');
+        if (gridEl) gridEl.classList.toggle('hidden', pCount === 0);
+        if (emptyPhEl) emptyPhEl.classList.toggle('hidden', pCount > 0);
+
+        const upBtn = card.querySelector('.admin-itin-up');
+        const downBtn = card.querySelector('.admin-itin-down');
+        if (upBtn) upBtn.disabled = idx === 0;
+        if (downBtn) downBtn.disabled = idx === cards.length - 1;
+      });
+      setTxt('pkg-itin-peak-pill', peakAlt > 0 ? `Peak: ${peakAlt.toLocaleString()} m` : 'Peak: -- m');
+      setTxt('pkg-itin-narr-pill', `${narrCount}/${cards.length} Narratives`);
+      setTxt('pkg-itin-photos-pill', `${totalPhotos} ${totalPhotos === 1 ? 'Photo' : 'Photos'}`);
+
+      const expandBtn = document.getElementById('pkg-itin-expand-all');
+      if (expandBtn) {
+        const allOpen = cards.length > 0 && cards.every((c) => c.classList.contains('is-open'));
+        expandBtn.textContent = allOpen ? 'Collapse All Days' : 'Expand All Days';
+      }
+    };
+
     const syncDayCardHeader = (card) => {
       if (!card) return;
       const dayNum = card.querySelector('[data-k="dayNumber"]')?.value || '';
@@ -2063,13 +2272,34 @@ export async function renderPackagesModule(container, { hasPerm }) {
       const altVal = card.querySelector('[data-k="altitudeM"]')?.value;
       const subVal = card.querySelector('[data-k="subtitle"]')?.value || '';
       const durVal = card.querySelector('[data-k="durationHours"]')?.value || '';
-      const prev = formatDaySubPreview({ title: rawTitle, subtitle: subVal, altitudeM: altVal, durationHours: durVal });
+      const distVal = card.querySelector('[data-k="distanceKm"]')?.value || '';
+      const stayVal = card.querySelector('[data-k="accommodation"]')?.value || '';
+      const mealsVal = card.querySelector('[data-k="meals"]')?.value || '';
+      const routeVal = card.querySelector('[data-k="routeSummary"]')?.value || '';
+      const rteHost = card.querySelector('[data-k="descriptionHtml"]');
+      const descHtml = rteHost ? getRichEditorHtml(rteHost) : '';
+      const photoCount = card.querySelectorAll('[data-itin-photo-item]').length;
+      const prev = formatDaySubPreview({
+        title: rawTitle,
+        subtitle: subVal,
+        altitudeM: altVal,
+        durationHours: durVal,
+        distanceKm: distVal,
+        accommodation: stayVal,
+        meals: mealsVal,
+        routeSummary: routeVal,
+        _split: { narrativeHtml: descHtml, photos: [] },
+        _photoCount: photoCount
+      });
       const lblEl = card.querySelector('.admin-itin-day-label');
       const tEl = card.querySelector('.admin-itin-title-text');
       const sEl = card.querySelector('.admin-itin-subtitle-preview');
+      const chipsEl = card.querySelector('.admin-itin-preview-chips');
       if (lblEl) lblEl.textContent = `Day ${dayNum || '?'}:`;
       if (tEl) tEl.textContent = prev.cleanTitle;
       if (sEl) sEl.textContent = prev.subLine;
+      if (chipsEl) chipsEl.innerHTML = prev.chipsHtml;
+      syncItineraryStats();
     };
 
     // Auto-slugify and auto-trekKey when creating a new package
@@ -2352,6 +2582,7 @@ export async function renderPackagesModule(container, { hasPerm }) {
         const card = remCard.closest('.pkg-repeater-card, .admin-itin-card, .admin-fact-card, .admin-highlight-item, .admin-why-card, .admin-inc-exc-card, .admin-tier-card, .admin-dep-row, .admin-pack-cat-card, .admin-detail-card, .admin-hp-card, .admin-alt-stat-card, .admin-faq-item, .admin-sb-tier-row, .admin-sb-bullet-row');
         if (card) card.remove();
         refreshTabBadges();
+        syncItineraryStats();
         bodyEl.dispatchEvent(new CustomEvent('pkg:tab1-refresh'));
         bodyEl.dispatchEvent(new CustomEvent('pkg:tab7-refresh'));
         bodyEl.dispatchEvent(new CustomEvent('pkg:tab8-refresh'));
@@ -2428,6 +2659,7 @@ export async function renderPackagesModule(container, { hasPerm }) {
         const card = moveUp.closest('.admin-itin-card');
         if (card && card.previousElementSibling) {
           card.parentNode.insertBefore(card, card.previousElementSibling);
+          syncItineraryStats();
         }
         return;
       }
@@ -2436,6 +2668,7 @@ export async function renderPackagesModule(container, { hasPerm }) {
         const card = moveDown.closest('.admin-itin-card');
         if (card && card.nextElementSibling) {
           card.parentNode.insertBefore(card.nextElementSibling, card);
+          syncItineraryStats();
         }
         return;
       }
@@ -2482,6 +2715,20 @@ export async function renderPackagesModule(container, { hasPerm }) {
         }
         return;
       }
+      const insertBelowBtn = e.target.closest('.admin-itin-insert-below');
+      if (insertBelowBtn) {
+        const card = insertBelowBtn.closest('.admin-itin-card');
+        if (card) {
+          const nextNum = (Number(card.querySelector('[data-k="dayNumber"]')?.value) || 0) + 1;
+          card.insertAdjacentHTML('afterend', renderDayRowHtml({ dayNumber: nextNum }, nextNum - 1, true));
+          const inserted = card.nextElementSibling;
+          mountCompactEditors(inserted);
+          refreshTabBadges();
+          syncItineraryStats();
+          inserted.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+        }
+        return;
+      }
       const dupBtn = e.target.closest('.admin-itin-dup');
       if (dupBtn) {
         const card = dupBtn.closest('.admin-itin-card');
@@ -2497,13 +2744,117 @@ export async function renderPackagesModule(container, { hasPerm }) {
             distanceKm: card.querySelector('[data-k="distanceKm"]')?.value || '',
             accommodation: card.querySelector('[data-k="accommodation"]')?.value || '',
             meals: card.querySelector('[data-k="meals"]')?.value || '',
-            descriptionHtml: getRichEditorHtml(card.querySelector('[data-k="descriptionHtml"]')) || ''
+            descriptionHtml: assembleDayDescriptionHtml(card)
           };
           card.insertAdjacentHTML('afterend', renderDayRowHtml(dayData, 0, true));
           const cloned = card.nextElementSibling;
           mountCompactEditors(cloned);
           refreshTabBadges();
+          syncItineraryStats();
         }
+        return;
+      }
+      const autofillBtn = e.target.closest('.admin-itin-autofill-btn');
+      if (autofillBtn) {
+        const card = autofillBtn.closest('.admin-itin-card');
+        if (card) {
+          const generated = buildEbcStyleSubtitle({
+            altitudeM: card.querySelector('[data-k="altitudeM"]')?.value,
+            routeSummary: card.querySelector('[data-k="routeSummary"]')?.value,
+            distanceKm: card.querySelector('[data-k="distanceKm"]')?.value,
+            durationHours: card.querySelector('[data-k="durationHours"]')?.value,
+            accommodation: card.querySelector('[data-k="accommodation"]')?.value,
+            meals: card.querySelector('[data-k="meals"]')?.value
+          });
+          const subInput = card.querySelector('[data-k="subtitle"]');
+          if (subInput && generated) {
+            subInput.value = generated;
+            syncDayCardHeader(card);
+          } else {
+            showToast('Fill Altitude, Route, Stay, or Time first to generate an EBC-style subtitle.', 'error');
+          }
+        }
+        return;
+      }
+      const addItinPhotoBtn = e.target.closest('.admin-itin-add-photo');
+      if (addItinPhotoBtn) {
+        const card = addItinPhotoBtn.closest('.admin-itin-card');
+        const pickerHost = card?.querySelector('[data-itin-picker-host]');
+        if (card && pickerHost) {
+          pickerHost.classList.remove('hidden');
+          mountMediaPicker(pickerHost, {
+            title: 'Select Day Photo (EBC 4:3 Gallery)',
+            onSelect: ({ url, alt }) => {
+              const grid = card.querySelector('[data-itin-photos-grid]');
+              if (grid) {
+                grid.insertAdjacentHTML('beforeend', renderItinPhotoCardHtml({ src: url, alt: alt || '' }));
+                syncDayCardHeader(card);
+              }
+              pickerHost.classList.add('hidden');
+              pickerHost.innerHTML = '';
+            },
+            onClose: () => {
+              pickerHost.classList.add('hidden');
+              pickerHost.innerHTML = '';
+            }
+          });
+        }
+        return;
+      }
+      const toggleUrlBarBtn = e.target.closest('.admin-itin-toggle-url-bar');
+      if (toggleUrlBarBtn) {
+        const card = toggleUrlBarBtn.closest('.admin-itin-card');
+        const bar = card?.querySelector('[data-itin-url-bar]');
+        if (bar) bar.classList.toggle('hidden');
+        return;
+      }
+      const closeUrlBarBtn = e.target.closest('.admin-itin-add-photo-url-close');
+      if (closeUrlBarBtn) {
+        const bar = closeUrlBarBtn.closest('[data-itin-url-bar]');
+        if (bar) bar.classList.add('hidden');
+        return;
+      }
+      const applyUrlBtn = e.target.closest('.admin-itin-add-photo-url-apply');
+      if (applyUrlBtn) {
+        const card = applyUrlBtn.closest('.admin-itin-card');
+        const bar = applyUrlBtn.closest('[data-itin-url-bar]');
+        const srcIn = bar?.querySelector('[data-k="newPhotoUrl"]');
+        const altIn = bar?.querySelector('[data-k="newPhotoAlt"]');
+        const rawSrc = (srcIn?.value || '').trim();
+        if (card && rawSrc) {
+          const grid = card.querySelector('[data-itin-photos-grid]');
+          if (grid) {
+            grid.insertAdjacentHTML('beforeend', renderItinPhotoCardHtml({ src: rawSrc, alt: (altIn?.value || '').trim() }));
+            syncDayCardHeader(card);
+          }
+          if (srcIn) srcIn.value = '';
+          if (altIn) altIn.value = '';
+          if (bar) bar.classList.add('hidden');
+        }
+        return;
+      }
+      const photoLeftBtn = e.target.closest('.admin-itin-photo-left');
+      if (photoLeftBtn) {
+        const item = photoLeftBtn.closest('[data-itin-photo-item]');
+        if (item && item.previousElementSibling) {
+          item.parentNode.insertBefore(item, item.previousElementSibling);
+        }
+        return;
+      }
+      const photoRightBtn = e.target.closest('.admin-itin-photo-right');
+      if (photoRightBtn) {
+        const item = photoRightBtn.closest('[data-itin-photo-item]');
+        if (item && item.nextElementSibling) {
+          item.parentNode.insertBefore(item.nextElementSibling, item);
+        }
+        return;
+      }
+      const photoRemBtn = e.target.closest('.admin-itin-photo-remove');
+      if (photoRemBtn) {
+        const card = photoRemBtn.closest('.admin-itin-card');
+        const item = photoRemBtn.closest('[data-itin-photo-item]');
+        if (item) item.remove();
+        if (card) syncDayCardHeader(card);
         return;
       }
       const itinHeader = e.target.closest('.admin-itin-header');
@@ -2512,6 +2863,7 @@ export async function renderPackagesModule(container, { hasPerm }) {
         if (card) {
           const open = card.classList.toggle('is-open');
           itinHeader.setAttribute('aria-expanded', open ? 'true' : 'false');
+          syncItineraryStats();
         }
         return;
       }
@@ -2982,6 +3334,38 @@ export async function renderPackagesModule(container, { hasPerm }) {
       const card = e.target.closest('.admin-itin-card');
       if (card) syncDayCardHeader(card);
     });
+    syncItineraryStats();
+
+    const addItineraryDay = (seedData = {}, shouldOpen = true) => {
+      const list = document.getElementById('pkg-days-list');
+      const nextNum = list.querySelectorAll('[data-day-row]').length + 1;
+      list.insertAdjacentHTML('beforeend', renderDayRowHtml({ dayNumber: nextNum, ...seedData }, nextNum - 1, shouldOpen));
+      mountCompactEditors(list.lastElementChild);
+      refreshTabBadges();
+      syncItineraryStats();
+      return list.lastElementChild;
+    };
+
+    const generateDaysFromDuration = () => {
+      const targetDays = Math.max(1, Math.min(60, Math.round(Number(document.getElementById('pkg-days')?.value || 1))));
+      const list = document.getElementById('pkg-days-list');
+      const existingCount = list.querySelectorAll('[data-day-row]').length;
+      if (existingCount >= targetDays) {
+        showToast(`Itinerary already has ${existingCount} day(s) (Package duration is ${targetDays} days).`, 'success');
+        return;
+      }
+      for (let d = existingCount + 1; d <= targetDays; d++) {
+        const isFirstCreated = d === existingCount + 1;
+        const defaultTitle = d === 1
+          ? 'Arrival in Kathmandu & Trip Briefing'
+          : d === targetDays
+            ? 'Final Departure from Kathmandu'
+            : `Trekking Stage — Day ${d}`;
+        addItineraryDay({ dayNumber: d, title: defaultTitle }, isFirstCreated && existingCount === 0);
+      }
+      showToast(`Added ${targetDays - existingCount} itinerary day(s) to match ${targetDays}-day duration.`, 'success');
+    };
+
     const expandAllDaysBtn = document.getElementById('pkg-itin-expand-all');
     if (expandAllDaysBtn) {
       expandAllDaysBtn.addEventListener('click', () => {
@@ -2992,7 +3376,7 @@ export async function renderPackagesModule(container, { hasPerm }) {
           const hdr = c.querySelector('.admin-itin-header');
           if (hdr) hdr.setAttribute('aria-expanded', !allOpen ? 'true' : 'false');
         });
-        expandAllDaysBtn.textContent = !allOpen ? 'Collapse All Days' : 'Expand All Days';
+        syncItineraryStats();
       });
     }
     const renumBtn = document.getElementById('pkg-itin-renumber');
@@ -3003,16 +3387,19 @@ export async function renderPackagesModule(container, { hasPerm }) {
           if (numEl) numEl.value = String(idx + 1);
           syncDayCardHeader(c);
         });
+        syncItineraryStats();
         showToast('Renumbered itinerary days 1..N in current visual order.', 'success');
       });
     }
+    document.getElementById('pkg-itin-sync-duration')?.addEventListener('click', generateDaysFromDuration);
+    document.getElementById('pkg-empty-gen-days')?.addEventListener('click', generateDaysFromDuration);
+    document.getElementById('pkg-empty-add-day')?.addEventListener('click', () => {
+      const added = addItineraryDay({}, true);
+      if (added) added.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    });
     document.getElementById('pkg-add-day').addEventListener('click', () => {
-      const list = document.getElementById('pkg-days-list');
-      const nextNum = list.querySelectorAll('[data-day-row]').length + 1;
-      list.insertAdjacentHTML('beforeend', renderDayRowHtml({ dayNumber: nextNum }, nextNum - 1, true));
-      mountCompactEditors(list.lastElementChild);
-      refreshTabBadges();
-      list.lastElementChild.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+      const added = addItineraryDay({}, true);
+      if (added) added.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
     });
     document.getElementById('pkg-add-inc').addEventListener('click', () => {
       const list = document.getElementById('pkg-inc-list');
@@ -3908,20 +4295,22 @@ export async function renderPackagesModule(container, { hasPerm }) {
         ).filter(Boolean);
 
         const itineraryPayload = Array.from(bodyEl.querySelectorAll('[data-day-row]')).map((el, idx) => {
-          const dNum = Number(el.querySelector('[data-k="dayNumber"]').value) || idx + 1;
-          const altRaw = el.querySelector('[data-k="altitudeM"]').value;
+          const dNumRaw = Number(el.querySelector('[data-k="dayNumber"]').value);
+          const dNum = Number.isFinite(dNumRaw) && dNumRaw >= 1 ? Math.round(dNumRaw) : idx + 1;
+          const altRaw = el.querySelector('[data-k="altitudeM"]').value.trim();
+          const altNum = altRaw === '' ? null : Number(altRaw);
           return {
             dayNumber: dNum,
             title: el.querySelector('[data-k="title"]').value.trim(),
             subtitle: el.querySelector('[data-k="subtitle"]').value.trim() || null,
-            altitudeM: altRaw === '' ? null : Number(altRaw),
+            altitudeM: altNum !== null && Number.isFinite(altNum) ? Math.max(0, Math.round(altNum)) : null,
             routeSummary: el.querySelector('[data-k="routeSummary"]').value.trim() || null,
             activityType: el.querySelector('[data-k="activityType"]').value.trim() || null,
             durationHours: el.querySelector('[data-k="durationHours"]').value.trim() || null,
             distanceKm: el.querySelector('[data-k="distanceKm"]').value.trim() || null,
             accommodation: el.querySelector('[data-k="accommodation"]').value.trim() || null,
             meals: el.querySelector('[data-k="meals"]').value.trim() || null,
-            descriptionHtml: getRichEditorHtml(el.querySelector('[data-k="descriptionHtml"]')).trim() || null
+            descriptionHtml: assembleDayDescriptionHtml(el) || null
           };
         }).filter((d) => d.title);
 
@@ -4030,15 +4419,43 @@ export async function renderPackagesModule(container, { hasPerm }) {
         const routeMapUrlVal = getVal('pkg-map-url').trim();
         const overviewVal = overviewEditorHost ? getRichEditorHtml(overviewEditorHost).trim() : getVal('pkg-overview-html').trim();
 
+        const rawTitle = getVal('pkg-title').trim();
+        const sanitizeSlug = (val) => String(val || '').toLowerCase().trim().replace(/[^a-z0-9-]+/g, '-').replace(/^-+|-+$/g, '');
+        const sanitizeKey = (val) => String(val || '').toLowerCase().trim().replace(/[^a-z0-9_-]+/g, '-').replace(/^-+|-+$/g, '');
+        const cleanSlug = sanitizeSlug(getVal('pkg-slug')) || sanitizeSlug(rawTitle);
+        const cleanKey = sanitizeKey(getVal('pkg-key')) || cleanSlug;
+
+        const focusBasicField = (fieldId, message) => {
+          const basicTab = bodyEl.querySelector('.pkg-tab-btn[data-tab="basic"]');
+          if (basicTab) basicTab.click();
+          const el = document.getElementById(fieldId);
+          if (el) el.focus();
+          throw new Error(message);
+        };
+
+        if (!rawTitle) focusBasicField('pkg-title', 'Package Title is required (Basic & Sidebar tab).');
+        if (!cleanSlug) focusBasicField('pkg-slug', 'URL Slug is required and must contain letters or numbers (Basic & Sidebar tab).');
+        if (!cleanKey) focusBasicField('pkg-key', 'Trek Key is required and must contain letters or numbers (Basic & Sidebar tab).');
+
+        const slugEl = document.getElementById('pkg-slug');
+        const keyEl = document.getElementById('pkg-key');
+        if (slugEl && slugEl.value.trim() !== cleanSlug) slugEl.value = cleanSlug;
+        if (keyEl && keyEl.value.trim() !== cleanKey) keyEl.value = cleanKey;
+
+        const daysRaw = Number(getVal('pkg-days'));
+        const altRawVal = getVal('pkg-alt').trim();
+        const altNumVal = altRawVal === '' ? null : Number(altRawVal);
+        const priceRaw = Number(getVal('pkg-price'));
+
         const payload = {
-          title: getVal('pkg-title').trim(),
-          slug: getVal('pkg-slug').trim(),
-          trekKey: getVal('pkg-key').trim(),
+          title: rawTitle,
+          slug: cleanSlug,
+          trekKey: cleanKey,
           type: getVal('pkg-type'),
           difficulty: getVal('pkg-diff'),
-          durationDays: Number(getVal('pkg-days')),
-          maxAltitudeM: getVal('pkg-alt') ? Number(getVal('pkg-alt')) : null,
-          startingPriceUsd: Number(getVal('pkg-price')),
+          durationDays: Number.isFinite(daysRaw) && daysRaw >= 1 ? Math.round(daysRaw) : 1,
+          maxAltitudeM: altNumVal !== null && Number.isFinite(altNumVal) ? Math.max(0, Math.round(altNumVal)) : null,
+          startingPriceUsd: Number.isFinite(priceRaw) && priceRaw >= 0 ? priceRaw : 0,
           destinationId: getVal('pkg-dest') ? Number(getVal('pkg-dest')) : null,
           categoryId: getVal('pkg-cat') ? Number(getVal('pkg-cat')) : null,
           status: getVal('pkg-status'),
@@ -4127,6 +4544,7 @@ export async function renderPackagesModule(container, { hasPerm }) {
       } catch (err) {
         errEl.textContent = err.message;
         errEl.classList.remove('hidden');
+        errEl.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
       } finally {
         saveBtn.disabled = false;
         saveBtn.textContent = 'Save & Sync Package';

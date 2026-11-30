@@ -127,10 +127,22 @@ export async function apiRequest(path, options = {}) {
   const payload = await parseJsonResponse(res, `Request failed (${res.status})`);
 
   if (!res.ok || !payload.success) {
-    const err = new Error((payload.error && payload.error.message) || `Request failed (${res.status})`);
+    let msg = (payload.error && payload.error.message) || `Request failed (${res.status})`;
+    const details = payload.error && payload.error.details;
+    if (details && details.fieldErrors && !msg.includes('(')) {
+      const parts = [];
+      for (const [field, errs] of Object.entries(details.fieldErrors)) {
+        if (Array.isArray(errs) && errs.length > 0) parts.push(`${field}: ${errs.join(', ')}`);
+      }
+      if (Array.isArray(details.formErrors) && details.formErrors.length > 0) {
+        parts.push(details.formErrors.join(', '));
+      }
+      if (parts.length > 0) msg = `${msg} (${parts.join('; ')})`;
+    }
+    const err = new Error(msg);
     err.status = res.status;
     err.code = payload.error && payload.error.code;
-    err.details = payload.error && payload.error.details;
+    err.details = details;
     throw err;
   }
 

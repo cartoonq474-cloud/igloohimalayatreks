@@ -33,7 +33,7 @@ const publicSettingsRoutes = require('./routes/publicSettingsRoutes');
 const publicCatalogRoutes = require('./routes/publicCatalogRoutes');
 
 const ROOT_DIR = path.resolve(__dirname, '..', '..');
-const ADMIN_DIR = path.join(ROOT_DIR, 'admin');
+const ADMIN_DIR = path.join(ROOT_DIR, 'backend', 'admin');
 
 function createApp() {
   const app = express();
@@ -50,9 +50,11 @@ function createApp() {
         directives: {
           defaultSrc: ["'self'"],
           scriptSrc: ["'self'", "'unsafe-inline'"],
+          scriptSrcAttr: ["'unsafe-inline'"],
           styleSrc: ["'self'", "'unsafe-inline'", 'https://fonts.googleapis.com'],
           fontSrc: ["'self'", 'https://fonts.gstatic.com', 'data:'],
           imgSrc: ["'self'", 'data:', 'https://res.cloudinary.com', 'https://www.igloohimalayatreks.com'],
+          mediaSrc: ["'self'", 'https://res.cloudinary.com', 'data:'],
           connectSrc: env.isProd
             ? ["'self'", 'https://api.cloudinary.com']
             : ["'self'", 'http://localhost:*', 'http://127.0.0.1:*', 'https://api.cloudinary.com'],

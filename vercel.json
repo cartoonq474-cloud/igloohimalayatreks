@@ -39,6 +39,14 @@
       "destination": "/api/index"
     },
     {
+      "source": "/admin",
+      "destination": "/api/index"
+    },
+    {
+      "source": "/admin/(.*)",
+      "destination": "/api/index"
+    },
+    {
       "source": "/backend/(.*)",
       "destination": "/api/index"
     }

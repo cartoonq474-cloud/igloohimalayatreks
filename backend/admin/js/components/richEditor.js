@@ -327,12 +327,29 @@ export function mountRichEditor(hostEl, options = {}) {
       </div>
     `;
     drawer.querySelector('[data-d-close]').addEventListener('click', closeDrawer);
+    const insertStandaloneImage = (rawSrc, alt) => {
+      restoreSelection();
+      const sel = window.getSelection();
+      if (sel && sel.anchorNode && canvas.contains(sel.anchorNode)) {
+        const fig = (sel.anchorNode.nodeType === 3 ? sel.anchorNode.parentElement : sel.anchorNode)?.closest('figure');
+        if (fig && fig.parentNode) {
+          const range = document.createRange();
+          range.setStartAfter(fig);
+          range.collapse(true);
+          sel.removeAllRanges();
+          sel.addRange(range);
+          saveSelection();
+        }
+      }
+      const cleanSrc = rawSrc.startsWith('http') || rawSrc.startsWith('/') ? rawSrc : `/${rawSrc.replace(/^(\.\.\/)+/, '').replace(/^\.\//, '')}`;
+      insertHtmlAtCursor(`<figure><img src="${escapeHtml(cleanSrc)}" alt="${escapeHtml(alt || '')}" style="max-width:100%; border-radius:8px;"></figure><p><br></p>`);
+    };
+
     drawer.querySelector('[data-d-insert]').addEventListener('click', () => {
       const src = drawer.querySelector('[data-d="imgUrl"]').value.trim();
       const alt = drawer.querySelector('[data-d="imgAlt"]').value.trim();
       if (src) {
-        const safeSrc = src.startsWith('http') || src.startsWith('/') ? src : `../../${src}`;
-        insertHtmlAtCursor(`<figure><img src="${escapeHtml(safeSrc)}" alt="${escapeHtml(alt)}" style="max-width:100%; border-radius:8px;"></figure><p><br></p>`);
+        insertStandaloneImage(src, alt);
       }
       closeDrawer();
     });
@@ -341,8 +358,7 @@ export function mountRichEditor(hostEl, options = {}) {
     mountMediaPicker(pickerHost, {
       title: 'Insert Image from Media Library',
       onSelect: ({ url, alt }) => {
-        const safeSrc = url.startsWith('http') || url.startsWith('/') ? url : `/${url}`;
-        insertHtmlAtCursor(`<img src="${escapeHtml(safeSrc)}" alt="${escapeHtml(alt || '')}" style="max-width:100%; border-radius:8px;">`);
+        insertStandaloneImage(url, alt);
         closeDrawer();
       },
       onClose: closeDrawer

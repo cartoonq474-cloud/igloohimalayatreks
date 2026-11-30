@@ -34,9 +34,9 @@ const listQuerySchema = z.object({
 
 const itineraryDaySchema = z.object({
   dayNumber: z.number().int().positive(),
-  title: z.string().trim().min(2).max(255),
+  title: z.string().trim().min(1, 'Day title is required').max(255),
   subtitle: z.string().trim().max(255).optional().nullable(),
-  altitudeM: z.number().int().min(0).max(9000).optional().nullable(),
+  altitudeM: z.number().int().min(0, 'Altitude cannot be negative').max(9000, 'Altitude cannot exceed 9000m').optional().nullable(),
   locationName: z.string().trim().max(150).optional().nullable(),
   durationHours: z.string().trim().max(80).optional().nullable(),
   distanceKm: z.string().trim().max(80).optional().nullable(),
@@ -50,31 +50,31 @@ const itineraryDaySchema = z.object({
 
 const faqItemSchema = z.object({
   category: z.enum(['GENERAL', 'GEAR', 'HEALTH', 'BOOKING']).optional().default('GENERAL'),
-  question: z.string().trim().min(2),
-  answerHtml: z.string().trim().min(1),
+  question: z.string().trim().min(1, 'FAQ question is required'),
+  answerHtml: z.string().trim().min(1, 'FAQ answer is required'),
   sortOrder: z.number().int().nonnegative().optional().default(0)
 });
 
 const galleryItemSchema = z.object({
   slot: z.enum(['HERO_MAIN', 'HERO_TILE_1', 'HERO_TILE_2', 'HERO_TILE_3', 'HERO_TILE_4', 'GALLERY']).optional().default('GALLERY'),
   mediaId: z.number().int().positive().optional().nullable(),
-  imageUrl: z.string().trim().max(500).optional().nullable(),
+  imageUrl: z.string().trim().max(1000).optional().nullable(),
   altText: z.string().trim().max(255).optional().nullable(),
   caption: z.string().trim().max(255).optional().nullable(),
   sortOrder: z.number().int().nonnegative().optional().default(0)
 });
 
 const packagePayloadSchema = z.object({
-  slug: z.string().trim().min(2).max(180).regex(/^[a-z0-9-]+$/),
-  trekKey: z.string().trim().min(2).max(120).regex(/^[a-z0-9_-]+$/),
+  slug: z.string().trim().min(1, 'Slug is required').max(180).regex(/^[a-z0-9-]+$/, 'Slug can only contain lowercase letters, numbers, and hyphens'),
+  trekKey: z.string().trim().min(1, 'Trek Key is required').max(120).regex(/^[a-z0-9_-]+$/, 'Trek Key can only contain lowercase letters, numbers, hyphens, and underscores'),
   type: z.enum(['TREK', 'TOUR', 'PEAK_CLIMB']).optional().default('TREK'),
-  title: z.string().trim().min(2).max(255),
+  title: z.string().trim().min(1, 'Title is required').max(255),
   subtitle: z.string().trim().max(255).optional().nullable(),
-  durationDays: z.number().int().min(1).max(120),
-  maxAltitudeM: z.number().int().min(0).max(9000).optional().nullable(),
+  durationDays: z.number().int().min(1, 'Duration must be at least 1 day').max(365, 'Duration cannot exceed 365 days'),
+  maxAltitudeM: z.number().int().min(0, 'Max altitude cannot be negative').max(9000, 'Max altitude cannot exceed 9000m').optional().nullable(),
   maxAltitudeFt: z.number().int().min(0).max(30000).optional().nullable(),
   difficulty: z.enum(['EASY', 'MODERATE', 'CHALLENGING', 'STRENUOUS']).optional().default('MODERATE'),
-  startingPriceUsd: z.number().nonnegative(),
+  startingPriceUsd: z.number().nonnegative('Starting price cannot be negative'),
   discountPriceUsd: z.number().nonnegative().optional().nullable(),
   bestSeasonsJson: z.array(z.string()).optional().nullable(),
   tagsJson: z.any().optional().nullable(),
@@ -93,14 +93,14 @@ const packagePayloadSchema = z.object({
   destinationId: z.number().int().positive().optional().nullable(),
   categoryId: z.number().int().positive().optional().nullable(),
   routeMapMediaId: z.number().int().positive().optional().nullable(),
-  routeMapUrl: z.string().trim().max(500).optional().nullable(),
+  routeMapUrl: z.string().trim().max(1000).optional().nullable(),
   isFeatured: z.boolean().optional().default(false),
   sortOrder: z.number().int().optional().default(0),
   status: z.enum(['DRAFT', 'REVIEW', 'PUBLISHED', 'ARCHIVED']).optional().default('DRAFT'),
   seo: z.object({
     metaTitle: z.string().trim().max(255).optional(),
     metaDescription: z.string().trim().max(500).optional().nullable(),
-    canonicalUrl: z.string().trim().max(500).optional().nullable(),
+    canonicalUrl: z.string().trim().max(1000).optional().nullable(),
     keywords: z.string().trim().max(500).optional().nullable()
   }).optional(),
   itineraryDays: z.array(itineraryDaySchema).optional(),

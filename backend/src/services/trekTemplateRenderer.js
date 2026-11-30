@@ -2,6 +2,7 @@
 
 const fs = require('fs');
 const path = require('path');
+const cheerio = require('cheerio');
 const { generateMobileAccordion, generateMegaMenu, generateTourDropdown } = require('../../../scripts/menu_generators');
 
 const ROOT_DIR = path.resolve(__dirname, '..', '..', '..');
@@ -20,6 +21,113 @@ function escapeHtml(str) {
     .replace(/>/g, '&gt;')
     .replace(/"/g, '&quot;')
     .replace(/'/g, '&#039;');
+}
+
+function normalizeItineraryImgSrc(rawSrc, prefix = '../../') {
+  const s = String(rawSrc || '').trim();
+  if (!s) return '';
+  if (/^https?:\/\//i.test(s) || s.startsWith('data:')) return s;
+  const cleaned = s.replace(/^(\.\.\/)+/, '').replace(/^\.\//, '').replace(/^\/+/, '');
+  return `${prefix}${cleaned}`;
+}
+
+function normalizeItineraryDescriptionHtml(rawHtml, prefix = '../../') {
+  const raw = String(rawHtml || '').trim();
+  if (!raw) return '';
+  const initial = raw.startsWith('<') ? raw : `<p>${escapeHtml(raw)}</p>`;
+  const $ = cheerio.load(`<div id="__itin_desc__">${initial}</div>`, null, false);
+  const root = $('#__itin_desc__');
+
+  // Remove empty paragraphs (<p></p>, <p><br></p>, <p>&nbsp;</p>) unless they contain an img/iframe
+  root.find('p').each((_, el) => {
+    const $p = $(el);
+    if ($p.find('img, iframe, video').length === 0 && !$p.text().replace(/\u00a0/g, '').trim()) {
+      $p.remove();
+    }
+  });
+
+  if (root.find('.itinerary-photos-grid').length > 0) {
+    return (root.html() || '').trim();
+  }
+
+  // Separate accidental text nodes inside <figure> into a <p> before the <figure>
+  root.find('figure').each((_, el) => {
+    const $fig = $(el);
+    const textParts = [];
+    $fig.contents().each((__, node) => {
+      if (node.type === 'text' && node.data && node.data.replace(/\u00a0/g, '').trim()) {
+        textParts.push(node.data.trim());
+        $(node).remove();
+      }
+    });
+    if (textParts.length > 0) {
+      $fig.before(`<p>${escapeHtml(textParts.join(' '))}</p>`);
+    }
+    if ($fig.find('img').length === 0 && !$fig.text().replace(/\u00a0/g, '').trim()) {
+      $fig.remove();
+    }
+  });
+
+  // Normalize all <img> attributes
+  root.find('img').each((_, img) => {
+    const $img = $(img);
+    const nextSrc = normalizeItineraryImgSrc($img.attr('src'), prefix);
+    if (nextSrc) $img.attr('src', nextSrc);
+    $img.removeAttr('style');
+    if (!$img.attr('loading')) $img.attr('loading', 'lazy');
+    if (!$img.attr('decoding')) $img.attr('decoding', 'async');
+  });
+
+  // Group standalone image blocks into Gold Standard single-figure or responsive multi-photo grid
+  const isImageOnlyBlock = (node) => {
+    if (!node) return false;
+    if (node.type === 'tag' && node.name === 'img') return true;
+    if (node.type === 'tag' && (node.name === 'figure' || node.name === 'p')) {
+      const $el = $(node);
+      return $el.find('img').length > 0 && !$el.text().replace(/\u00a0/g, '').trim();
+    }
+    return false;
+  };
+
+  const topNodes = root.contents().toArray();
+  let run = [];
+  const flushRun = () => {
+    if (run.length === 0) return;
+    const imgs = [];
+    run.forEach((n) => {
+      const $n = $(n);
+      if (n.type === 'tag' && n.name === 'img') {
+        imgs.push($.html($n));
+      } else {
+        $n.find('img').each((_, im) => imgs.push($.html($(im))));
+      }
+    });
+    if (imgs.length >= 2) {
+      const gridHtml = `<div class="itinerary-photos-grid">${imgs
+        .map((imgHtml) => `<div class="itinerary-photo-wrapper">${imgHtml}</div>`)
+        .join('')}</div>`;
+      $(run[0]).before(gridHtml);
+      run.forEach((n) => $(n).remove());
+    } else if (imgs.length === 1) {
+      $(run[0]).before(`<figure class="itinerary-single-figure">${imgs[0]}</figure>`);
+      run.forEach((n) => $(n).remove());
+    }
+    run = [];
+  };
+
+  for (const node of topNodes) {
+    if (node.type === 'text' && !String(node.data || '').trim()) {
+      continue;
+    }
+    if (isImageOnlyBlock(node)) {
+      run.push(node);
+    } else {
+      flushRun();
+    }
+  }
+  flushRun();
+
+  return (root.html() || '').trim();
 }
 
 function stripTags(str) {
@@ -47,7 +155,7 @@ function slugifyCat(str) {
 function getFooterMarkup(prefix = '../../') {
   try {
     const refHtml = fs.readFileSync(path.join(ROOT_DIR, 'trek', 'everest-base-camp-trek', 'index.html'), 'utf8');
-    const footerMatch = refHtml.match(/<footer class="himalayan-ref-footer"[\s\S]*?<\/footer>/);
+    const footerMatch = refHtml.match(/<footer class="himalayan-ref-footer[^"]*"[\s\S]*?<\/footer>/);
     if (footerMatch) {
       return prefix === '../../' ? footerMatch[0] : footerMatch[0].replace(/\.\.\//g, prefix);
     }
@@ -1036,7 +1144,12 @@ function renderCanonicalPackageHtml(pkg, siteSetting) {
               <div class="itinerary-timeline" style="border-left: 2px solid #E2E8F0; padding-left: 20px;">
                 ${itineraryDays.map((d, idx) => {
                   const titleText = cleanDayTitle(d.title);
-                  const subParts = [d.subtitle, d.altitudeM ? `${d.altitudeM.toLocaleString()} m` : '', d.durationHours].filter(Boolean);
+                  const rawSub = String(d.subtitle || '').trim();
+                  const altStr = d.altitudeM ? `${d.altitudeM.toLocaleString()} m` : '';
+                  const subHasAlt = rawSub && (rawSub.includes('•') || (altStr && rawSub.includes(altStr)));
+                  const subParts = subHasAlt
+                    ? [rawSub]
+                    : [rawSub, altStr, d.durationHours].filter(Boolean);
                   return `
                     <div class="itinerary-card ${idx === 0 ? 'active' : ''}" data-day="${d.dayNumber}" style="overflow: visible !important;">
                       <div class="itinerary-header">
@@ -1062,7 +1175,7 @@ function renderCanonicalPackageHtml(pkg, siteSetting) {
                               ${buildMetaItemHtml('#FFF1F2', '#E11D48', '<path d="M18 8h1a4 4 0 0 1 0 8h-1M2 8h16v9a4 4 0 0 1-4 4H6a4 4 0 0 1-4-4V8z"/><line x1="6" y1="1" x2="6" y2="4"/><line x1="10" y1="1" x2="10" y2="4"/><line x1="14" y1="1" x2="14" y2="4"/>', 'MEALS', d.meals)}
                             </div>
                           ` : ''}
-                          <div class="itinerary-description">${d.descriptionHtml || '<p>Guided trail stage with overnight arrangement.</p>'}</div>
+                          <div class="itinerary-description">${normalizeItineraryDescriptionHtml(d.descriptionHtml, prefix) || '<p>Guided trail stage with overnight arrangement.</p>'}</div>
                         </div>
                       </div>
                     </div>
@@ -2088,6 +2201,7 @@ function renderCanonicalPackageHtml(pkg, siteSetting) {
 
 module.exports = {
   renderCanonicalPackageHtml,
+  normalizeItineraryDescriptionHtml,
   buildDefaultTripFacts,
   buildDefaultPackingCategories,
   buildDefaultDetailTopics

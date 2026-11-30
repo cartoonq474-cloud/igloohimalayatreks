@@ -12,7 +12,7 @@ const { requireAuth, requirePermission } = require('../middleware/auth');
 const { requireCsrf } = require('../middleware/csrf');
 const { recordAuditLog } = require('../services/auditService');
 const { sanitizeRichHtml } = require('../utils/sanitize');
-const { publishDestinationToStatic } = require('../services/publishService');
+const { publishDestinationToStatic, rebuildSitemapXml } = require('../services/publishService');
 const { extractDestinationSections } = require('../services/destinationPageSyncService');
 
 const ROOT_DIR = path.resolve(__dirname, '..', '..', '..');
@@ -155,8 +155,11 @@ router.post(
   requireCsrf,
   requirePermission('destinations:write'),
   validate({ body: destinationSchema }),
-  asyncHandler(async (req, res) => {
+  asyncHandler(async (req, res, next) => {
     const { seo, ...fields } = req.body;
+    if (fields.status === 'PUBLISHED' && !req.currentUser.hasPermission('destinations:publish')) {
+      return next(new AppError(403, 'FORBIDDEN', 'Missing required permission: destinations:publish'));
+    }
     if (fields.overviewHtml) fields.overviewHtml = sanitizeRichHtml(fields.overviewHtml);
 
     const created = await prisma.$transaction(async (tx) => {
@@ -168,6 +171,8 @@ router.post(
             metaTitle: seo.metaTitle,
             metaDescription: seo.metaDescription || null,
             canonicalUrl: seo.canonicalUrl || null,
+            ogTitle: seo.ogTitle || null,
+            ogDescription: seo.ogDescription || null,
             schemaType: 'CollectionPage'
           }
         });
@@ -191,7 +196,14 @@ router.post(
       req
     });
 
-    return sendSuccess(res, { destination: created }, 201);
+    let publishedRoute = null;
+    if (created.status === 'PUBLISHED' && req.currentUser.hasPermission('destinations:publish')) {
+      const pub = await publishDestinationToStatic(created.id).catch(() => null);
+      if (pub) publishedRoute = pub.route;
+      await rebuildSitemapXml().catch(() => {});
+    }
+
+    return sendSuccess(res, { destination: created, publishedRoute }, 201);
   })
 );
 
@@ -289,6 +301,13 @@ router.delete(
       );
     }
     await prisma.destination.delete({ where: { id: existing.id } });
+
+    const targetDir = path.join(ROOT_DIR, existing.slug);
+    if (fs.existsSync(targetDir)) {
+      fs.rmSync(targetDir, { recursive: true, force: true });
+    }
+    await rebuildSitemapXml().catch(() => {});
+
     await recordAuditLog({
       userId: req.currentUser.id,
       action: 'DELETE',

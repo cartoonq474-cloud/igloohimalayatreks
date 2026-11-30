@@ -10,7 +10,7 @@
     "open": "node scripts/dev-server.js --open",
     "build": "node scripts/build.js",
     "vercel-build": "npx prisma generate && npm run build",
-    "cms:dev": "node --watch-path=backend/src backend/src/index.js",
+    "cms:dev": "node --watch-path=backend/src --watch-path=components backend/src/index.js",
     "cms:start": "node backend/src/index.js",
     "prisma:generate": "node backend/scripts/run_with_env.js npx prisma generate",
     "prisma:push": "node backend/scripts/run_with_env.js npx prisma db push",

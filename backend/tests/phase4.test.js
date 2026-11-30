@@ -206,4 +206,28 @@ describe('Phase 4 Publishing Engine & AGENTS.md Quality Validator', () => {
     assert.ok(synced.includes('Speak with an Everest Expert'));
     assert.ok(synced.includes('Updated Everest FAQ?'));
   });
+
+  it('renders a canonical blog article with global header, bento footer, and zero validation errors', () => {
+    const { renderBlogArticle } = require('../../components/blog/BlogArticleTemplate');
+    const html = renderBlogArticle({
+      slug: 'sample-blog-post',
+      title: 'Sample Blog Post — Igloo Himalaya Treks',
+      h1: 'Sample Blog Post',
+      category: 'Trekking Guide',
+      desc: 'Sample description',
+      lead: 'Sample lead paragraph.',
+      heroImg: 'images/hero-himalayas.webp',
+      sections: [{ id: 'intro', h2: 'Introduction', content: '<p>Sample section body.</p>' }],
+      faqs: [
+        { category: 'general', q: 'How long is the trail?', a: 'Usually 12 to 14 days.' },
+        { category: 'logistics', q: 'What permits are needed?', a: 'Restricted area and conservation permits.' }
+      ]
+    }, '../../');
+    const res = validateBlogHtml(html);
+    assert.equal(res.valid, true, `Blog validation errors: ${res.errors.join('; ')}`);
+    assert.ok(html.includes('<footer class="himalayan-ref-footer'), 'Expected extracted global footer');
+    assert.ok(html.includes('<header class="main-header'), 'Expected extracted global header');
+    assert.ok(html.includes('class="faq-layout-container"'), 'Expected categorized FAQ section');
+    assert.ok(html.includes('"@type": "FAQPage"'), 'Expected FAQPage JSON-LD schema');
+  });
 });

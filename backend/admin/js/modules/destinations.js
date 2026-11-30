@@ -221,6 +221,187 @@ export async function renderDestinationsModule(container, { hasPerm }) {
       </div>`;
   }
 
+  function buildDefaultDestinationSections({ name, slug, tagline, summary }) {
+    const cleanName = name || 'Himalayan Region';
+    const heroSummary = summary || `Explore pristine alpine valleys, ancient monasteries, and high Himalayan passes across ${cleanName}.`;
+    return {
+      _schemaVersion: 1,
+      seo: {
+        metaTitle: `${cleanName} Treks & Expeditions 2026/2027 | Igloo Himalaya Treks`,
+        metaDescription: heroSummary,
+        canonicalUrl: `https://www.igloohimalayatreks.com/${slug}`,
+        ogTitle: `${cleanName} Treks | Igloo Himalaya Treks`,
+        ogDescription: heroSummary,
+        ogImage: 'images/a-collection-of-iconic-moments-and-landscapes-experienced-during-the-langtang-valley-trek.webp'
+      },
+      hero: {
+        title: `${cleanName} Treks & Expeditions`,
+        subtitle: heroSummary,
+        bgImageUrl: 'images/a-collection-of-iconic-moments-and-landscapes-experienced-during-the-langtang-valley-trek.webp',
+        primaryCtaText: 'Explore Treks ↓',
+        primaryCtaHref: '#best-treks',
+        secondaryCtaText: 'Plan Your Trek'
+      },
+      filterSection: {
+        heading: `Find the Right ${cleanName} Route for You`,
+        intro: tagline || `Choose your ideal trekking style across ${cleanName} based on duration, fitness, and elevation goals.`,
+        cards: [
+          { title: `${cleanName} Classic`, desc: 'Iconic cultural villages & viewpoints', href: '#best-treks', iconSvg: DEFAULT_FILTER_ICON },
+          { title: 'High Pass Circuit', desc: 'Challenging crossings over 4,500m', href: '#best-treks', iconSvg: DEFAULT_FILTER_ICON },
+          { title: 'Short Scenic Trek', desc: '5–8 day panoramic trail escape', href: '#best-treks', iconSvg: DEFAULT_FILTER_ICON },
+          { title: 'Luxury & Private', desc: 'Tailored lodges & private Sherpa support', href: '#best-treks', iconSvg: DEFAULT_FILTER_ICON }
+        ]
+      },
+      treksSection: {
+        heading: `Best ${cleanName} Trekking Packages`,
+        subtitle: `Carefully crafted itineraries in ${cleanName} with licensed local guides, safe acclimatization pacing, and transparent pricing.`,
+        cards: [
+          {
+            title: `${cleanName} Base Trail – 10 Days`,
+            desc: `Scenic ridge walks, stone teahouses, and authentic mountain hospitality throughout ${cleanName}.`,
+            badgeText: '10 DAYS • CLASSIC ROUTE',
+            badgeColor: 'var(--color-primary-navy)',
+            price: '$1,190',
+            imageUrl: 'images/7-day-rara-lake-jeep-tour-rara-lake-tour-package.webp',
+            imageAlt: `${cleanName} Base Trail`,
+            href: '../treks/'
+          },
+          {
+            title: `${cleanName} High Pass Explorer – 14 Days`,
+            desc: `Traverse remote alpine pastures, high passes, and sacred gompas across ${cleanName}.`,
+            badgeText: '14 DAYS • EXPEDITION PICK',
+            badgeColor: 'var(--color-copper-orange)',
+            price: '$1,490',
+            imageUrl: 'images/a-collection-of-iconic-moments-and-landscapes-experienced-during-the-langtang-valley-trek.webp',
+            imageAlt: `${cleanName} High Pass Explorer`,
+            href: '../treks/'
+          }
+        ]
+      },
+      compareSection: {
+        heading: `Compare ${cleanName} Routes`,
+        subtitle: `Side-by-side overview of trail duration, terrain grade, and highlights across ${cleanName}.`,
+        rows: [
+          { trek: `${cleanName} Base Trail`, experience: 'Classic Teahouse', terrain: 'Moderate mountain trails', highlights: 'Scenic valleys, monasteries, sunrise views' },
+          { trek: `${cleanName} High Pass`, experience: 'Challenging Alpine', terrain: 'Steep ridges & moraines', highlights: 'High pass crossing, glaciers, remote villages' }
+        ],
+        ctaText: 'Compare All Packages →',
+        ctaHref: '../treks/'
+      },
+      mapSection: {
+        heading: `${cleanName} Trail Map & Elevation Overview`,
+        subtitle: 'Interactive route overview showing key valley camps, acclimatization stops, and high-altitude passes.',
+        imageUrl: 'images/a-detailed-map-of-the-manaslu-tsum-valley-trek-with-a-altitude-graph.webp',
+        svgHtml: '',
+        legend: [
+          { label: 'Main Classic Route', bg: '#eff6ff', color: '#1d4ed8' },
+          { label: 'High Pass Variant', bg: '#fffbeb', color: '#b45309' },
+          { label: 'Acclimatization Stop', bg: '#ECFDF5', color: '#065F46' }
+        ],
+        ctaText: 'Request Custom Route Map',
+        ctaHref: '../custom-plan/'
+      },
+      experienceSection: {
+        heading: `Choose Your ${cleanName} Experience`,
+        subtitle: `Tailored departures designed for first-time Himalayan trekkers, photographers, and seasoned summiters.`,
+        cards: [
+          {
+            imageUrl: 'images/7-day-rara-lake-jeep-tour-rara-lake-tour-package.webp',
+            imageAlt: 'Guided Cultural Trekkers',
+            title: 'Cultural & Scenic Trekkers',
+            desc: `Balanced daily pacing with deep immersion in local villages and ancient temples of ${cleanName}.`,
+            ctaText: 'View Treks →',
+            href: '../treks/'
+          },
+          {
+            imageUrl: 'images/a-collection-of-iconic-moments-and-landscapes-experienced-during-the-langtang-valley-trek.webp',
+            imageAlt: 'High Altitude Adventure',
+            title: 'High-Altitude Explorers',
+            desc: `Extended routes reaching remote ridges and panoramic high passes with expert safety gear.`,
+            ctaText: 'View Treks →',
+            href: '../treks/'
+          }
+        ]
+      },
+      guideSection: {
+        whyTitle: `Why Trek ${cleanName}?`,
+        whyItems: [
+          `Pristine Himalayan landscapes and dramatic amphitheaters across ${cleanName}.`,
+          'Warm local teahouses along uncrowded heritage trails.',
+          'Dedicated high-altitude Sherpa and regional expert guides.'
+        ],
+        seasonTitle: 'Best Seasons to Visit',
+        seasons: [
+          { season: 'Spring (Mar–May)', desc: 'Blooming rhododendrons & clear skies', badgeText: 'Excellent', badgeType: 'excellent' },
+          { season: 'Autumn (Sep–Nov)', desc: 'Crisp visibility & stable trails', badgeText: 'Excellent', badgeType: 'excellent' },
+          { season: 'Winter (Dec–Feb)', desc: 'Cold nights & quiet lower valleys', badgeText: 'Good', badgeType: 'good' },
+          { season: 'Monsoon (Jun–Aug)', desc: 'Lush valleys with afternoon showers', badgeText: 'Rainy', badgeType: 'rainy' }
+        ],
+        seasonCtaText: 'Weather & Packing Guide →',
+        seasonCtaHref: '../equipment-checklist/',
+        altitudeTitle: 'Altitude & Safety',
+        altitudeItems: [
+          'Gradual ascent profiles with dedicated acclimatization rest days.',
+          'Twice-daily pulse oximeter monitoring carried by every lead guide.',
+          '24/7 emergency helicopter evacuation coordination from Kathmandu.'
+        ],
+        altitudeCtaText: 'Safety Protocols →',
+        altitudeCtaHref: '../nepal-travel-guide/'
+      },
+      travelInfoCards: [
+        { title: 'Permits & Fees', bullets: ['Conservation Area Permit & TIMS', 'Local rural municipality entry fee', 'Managed entirely before departure'], ctaText: 'Learn More →', href: '../nepal-travel-guide/' },
+        { title: 'Accommodation', bullets: ['Cozy family-run stone teahouses', 'Twin rooms with warm blankets', 'Dining halls heated each evening'], ctaText: 'Learn More →', href: '../nepal-travel-guide/' },
+        { title: 'Trail Meals', bullets: ['Fresh dal bhat, soups & momos', 'Garlic soup for acclimatization', 'Boiled & filtered drinking water'], ctaText: 'Learn More →', href: '../nepal-travel-guide/' },
+        { title: 'Getting There', bullets: ['Scenic mountain drive or regional flight', 'Private airport transfers included', 'Flexible buffer days built in'], ctaText: 'Learn More →', href: '../contact-us/' }
+      ],
+      featureBanner: {
+        bgImageUrl: 'images/a-collection-of-iconic-moments-and-landscapes-experienced-during-the-langtang-valley-trek.webp',
+        eyebrow: `TAILORED ${cleanName.toUpperCase()} EXPEDITIONS`,
+        heading: `Plan Your ${cleanName} Adventure With Local Experts`,
+        body: `Design a custom ${cleanName} itinerary matching your travel dates, pace, and lodge preferences.`,
+        ctaText: 'Build Custom Itinerary',
+        pillars: [
+          { title: '100% Custom Pacing', desc: 'Private departures tailored to your schedule.' },
+          { title: 'Certified Local Guides', desc: 'Wilderness First Aid trained regional leaders.' },
+          { title: 'All Permits Handled', desc: 'Zero paperwork hassle in Kathmandu.' }
+        ]
+      },
+      faqSection: {
+        heading: `${cleanName} Trekking FAQs`,
+        plannerHeading: `Ready to Plan ${cleanName}?`,
+        plannerBody: `Speak directly with our Kathmandu trekking specialists for custom dates and group pricing.`,
+        plannerCtaText: 'Inquire Now'
+      },
+      faqJson: [
+        {
+          question: `When is the best time to trek in ${cleanName}?`,
+          answer: `Autumn (September to November) and Spring (March to May) deliver the clearest mountain visibility and mildest daytime trail weather in ${cleanName}.`
+        },
+        {
+          question: `What fitness level is needed for ${cleanName}?`,
+          answer: 'Good cardiovascular stamina for 5 to 6 hours of steady daily hiking on mountain trails is ideal, supported by gradual acclimatization days.'
+        },
+        {
+          question: `Do you arrange all permits and transfers for ${cleanName}?`,
+          answer: 'Yes. Igloo Himalaya Treks handles every national park, conservation, and regional trail permit along with ground transfers and licensed guides.'
+        }
+      ],
+      otherRegionsSection: {
+        heading: 'Explore Other Himalayan Regions',
+        links: [
+          { name: 'Everest Region', href: '../everest-region-treks/' },
+          { name: 'Annapurna Region', href: '../annapurna-region-treks/' },
+          { name: 'Langtang Region', href: '../langtang-region-treks/' },
+          { name: 'Manaslu Region', href: '../manaslu-region-treks/' }
+        ]
+      },
+      inquiryModal: {
+        title: `Plan Your ${cleanName} Trek`,
+        subtitle: 'Tell us your preferred travel month and group size for a tailored itinerary within 2–4 hours.'
+      }
+    };
+  }
+
   function openCreateDestModal() {
     const modal = document.getElementById('phase2-modal');
     const modalPanel = modal.querySelector('.modal-panel');
@@ -230,44 +411,93 @@ export async function renderDestinationsModule(container, { hasPerm }) {
     document.getElementById('phase2-modal-body').innerHTML = `
       <form id="dest-create-form" class="stack-form">
         <div class="form-row-3">
-          <div class="form-field"><label>Name *</label><input id="dest-new-name" type="text" placeholder="Everest Region" required></div>
-          <div class="form-field"><label>Slug *</label><input id="dest-new-slug" type="text" placeholder="everest-region-treks" required></div>
-          <div class="form-field"><label>Region Key *</label><input id="dest-new-key" type="text" placeholder="everest" required></div>
+          <div class="form-field"><label>Name *</label><input id="dest-new-name" type="text" placeholder="e.g. Ruby Valley Region" required></div>
+          <div class="form-field"><label>Slug *</label><input id="dest-new-slug" type="text" placeholder="ruby-valley-region-treks" required></div>
+          <div class="form-field"><label>Region Key *</label><input id="dest-new-key" type="text" placeholder="ruby-valley" required></div>
         </div>
-        <div class="form-row-2">
-          <div class="form-field"><label>Tagline</label><input id="dest-new-tagline" type="text"></div>
+        <div class="form-row-3">
+          <div class="form-field"><label>Tagline</label><input id="dest-new-tagline" type="text" placeholder="Hidden cultural trails &amp; Ganesh vistas"></div>
           <div class="form-field"><label>Display Order</label><input id="dest-new-order" type="number" value="0"></div>
+          <div class="form-field">
+            <label>Status</label>
+            <select id="dest-new-status" ${!canPublish ? 'disabled' : ''}>
+              ${canPublish ? '<option value="PUBLISHED" selected>PUBLISHED (Create Live Page)</option>' : ''}
+              <option value="DRAFT" ${!canPublish ? 'selected' : ''}>DRAFT</option>
+              <option value="REVIEW">REVIEW</option>
+            </select>
+          </div>
         </div>
-        <div class="form-field"><label>Summary</label><textarea id="dest-new-summary" rows="3"></textarea></div>
+        <div class="form-field"><label>Summary</label><textarea id="dest-new-summary" rows="3" placeholder="Compelling overview of this Himalayan trekking region..."></textarea></div>
         <div id="dest-create-err" class="alert alert-error hidden"></div>
-        <div class="modal-actions"><button type="submit" class="btn btn-primary btn-sm">Create Destination</button></div>
+        <div class="modal-actions">
+          <button type="submit" id="dest-create-submit-btn" class="btn btn-primary btn-sm">Create Destination</button>
+        </div>
       </form>
     `;
     modal.classList.remove('hidden');
+
+    const nameEl = document.getElementById('dest-new-name');
+    const slugEl = document.getElementById('dest-new-slug');
+    const keyEl = document.getElementById('dest-new-key');
+    let slugEdited = false;
+    let keyEdited = false;
+    slugEl?.addEventListener('input', () => { slugEdited = true; });
+    keyEl?.addEventListener('input', () => { keyEdited = true; });
+    nameEl?.addEventListener('input', () => {
+      const base = nameEl.value.toLowerCase().trim().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
+      const cleanKey = base.replace(/-region(-treks)?$/, '') || base;
+      if (!keyEdited && keyEl) keyEl.value = cleanKey;
+      if (!slugEdited && slugEl) slugEl.value = base ? (base.endsWith('-treks') ? base : `${base}-treks`) : '';
+    });
 
     document.getElementById('dest-create-form').addEventListener('submit', async (e) => {
       e.preventDefault();
       const errEl = document.getElementById('dest-create-err');
       errEl.classList.add('hidden');
+      const submitBtn = document.getElementById('dest-create-submit-btn');
+      if (submitBtn) submitBtn.disabled = true;
       try {
-        await apiRequest('/admin/destinations', {
+        const nameVal = document.getElementById('dest-new-name').value.trim();
+        const slugVal = document.getElementById('dest-new-slug').value.trim();
+        const keyVal = document.getElementById('dest-new-key').value.trim();
+        const taglineVal = document.getElementById('dest-new-tagline').value.trim() || null;
+        const summaryVal = document.getElementById('dest-new-summary').value.trim() || null;
+        const statusVal = document.getElementById('dest-new-status')?.value || 'DRAFT';
+        const starter = buildDefaultDestinationSections({
+          name: nameVal,
+          slug: slugVal,
+          tagline: taglineVal,
+          summary: summaryVal
+        });
+        const { faqJson, seo, ...sectionsJson } = starter;
+
+        const res = await apiRequest('/admin/destinations', {
           method: 'POST',
           body: {
-            name: document.getElementById('dest-new-name').value.trim(),
-            slug: document.getElementById('dest-new-slug').value.trim(),
-            regionKey: document.getElementById('dest-new-key').value.trim(),
-            tagline: document.getElementById('dest-new-tagline').value.trim() || null,
-            summary: document.getElementById('dest-new-summary').value.trim() || null,
+            name: nameVal,
+            slug: slugVal,
+            regionKey: keyVal,
+            tagline: taglineVal,
+            summary: summaryVal,
             displayOrder: Number(document.getElementById('dest-new-order').value) || 0,
-            status: 'DRAFT'
+            status: statusVal,
+            permitInfoJson: sectionsJson,
+            faqJson,
+            seo
           }
         });
         modal.classList.add('hidden');
-        showToast('Destination region created.', 'success');
+        if (res && res.publishedRoute) {
+          showToast(`Created & published ${res.publishedRoute}`, 'success', { href: res.publishedRoute, label: 'View Live ↗' });
+        } else {
+          showToast('Destination region created.', 'success');
+        }
         draw();
       } catch (err) {
         errEl.textContent = err.message;
         errEl.classList.remove('hidden');
+      } finally {
+        if (submitBtn) submitBtn.disabled = false;
       }
     });
   }
@@ -1124,7 +1354,7 @@ export async function renderDestinationsModule(container, { hasPerm }) {
                     <td><span class="status-pill ${d.status === 'PUBLISHED' ? 'status-active' : 'status-warn'}">${escapeHtml(d.status)}</span></td>
                     <td style="display:flex; gap:6px; flex-wrap:wrap;">
                       ${canWrite ? `<button type="button" class="btn btn-outline btn-sm dest-edit-btn" data-id="${d.id}">Edit Hub</button>` : ''}
-                      ${canPublish && d.hasLiveHtml ? `<button type="button" class="btn btn-outline btn-sm dest-sync-btn" data-id="${d.id}">Sync HTML</button>` : ''}
+                      ${canPublish ? `<button type="button" class="btn btn-outline btn-sm dest-sync-btn" data-id="${d.id}">Sync HTML</button>` : ''}
                       ${d.hasLiveHtml ? `<a href="/${escapeHtml(d.slug)}/" target="_blank" rel="noopener" class="btn btn-outline btn-sm">View &#8599;</a>` : ''}
                     </td>
                   </tr>
@@ -1150,7 +1380,8 @@ export async function renderDestinationsModule(container, { hasPerm }) {
           b.textContent = 'Syncing...';
           try {
             const res = await apiRequest(`/admin/publish/destination/${id}`, { method: 'POST' });
-            showToast(`Synced live HTML to ${res.route}`, 'success');
+            showToast(`Synced live HTML to ${res.route}`, 'success', { href: res.route, label: 'View Live ↗' });
+            draw();
           } catch (err) {
             showToast(err.message, 'error');
           } finally {

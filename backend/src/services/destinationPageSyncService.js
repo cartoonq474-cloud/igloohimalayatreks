@@ -812,6 +812,7 @@ function syncDestinationHtml(rawHtml, dest) {
           touched = true;
         }
         if (node['@type'] === 'ItemList' && s.treksSection && Array.isArray(s.treksSection.cards) && s.treksSection.cards.length > 0) {
+          if (dest.name) node.name = `${dest.name} Trekking Packages`;
           node.numberOfItems = s.treksSection.cards.length;
           node.itemListElement = s.treksSection.cards.map((c, idx) => {
             const cleanHref = String(c.href || '').replace(/^(\.\.\/)+/, '').replace(/^\/+/, '');
@@ -825,6 +826,7 @@ function syncDestinationHtml(rawHtml, dest) {
           touched = true;
         }
         if (node['@type'] === 'FAQPage' && Array.isArray(faqsList) && faqsList.length > 0) {
+          if (canonical) node['@id'] = `${canonical}#faq`;
           node.mainEntity = faqsList.map((f) => ({
             '@type': 'Question',
             name: f.question,

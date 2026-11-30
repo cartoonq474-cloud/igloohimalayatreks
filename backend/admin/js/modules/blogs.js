@@ -191,6 +191,50 @@ export async function renderBlogsModule(container, { hasPerm }) {
     const sectionsList = Array.isArray(post && post.sectionsJson) && post.sectionsJson.length > 0
       ? post.sectionsJson
       : [{ id: 'intro', h2: 'Introduction', content: '' }];
+    const faqsList = Array.isArray(post && post.faqJson)
+      ? post.faqJson.map((f) => ({
+          category: f && f.category ? String(f.category).toLowerCase() : '',
+          q: String((f && (f.q || f.question)) || '').trim(),
+          a: String((f && (f.a || f.answer || f.answerHtml)) || '').trim()
+        })).filter((f) => f.q || f.a)
+      : [];
+
+    const BLOG_FAQ_CATS = [
+      { id: '', label: 'Auto-Categorize (by keywords)' },
+      { id: 'general', label: 'General & Planning' },
+      { id: 'difficulty', label: 'Difficulty & Fitness' },
+      { id: 'safety', label: 'Altitude & Safety' },
+      { id: 'logistics', label: 'Permits, Cost & Logistics' },
+      { id: 'teahouse', label: 'Teahouse, Food & Gear' }
+    ];
+
+    const renderBlogFaqRowHtml = (f = {}, idx = 0) => `
+      <div class="pkg-repeater-card" data-blog-faq-row>
+        <div class="pkg-repeater-head">
+          <span class="pkg-repeater-title" data-blog-faq-num>FAQ #${idx + 1}</span>
+          <div style="display:flex; gap:6px; align-items:center;">
+            <button type="button" class="admin-itin-mini-btn blog-faq-up" title="Move Up">&uarr;</button>
+            <button type="button" class="admin-itin-mini-btn blog-faq-down" title="Move Down">&darr;</button>
+            <button type="button" class="admin-itin-mini-btn danger blog-faq-remove" title="Remove FAQ">Remove</button>
+          </div>
+        </div>
+        <div class="form-row-2">
+          <div class="form-field">
+            <label>Category</label>
+            <select data-k="category">
+              ${BLOG_FAQ_CATS.map((c) => `<option value="${escapeHtml(c.id)}" ${f.category === c.id ? 'selected' : ''}>${escapeHtml(c.label)}</option>`).join('')}
+            </select>
+          </div>
+          <div class="form-field">
+            <label>Question *</label>
+            <input type="text" data-k="q" value="${escapeHtml(f.q || '')}" placeholder="e.g. What permits are required for Manaslu Valley?">
+          </div>
+        </div>
+        <div class="form-field" style="margin-top:8px;">
+          <label>Answer *</label>
+          <textarea data-k="a" rows="3" placeholder="Write a clear, helpful answer...">${escapeHtml(f.a || '')}</textarea>
+        </div>
+      </div>`;
 
     const heroMediaUrl = post && post.heroMedia ? (post.heroMedia.legacyLocalPath || post.heroMedia.secureUrl || '') : '';
     const heroMediaAlt = (post && post.heroMedia && post.heroMedia.altText) || '';
@@ -347,7 +391,29 @@ export async function renderBlogsModule(container, { hasPerm }) {
           <div id="blog-main-editor"></div>
         </div>
 
-        <!-- Card 4: SEO & OpenGraph -->
+        <!-- Card 4: Categorized FAQ Section (Mirrors .faq-layout-container & FAQPage JSON-LD) -->
+        <div class="admin-section-card">
+          <div class="pkg-section-head" style="margin-bottom:10px;">
+            <div>
+              <div class="admin-itin-title-wrap">
+                <h4>
+                  Frequently Asked Questions (FAQs)
+                  <span class="admin-itin-count-pill" id="blog-faq-count-pill">${faqsList.length} ${faqsList.length === 1 ? 'FAQ' : 'FAQs'}</span>
+                </h4>
+              </div>
+              <small style="color:#64748B;">Renders the categorized FAQ accordion &amp; Google <code>FAQPage</code> JSON-LD structured data on the live article.</small>
+            </div>
+            <button type="button" id="blog-add-faq-btn" class="btn btn-primary btn-sm">+ Add FAQ</button>
+          </div>
+          <div id="blog-faqs-empty" class="admin-itin-empty-card ${faqsList.length > 0 ? 'hidden' : ''}" style="padding:18px;">
+            <p style="margin:0 0 10px;">No FAQs added yet. Click <strong>+ Add FAQ</strong> to include an interactive categorized FAQ section.</p>
+          </div>
+          <div id="blog-faqs-list" class="pkg-repeater-list">
+            ${faqsList.map((f, idx) => renderBlogFaqRowHtml(f, idx)).join('')}
+          </div>
+        </div>
+
+        <!-- Card 5: SEO & OpenGraph -->
         <div class="admin-section-card">
           <div class="pkg-section-head" style="margin-bottom:10px;">
             <div class="admin-itin-title-wrap">
@@ -402,10 +468,17 @@ export async function renderBlogsModule(container, { hasPerm }) {
 
       const rawBodyHtml = mainEditorHost ? getRichEditorHtml(mainEditorHost) : initialUnifiedHtml;
       const parsedSections = parseUnifiedHtmlToSections(rawBodyHtml);
+      const faqRows = Array.from(document.querySelectorAll('#blog-faqs-list [data-blog-faq-row]'));
+      const activeFaqsCount = faqRows.filter((row) => row.querySelector('[data-k="q"]')?.value.trim() && row.querySelector('[data-k="a"]')?.value.trim()).length;
       const headingSections = parsedSections.filter((s) => s.h2);
+      const hasFaqInToc = headingSections.some((s) => /frequently asked|\bfaq\b/i.test(s.h2));
+      const tocDisplay = activeFaqsCount > 0 && !hasFaqInToc
+        ? [...headingSections, { h2: 'Frequently Asked Questions' }]
+        : headingSections;
 
       const plainBody = rawBodyHtml.replace(/<[^>]+>/g, ' ');
-      const wordCount = `${leadVal} ${plainBody}`.trim().split(/\s+/).filter(Boolean).length;
+      const faqWords = faqRows.map((row) => `${row.querySelector('[data-k="q"]')?.value || ''} ${row.querySelector('[data-k="a"]')?.value || ''}`).join(' ');
+      const wordCount = `${leadVal} ${plainBody} ${faqWords}`.trim().split(/\s+/).filter(Boolean).length;
       const overrideMins = Number(document.getElementById('blog-readmins')?.value || 0);
       const readMins = overrideMins > 0 ? overrideMins : Math.max(1, Math.ceil(wordCount / 220));
 
@@ -420,11 +493,17 @@ export async function renderBlogsModule(container, { hasPerm }) {
       setTxt('blog-prev-readtime', `${readMins} min read`);
       setTxt('blog-prev-wordpill', `${wordCount.toLocaleString()} words`);
       setTxt('blog-sec-count-pill', `${parsedSections.length} ${parsedSections.length === 1 ? 'Section' : 'Sections'}`);
+      setTxt('blog-faq-count-pill', `${faqRows.length} ${faqRows.length === 1 ? 'FAQ' : 'FAQs'}`);
+      document.getElementById('blog-faqs-empty')?.classList.toggle('hidden', faqRows.length > 0);
+      faqRows.forEach((row, idx) => {
+        const lbl = row.querySelector('[data-blog-faq-num]');
+        if (lbl) lbl.textContent = `FAQ #${idx + 1}`;
+      });
 
       const tocStrip = document.getElementById('blog-toc-strip');
       if (tocStrip) {
-        tocStrip.innerHTML = headingSections.length > 0
-          ? `<span style="font-weight:700; color:#64748B;">Detected TOC:</span> ${headingSections.map((s, idx) => `<span class="admin-blog-toc-pill"><b>${String(idx + 1).padStart(2, '0')}</b> ${escapeHtml(s.h2)}</span>`).join('')}`
+        tocStrip.innerHTML = tocDisplay.length > 0
+          ? `<span style="font-weight:700; color:#64748B;">Detected TOC:</span> ${tocDisplay.map((s, idx) => `<span class="admin-blog-toc-pill"><b>${String(idx + 1).padStart(2, '0')}</b> ${escapeHtml(s.h2)}</span>`).join('')}`
           : '<span style="color:#64748B;">Tip: Use <strong>Heading 2</strong> inside the editor to auto-generate Table of Contents sections, or paste directly with headings included.</span>';
       }
 
@@ -475,6 +554,40 @@ export async function renderBlogsModule(container, { hasPerm }) {
     });
     document.getElementById('blog-pick-hero-media')?.addEventListener('click', attachBlogMediaPicker);
 
+    const faqsListEl = document.getElementById('blog-faqs-list');
+    document.getElementById('blog-add-faq-btn')?.addEventListener('click', () => {
+      if (!faqsListEl) return;
+      const nextIdx = faqsListEl.querySelectorAll('[data-blog-faq-row]').length;
+      faqsListEl.insertAdjacentHTML('beforeend', renderBlogFaqRowHtml({}, nextIdx));
+      syncArticleHeaderPreview();
+      faqsListEl.lastElementChild?.querySelector('[data-k="q"]')?.focus();
+    });
+    faqsListEl?.addEventListener('click', (e) => {
+      const rem = e.target.closest('.blog-faq-remove');
+      if (rem) {
+        rem.closest('[data-blog-faq-row]')?.remove();
+        syncArticleHeaderPreview();
+        return;
+      }
+      const up = e.target.closest('.blog-faq-up');
+      if (up) {
+        const row = up.closest('[data-blog-faq-row]');
+        if (row && row.previousElementSibling) {
+          row.parentNode.insertBefore(row, row.previousElementSibling);
+          syncArticleHeaderPreview();
+        }
+        return;
+      }
+      const down = e.target.closest('.blog-faq-down');
+      if (down) {
+        const row = down.closest('[data-blog-faq-row]');
+        if (row && row.nextElementSibling) {
+          row.parentNode.insertBefore(row.nextElementSibling, row);
+          syncArticleHeaderPreview();
+        }
+      }
+    });
+
     const closeModal = () => {
       if (modalPanel) modalPanel.classList.remove('modal-panel-xl');
       modal.classList.add('hidden');
@@ -492,6 +605,11 @@ export async function renderBlogsModule(container, { hasPerm }) {
       try {
         const rawBodyHtml = mainEditorHost ? getRichEditorHtml(mainEditorHost) : '';
         const sectionsJson = parseUnifiedHtmlToSections(rawBodyHtml);
+        const faqJson = Array.from(document.querySelectorAll('#blog-faqs-list [data-blog-faq-row]')).map((row) => ({
+          category: row.querySelector('[data-k="category"]')?.value || '',
+          q: row.querySelector('[data-k="q"]')?.value.trim() || '',
+          a: row.querySelector('[data-k="a"]')?.value.trim() || ''
+        })).filter((f) => f.q && f.a);
         const catId = document.getElementById('blog-cat').value;
         const authId = document.getElementById('blog-author').value;
         const heroMediaIdVal = document.getElementById('blog-hero-media-id')?.value;
@@ -518,6 +636,7 @@ export async function renderBlogsModule(container, { hasPerm }) {
           ...(readMinsVal > 0 ? { readingMinutes: readMinsVal } : {}),
           status: document.getElementById('blog-status').value,
           sectionsJson,
+          faqJson,
           seo: {
             metaTitle: document.getElementById('blog-title').value.trim(),
             metaDescription: document.getElementById('blog-seo-desc')?.value.trim() || null,
@@ -547,9 +666,14 @@ export async function renderBlogsModule(container, { hasPerm }) {
     if (delBtn) {
       delBtn.addEventListener('click', async () => {
         if (!confirm(`Delete "${post.h1}"?`)) return;
-        await apiRequest(`/admin/blogs/${post.id}`, { method: 'DELETE' });
-        closeModal();
-        draw();
+        try {
+          await apiRequest(`/admin/blogs/${post.id}`, { method: 'DELETE' });
+          closeModal();
+          showToast(`Deleted "${post.h1}"`, 'success');
+          draw();
+        } catch (err) {
+          showToast(err.message, 'error');
+        }
       });
     }
   }

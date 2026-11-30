@@ -1263,8 +1263,12 @@ export function renderWeatherChart(containerId) {
   const maxVal = Math.max(...allVals) + 5;
   const minVal = Math.min(...allVals) - 5;
 
-  const getX = (index) => paddingLeft + (index / (points.length - 1)) * (width - paddingLeft - paddingRight);
-  const getY = (val) => height - paddingBottom - ((val - minVal) / (maxVal - minVal)) * (height - paddingTop - paddingBottom);
+  const getX = (index) => points.length <= 1
+    ? paddingLeft + (width - paddingLeft - paddingRight) / 2
+    : paddingLeft + (index / (points.length - 1)) * (width - paddingLeft - paddingRight);
+  const getY = (val) => maxVal === minVal
+    ? (height - paddingBottom + paddingTop) / 2
+    : height - paddingBottom - ((val - minVal) / (maxVal - minVal)) * (height - paddingTop - paddingBottom);
 
   // Generate Splines and Range Areas
   let pathHTML = "";

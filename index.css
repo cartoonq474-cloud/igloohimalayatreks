@@ -23097,13 +23097,80 @@ p[itemprop="description"] {
 }
 
 .itinerary-description img {
-  max-width: 100%;
+  width: 100%;
   height: auto;
-  max-height: 360px;
+  max-height: 380px;
   object-fit: cover;
-  border-radius: 10px;
-  margin: 12px 0;
+  border-radius: 12px;
+  border: 1px solid #E2E8F0;
+  margin: 14px 0;
   display: block;
+}
+
+.itinerary-card .itinerary-description {
+  margin-bottom: 4px;
+}
+
+.itinerary-description figure {
+  margin: 14px 0 0;
+  padding: 0;
+}
+
+.itinerary-description figure:has(> img + img),
+.itinerary-description p:has(> img + img),
+.itinerary-photos-grid.itinerary-photos-grid--auto {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 12px;
+  margin: 14px 0 0;
+}
+
+.itinerary-description figure:has(> img + img) > img,
+.itinerary-description p:has(> img + img) > img,
+.itinerary-description .itinerary-photo-wrapper img {
+  width: 100%;
+  height: 100%;
+  max-height: none;
+  margin: 0;
+  border-radius: 0;
+  border: 0;
+  object-fit: cover;
+}
+
+.itinerary-description figure:has(> img + img) > img,
+.itinerary-description p:has(> img + img) > img {
+  aspect-ratio: 4 / 3;
+  border-radius: 12px;
+  border: 1px solid #E2E8F0;
+}
+
+.itinerary-single-figure {
+  margin: 14px 0 0;
+  max-width: 260px;
+  border-radius: 12px;
+  overflow: hidden;
+  border: 1px solid #E2E8F0;
+  aspect-ratio: 4 / 3;
+  max-height: 200px;
+}
+
+.itinerary-description .itinerary-single-figure img {
+  width: 100%;
+  height: 100%;
+  max-height: none;
+  margin: 0;
+  border-radius: 0;
+  border: 0;
+  object-fit: cover;
+}
+
+.itinerary-description > p:empty,
+.itinerary-description > p:has(> br:only-child) {
+  display: none;
+}
+
+.itinerary-description > *:last-child {
+  margin-bottom: 0;
 }
 
 select.inq-select {
@@ -23135,6 +23202,17 @@ select.inq-select {
   }
   .you-might-like-section .yml-header {
     margin-bottom: 24px;
+  }
+  .itinerary-description figure:has(> img + img),
+  .itinerary-description p:has(> img + img),
+  .itinerary-photos-grid.itinerary-photos-grid--auto {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+  }
+  .itinerary-single-figure {
+    max-width: 240px;
+    aspect-ratio: 4 / 3;
+    max-height: 185px;
   }
 }
 
