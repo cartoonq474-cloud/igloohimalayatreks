@@ -11,6 +11,29 @@
 (function () {
   'use strict';
 
+  const currentScriptSrc = (document.currentScript && document.currentScript.src) ? document.currentScript.src : '';
+  const jsDirUrl = currentScriptSrc ? currentScriptSrc.replace(/[^/]*$/, '') : '/js/';
+  let jspdfLoadPromise = null;
+
+  function ensureJsPDF() {
+    if ((window.jspdf && window.jspdf.jsPDF) || window.jsPDF) {
+      return Promise.resolve();
+    }
+    if (jspdfLoadPromise) return jspdfLoadPromise;
+    jspdfLoadPromise = new Promise((resolve, reject) => {
+      const s = document.createElement('script');
+      s.src = jsDirUrl + 'jspdf.umd.min.js';
+      s.async = true;
+      s.onload = () => resolve();
+      s.onerror = () => {
+        jspdfLoadPromise = null;
+        reject(new Error('Failed to load jsPDF library.'));
+      };
+      document.head.appendChild(s);
+    });
+    return jspdfLoadPromise;
+  }
+
   function cleanText(str) {
     if (!str) return '';
     return str
@@ -844,6 +867,7 @@
 
     setTimeout(async () => {
       try {
+        await ensureJsPDF();
         const data = extractPackageData();
         const doc = generateMasterItineraryPDF(data);
         const filename = `${data.slug}-Expedition-Dossier-Igloo-Himalaya-Treks.pdf`;

@@ -1,7 +1,10 @@
 // Mega Menu Tab Switching Logic
 document.addEventListener('DOMContentLoaded', () => {
+  if (window.__megaMenuInitialized) return;
   const sidebarItems = document.querySelectorAll('.mega-sidebar-item');
   const tabContents = document.querySelectorAll('.mega-tab-content');
+  if (!sidebarItems.length || !tabContents.length) return;
+  window.__megaMenuInitialized = true;
 
   sidebarItems.forEach(item => {
     // Switch tab on hover or click

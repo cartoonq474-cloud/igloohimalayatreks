@@ -2,6 +2,7 @@ const http = require('http');
 const fs = require('fs');
 const path = require('path');
 const os = require('os');
+const zlib = require('zlib');
 const { exec } = require('child_process');
 
 const ROOT = path.resolve(__dirname, '..');
@@ -157,19 +158,36 @@ const server = http.createServer((req, res) => {
     return;
   }
 
-  res.writeHead(200, {
+  const compressTypes = new Set(['.html', '.css', '.js', '.mjs', '.json', '.svg', '.xml', '.txt']);
+  const acceptEncoding = String(req.headers['accept-encoding'] || '');
+  const useGzip = compressTypes.has(ext) && /\bgzip\b/i.test(acceptEncoding);
+
+  const headers = {
     'Content-Type': contentType,
-    'Content-Length': stat.size,
     'Cache-Control': 'no-cache',
     'Accept-Ranges': 'bytes'
-  });
+  };
+
+  if (useGzip) {
+    headers['Content-Encoding'] = 'gzip';
+    headers['Vary'] = 'Accept-Encoding';
+  } else {
+    headers['Content-Length'] = stat.size;
+  }
+
+  res.writeHead(200, headers);
 
   if (req.method === 'HEAD') {
     res.end();
     return;
   }
 
-  fs.createReadStream(filePath).pipe(res);
+  const stream = fs.createReadStream(filePath);
+  if (useGzip) {
+    stream.pipe(zlib.createGzip()).pipe(res);
+  } else {
+    stream.pipe(res);
+  }
 });
 
 function getNetworkAddress() {

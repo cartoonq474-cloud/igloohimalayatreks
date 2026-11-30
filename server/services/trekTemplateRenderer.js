@@ -398,188 +398,8 @@ function buildDefaultDepartures(priceNum) {
   ];
 }
 
-function buildInqModalHtml(fullDisplayTitle, whatsappDigits, recommendedPackages) {
-  const pkgOptions = (recommendedPackages || [])
-    .map((p) => {
-      const label = `${p.title} — ${p.durationDays} ${p.durationDays === 1 ? 'Day' : 'Days'}`;
-      return `<option value="${escapeHtml(label)}" data-slug="${escapeHtml(p.slug)}">${escapeHtml(label)}</option>`;
-    })
-    .join('');
-
-  return `<div id="inquiry-modal" class="modal-overlay" style="display: none;">
-    <div class="modal-card inq-modal-card" role="dialog" aria-modal="true" aria-labelledby="modal-trek-title">
-      <button id="modal-close-btn" class="modal-close" aria-label="Close Inquiry Modal" type="button">&times;</button>
-      <div class="inq-modal-header">
-        <span class="inq-brand-badge">
-          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m8 3 4 8 5-5 5 15H2L8 3z"/></svg>
-          OFFICIAL HIMALAYAN EXPEDITION INQUIRY
-        </span>
-        <h3 id="modal-trek-title" class="inq-modal-title">Book or Inquire About Your Trek</h3>
-        <p class="inq-modal-subtitle">Receive a confirmed price quote, customized day-by-day route plan, and gear checklist within <strong>2–4 hours</strong> from our senior Sherpa team in Kathmandu.</p>
-        <div class="inq-selected-trip-wrap" id="inq-trip-badge-wrap">
-          <div class="inq-trip-chip">
-            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="#1A96C8" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 10c0 6-8 12-8 12s-8-6-8-12a8 8 0 0 1 16 0Z"/><circle cx="12" cy="10" r="3"/></svg>
-            <span id="inq-badge-trek-name">${escapeHtml(fullDisplayTitle)}</span>
-          </div>
-          <span class="inq-departure-tag" id="inq-departure-tag" style="display: none;"></span>
-        </div>
-      </div>
-
-      <form id="custom-inquiry-form" class="inq-form" action="https://formsubmit.co/info@igloohimalayatreks.com" method="POST" novalidate>
-        <input type="hidden" name="_captcha" value="false">
-        <input type="hidden" name="_template" value="table">
-        <input type="hidden" name="_autoresponse" value="Namaste from Igloo Himalaya Treks! Thank you for inquiring. Our Senior Sherpa Expedition Team is preparing your personalized itinerary and confirmed quotation, and will reach out within 2–4 hours.">
-        <input type="hidden" id="inq-hidden-trek" name="trekTitle" value="${escapeHtml(fullDisplayTitle)}">
-        <input type="hidden" id="inq-hidden-departure" name="departureDate" value="">
-
-        <div class="inq-section-title">
-          <span class="inq-step-badge">1</span>
-          <span>Expedition &amp; Travel Dates</span>
-        </div>
-
-        <div class="inq-field-group full-width">
-          <label class="inq-field-label" for="inq-package">
-            <span>Select Trek / Package <span class="required">*</span></span>
-            <span class="hint">Tailored Himalayan Routes</span>
-          </label>
-          <div class="inq-input-wrap">
-            <svg class="inq-input-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m8 3 4 8 5-5 5 15H2L8 3z"/></svg>
-            <select id="inq-package" name="package" class="inq-select" required>
-              <option value="${escapeHtml(fullDisplayTitle)}" selected>${escapeHtml(fullDisplayTitle)}</option>
-              ${pkgOptions}
-              <option value="Tailor-Made Custom Himalayan Itinerary">Tailor-Made Custom Himalayan Itinerary</option>
-            </select>
-          </div>
-          <span class="inq-error-msg" id="inq-package-error">Please select your preferred trek or package</span>
-        </div>
-
-        <div class="inq-form-grid">
-          <div class="inq-field-group">
-            <label class="inq-field-label" for="inq-start-date">
-              <span>Target Start Date / Month</span>
-              <span class="hint">Approximate is fine</span>
-            </label>
-            <div class="inq-input-wrap">
-              <svg class="inq-input-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="18" rx="2" ry="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>
-              <input type="text" id="inq-start-date" name="startDate" class="inq-input" placeholder="e.g. October 2026 or Spring 2027">
-            </div>
-          </div>
-          <div class="inq-field-group">
-            <label class="inq-field-label" for="inq-season">
-              <span>Preferred Season / Year</span>
-              <span class="hint">Weather window</span>
-            </label>
-            <div class="inq-input-wrap">
-              <svg class="inq-input-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2"/><path d="M12 20v2"/><path d="M2 12h2"/><path d="M20 12h2"/></svg>
-              <select id="inq-season" name="season" class="inq-select">
-                <option value="Autumn 2026 (Sep–Nov) — Best Visibility" selected>Autumn 2026 (Sep–Nov) — Best Visibility</option>
-                <option value="Spring 2027 (Mar–May) — Wildflowers &amp; Warm">Spring 2027 (Mar–May) — Wildflowers &amp; Warm</option>
-                <option value="Winter (Dec–Feb) — Quiet Trails">Winter (Dec–Feb) — Quiet Trails</option>
-                <option value="Flexible / Dates Not Fixed Yet">Flexible / Dates Not Fixed Yet</option>
-              </select>
-            </div>
-          </div>
-        </div>
-
-        <div class="inq-section-title">
-          <span class="inq-step-badge">2</span>
-          <span>Lead Traveller &amp; Contact Details</span>
-        </div>
-
-        <div class="inq-form-grid">
-          <div class="inq-field-group">
-            <label class="inq-field-label" for="inq-name"><span>Full Name <span class="required">*</span></span></label>
-            <div class="inq-input-wrap">
-              <svg class="inq-input-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>
-              <input type="text" id="inq-name" name="name" autocomplete="name" class="inq-input" placeholder="e.g. Sarah Jenkins" required>
-            </div>
-            <span class="inq-error-msg" id="inq-name-error">Please enter your full name</span>
-          </div>
-          <div class="inq-field-group">
-            <label class="inq-field-label" for="inq-email"><span>Email Address <span class="required">*</span></span></label>
-            <div class="inq-input-wrap">
-              <svg class="inq-input-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect width="20" height="16" x="2" y="4" rx="2"/><path d="m22 7-8.97 5.7a1.94 1.94 0 0 1-2.06 0L2 7"/></svg>
-              <input type="email" id="inq-email" name="email" autocomplete="email" class="inq-input" placeholder="sarah@example.com" required>
-            </div>
-            <span class="inq-error-msg" id="inq-email-error">Please enter a valid email address</span>
-          </div>
-        </div>
-
-        <div class="inq-form-grid">
-          <div class="inq-field-group">
-            <label class="inq-field-label" for="inq-phone">
-              <span>WhatsApp / Phone <span class="required">*</span></span>
-              <span class="hint">For instant quote &amp; PDF</span>
-            </label>
-            <div class="inq-input-wrap">
-              <svg class="inq-input-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72 12.84 12.84 0 0 0 .7 2.81 2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45 12.84 12.84 0 0 0 2.81.7A2 2 0 0 1 22 16.92z"/></svg>
-              <input type="tel" id="inq-phone" name="phone" autocomplete="tel" class="inq-input" placeholder="+1 (555) 000-0000" required>
-            </div>
-            <span class="inq-error-msg" id="inq-phone-error">Please enter a valid contact phone number</span>
-          </div>
-          <div class="inq-field-group">
-            <label class="inq-field-label" for="inq-trekkers">
-              <span>Number of Travellers</span>
-              <span class="hint">Group discounts</span>
-            </label>
-            <div class="inq-input-wrap">
-              <svg class="inq-input-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/></svg>
-              <select id="inq-trekkers" name="trekkers" class="inq-select">
-                <option value="1">1 Person (Solo Traveller)</option>
-                <option value="2" selected>2 Persons (Most Popular)</option>
-                <option value="3-4">3–4 Persons (Small Group)</option>
-                <option value="5-9">5–9 Persons (Group Discount)</option>
-                <option value="10+">10+ Persons (Large Group Deal)</option>
-              </select>
-            </div>
-          </div>
-        </div>
-
-        <div class="inq-field-group full-width">
-          <label class="inq-field-label" for="inq-notes">
-            <span>Special Requests, Dietary Needs or Fitness Level</span>
-            <span class="hint">Optional</span>
-          </label>
-          <textarea id="inq-notes" name="notes" class="inq-textarea" rows="2" placeholder="Tell us your dietary preferences, fitness level, or questions for our Sherpa team..."></textarea>
-        </div>
-
-        <div class="inq-actions-wrap">
-          <button type="submit" id="inq-submit-btn" class="inq-submit-btn">
-            <span class="btn-text">Send Booking Inquiry &amp; Get Proposal</span>
-            <svg class="btn-arrow" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="5" y1="12" x2="19" y2="12"/><polyline points="12 5 19 12 12 19"/></svg>
-          </button>
-          <div class="inq-btn-subtext">
-            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="#10B981" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
-            <span>No payment required today &bull; 100% Free custom route plan &amp; confirmed quote</span>
-          </div>
-        </div>
-
-        <a id="inq-whatsapp-link" href="https://wa.me/${escapeHtml(whatsappDigits)}?text=${encodeURIComponent(`Hello Igloo Himalaya Treks, I would like to inquire about ${fullDisplayTitle}`)}" target="_blank" rel="noopener" class="inq-whatsapp-alt">
-          <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12.04 2c-5.46 0-9.91 4.45-9.91 9.91 0 1.75.46 3.45 1.32 4.95L2.05 22l5.25-1.38c1.45.79 3.08 1.21 4.74 1.21 5.46 0 9.91-4.45 9.91-9.91 0-2.65-1.03-5.14-2.9-7.01A9.816 9.816 0 0 0 12.04 2z"/></svg>
-          <span>Prefer instant answer? Chat with Senior Planner on WhatsApp →</span>
-        </a>
-
-        <div class="inq-trust-strip">
-          <div class="inq-trust-item">
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#1A96C8" stroke-width="2.2"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>
-            <span>2–4 Hr Response</span>
-          </div>
-          <div class="inq-trust-item">
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#10B981" stroke-width="2.2"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
-            <span>100% Guaranteed</span>
-          </div>
-          <div class="inq-trust-item">
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#F6851F" stroke-width="2.2"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg>
-            <span>Sherpa Certified</span>
-          </div>
-          <div class="inq-trust-item">
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#64748B" stroke-width="2.2"><rect width="18" height="11" x="3" y="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
-            <span>No Booking Fees</span>
-          </div>
-        </div>
-      </form>
-    </div>
-  </div>`;
+function buildInqModalHtml(_fullDisplayTitle, _whatsappDigits, _recommendedPackages) {
+  return `<div id="inquiry-modal" class="modal-overlay" style="display: none;"></div>`;
 }
 
 /**
@@ -888,8 +708,12 @@ function renderCanonicalPackageHtml(pkg, siteSetting) {
   <script type="application/ld+json">${JSON.stringify(jsonLd)}</script>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Caveat:wght@600;700&family=Inter:wght@300;400;500;600;700&family=Outfit:wght@400;500;600;700;800;900&family=Plus+Jakarta+Sans:wght@500;600;700&display=swap">
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Caveat:wght@600;700&family=Inter:wght@300;400;500;600;700&family=Outfit:wght@400;500;600;700;800;900&family=Plus+Jakarta+Sans:wght@500;600;700&display=swap" media="print" onload="this.media='all'">
+  <noscript><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Caveat:wght@600;700&family=Inter:wght@300;400;500;600;700&family=Outfit:wght@400;500;600;700;800;900&family=Plus+Jakarta+Sans:wght@500;600;700&display=swap"></noscript>
+  <link rel="preload" as="image" href="${escapeHtml(routeBadgeImg)}" fetchpriority="high">
   <link rel="stylesheet" href="${prefix}index.css?v=46">
+  <link rel="stylesheet" href="${prefix}footer.css?v=3" media="print" onload="this.media='all'">
+  <noscript><link rel="stylesheet" href="${prefix}footer.css?v=3"></noscript>
 </head>
 <body>
   <header class="main-header header-solid">
@@ -2254,11 +2078,9 @@ function renderCanonicalPackageHtml(pkg, siteSetting) {
   <script type="module" src="${prefix}js/altitude-visualizer.js?v=4"></script>
   <script type="module" src="${prefix}js/weather-visualizer.js"></script>
   <script type="module" src="${prefix}js/inquiry-modal.js"></script>
-  <script src="${prefix}js/jspdf.umd.min.js"></script>
-  <script src="${prefix}js/itinerary-pdf.js"></script>
-  <script src="${prefix}js/trek-details.js?v=12"></script>
-  <script src="${prefix}js/header-scroll.js?v=37"></script>
-  <script src="${prefix}js/mega-menu.js"></script>
+  <script defer src="${prefix}js/itinerary-pdf.js"></script>
+  <script defer src="${prefix}js/trek-details.js?v=12"></script>
+  <script defer src="${prefix}js/header-scroll.js?v=37"></script>
   <script defer src="${prefix}js/footer-interactions.js"></script>
 </body>
 </html>`;

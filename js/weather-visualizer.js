@@ -1482,7 +1482,16 @@ export function renderWeatherChart(containerId) {
 
 function initWeatherChart() {
   const wrapper = document.getElementById('weather-chart-wrapper');
-  if (wrapper) {
+  if (!wrapper) return;
+  if ('IntersectionObserver' in window) {
+    const io = new IntersectionObserver((entries) => {
+      if (entries.some(e => e.isIntersecting)) {
+        io.disconnect();
+        renderWeatherChart('weather-chart-wrapper');
+      }
+    }, { rootMargin: '600px 0px' });
+    io.observe(wrapper);
+  } else {
     renderWeatherChart('weather-chart-wrapper');
   }
 }

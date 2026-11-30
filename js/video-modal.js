@@ -1,14 +1,21 @@
 /**
-/**
  * Himalayan Video Player Modal Lightbox (Production Engine)
  * Handles video playback for hero thumbnail, "How Booking Works",
- * video review cards, testimonial story cards, and webinars.
+ * video review cards, testimonial story cards, and YouTube webinars.
  * Features smart autoplay with browser policy detection, unmuted fallback,
- * and high-visibility sound/play controls.
+ * YouTube iframe embedding, and high-visibility sound/play controls.
  */
 
 (function () {
   'use strict';
+
+  function extractYouTubeId(url) {
+    if (!url) return null;
+    const match = url.match(
+      /(?:youtube\.com\/(?:watch\?(?:.*&)?v=|embed\/|shorts\/)|youtu\.be\/)([a-zA-Z0-9_-]{11})/
+    );
+    return match ? match[1] : null;
+  }
 
   function resolveMediaUrl(relativePath) {
     if (!relativePath) return '';
@@ -17,7 +24,7 @@
     }
     // Clean relative prefixes (../../, ./, /)
     const clean = relativePath.replace(/^(\.\.\/)+/, '').replace(/^\.\//, '').replace(/^\//, '');
-    
+
     // Normalize URI encoding (decode first if already partially encoded, then re-encode safely)
     let safePath = clean;
     try {
@@ -53,10 +60,26 @@
             <video id="video-modal-player" controls playsinline webkit-playsinline preload="auto">
               Your browser does not support HTML5 video.
             </video>
+            <iframe id="video-modal-iframe" style="display: none;"
+              allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
+              allowfullscreen loading="lazy"></iframe>
           </div>
         </div>
       `;
       document.body.appendChild(modal);
+    } else if (!modal.querySelector('#video-modal-iframe')) {
+      const wrap = modal.querySelector('.video-modal-player-wrapper');
+      if (wrap) {
+        const iframe = document.createElement('iframe');
+        iframe.id = 'video-modal-iframe';
+        iframe.style.display = 'none';
+        iframe.setAttribute(
+          'allow',
+          'accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share'
+        );
+        iframe.setAttribute('allowfullscreen', '');
+        wrap.appendChild(iframe);
+      }
     }
     return modal;
   }
@@ -64,6 +87,7 @@
   function initVideoModal() {
     const modal = ensureModalDOM();
     const player = modal.querySelector('#video-modal-player');
+    const iframe = modal.querySelector('#video-modal-iframe');
     const wrapper = modal.querySelector('.video-modal-player-wrapper');
     const titleEl = modal.querySelector('#video-modal-title');
     const subEl = modal.querySelector('#video-modal-sub');
@@ -157,7 +181,7 @@
         }
       }
 
-      const finalSrc = resolveMediaUrl(rawSrc);
+      const ytId = extractYouTubeId(rawSrc);
 
       // 2. Determine Title & Subtitle
       let title = trigger.getAttribute('data-video-title') || trigger.getAttribute('data-trekker');
@@ -183,6 +207,8 @@
           const bg = trigger.style.backgroundImage;
           if (bg && bg.includes('url(')) {
             poster = bg.replace(/^url\(["']?/, '').replace(/["']?\)$/, '');
+          } else if (trigger.getAttribute('data-bg')) {
+            poster = resolveMediaUrl(trigger.getAttribute('data-bg'));
           }
         }
       }
@@ -191,8 +217,27 @@
       if (titleEl) titleEl.textContent = title;
       if (subEl) subEl.textContent = sub;
 
-      if (player) {
-        removeOverlays();
+      removeOverlays();
+
+      if (ytId && iframe) {
+        // Play via YouTube embed iframe
+        if (player) {
+          player.pause();
+          player.currentTime = 0;
+          player.src = '';
+          player.style.display = 'none';
+        }
+        iframe.title = title;
+        iframe.src = 'https://www.youtube.com/embed/' + ytId + '?autoplay=1&rel=0';
+        iframe.style.display = 'block';
+      } else if (player) {
+        if (iframe) {
+          iframe.src = '';
+          iframe.style.display = 'none';
+        }
+        player.style.display = 'block';
+
+        const finalSrc = resolveMediaUrl(rawSrc);
 
         // Clear any previous child <source> elements to prevent media ambiguity
         while (player.firstChild) {
@@ -265,6 +310,10 @@
       modal.classList.remove('active');
       modal.setAttribute('aria-hidden', 'true');
       removeOverlays();
+      if (iframe) {
+        iframe.src = '';
+        iframe.style.display = 'none';
+      }
       if (player) {
         player.pause();
         player.currentTime = 0;
@@ -272,6 +321,7 @@
           player.removeChild(player.firstChild);
         }
         player.src = '';
+        player.style.display = 'block';
       }
       document.body.style.overflow = '';
     }

@@ -1,93 +1,54 @@
 /**
- * How It Works — Carousel Controller
- * Shows 4 cards at a time on desktop, slides to reveal the 5th.
- * Responsive: 3 on tablet, 1 on mobile.
+ * How It Works — Interactive Split Stepper Controller
+ * Syncs the active right-column step with the single left-column showcase photo
+ * and floating step pill.
  */
 (function () {
   'use strict';
 
   document.addEventListener('DOMContentLoaded', function () {
-    const container = document.querySelector('.how-works-cards-grid.grid-5');
-    const track = document.querySelector('.how-works-cards-track');
-    const prevBtn = document.querySelector('.how-works-bottom-bar .prev-btn');
-    const nextBtn = document.querySelector('.how-works-bottom-bar .next-btn');
-    const progressFill = document.querySelector('.how-progress-line-fill');
+    const section = document.getElementById('how-it-works');
+    if (!section) return;
 
-    if (!container || !track || !prevBtn || !nextBtn) return;
+    const steps = section.querySelectorAll('.how-step-item');
+    const pillEl = document.getElementById('how-visual-pill');
+    const photoWrapEl = section.querySelector('.how-visual-photo-wrap');
+    const photoImgEl = document.getElementById('how-visual-photo-img');
 
-    const cards = track.querySelectorAll('.how-step-card');
-    const totalCards = cards.length;
-    const gap = 20; // matches CSS gap
-    let currentIndex = 0;
+    if (!steps.length) return;
 
-    function getVisibleCount() {
-      const width = window.innerWidth;
-      if (width <= 640) return 1;
-      if (width <= 1024) return 3;
-      return 4;
-    }
+    function activateStep(stepItem) {
+      const pillText = stepItem.getAttribute('data-pill') || '';
+      const stepImg = stepItem.getAttribute('data-card-img') || '';
+      const stepAlt = stepItem.getAttribute('data-card-alt') || '';
+      const fitMode = stepItem.getAttribute('data-fit') || 'cover';
 
-    function getMaxIndex() {
-      return Math.max(0, totalCards - getVisibleCount());
-    }
+      steps.forEach(function (item) {
+        const isCurrent = item === stepItem;
+        item.classList.toggle('active', isCurrent);
+        item.setAttribute('aria-selected', isCurrent ? 'true' : 'false');
+      });
 
-    function updateCarousel() {
-      const visibleCount = getVisibleCount();
-      const maxIndex = getMaxIndex();
-
-      // Clamp current index
-      if (currentIndex > maxIndex) currentIndex = maxIndex;
-      if (currentIndex < 0) currentIndex = 0;
-
-      // Calculate card width from actual rendered size
-      const cardWidth = cards[0].offsetWidth;
-      const offset = currentIndex * (cardWidth + gap);
-      track.style.transform = 'translateX(-' + offset + 'px)';
-
-      // Update button states
-      if (currentIndex <= 0) {
-        prevBtn.classList.add('disabled');
-      } else {
-        prevBtn.classList.remove('disabled');
+      if (pillEl && pillText) {
+        pillEl.textContent = pillText;
       }
 
-      if (currentIndex >= maxIndex) {
-        nextBtn.classList.add('disabled');
-      } else {
-        nextBtn.classList.remove('disabled');
+      if (photoWrapEl) {
+        photoWrapEl.classList.toggle('is-ui-preview', fitMode === 'contain');
       }
 
-      // Update progress bar
-      if (progressFill) {
-        const progress = maxIndex === 0 ? 100 : ((currentIndex + visibleCount) / totalCards) * 100;
-        progressFill.style.width = Math.min(progress, 100) + '%';
+      if (photoImgEl && stepImg) {
+        photoImgEl.src = stepImg;
+        if (stepAlt) {
+          photoImgEl.alt = stepAlt;
+        }
       }
     }
 
-    prevBtn.addEventListener('click', function () {
-      if (currentIndex > 0) {
-        currentIndex--;
-        updateCarousel();
-      }
+    steps.forEach(function (stepItem) {
+      stepItem.addEventListener('click', function () {
+        activateStep(stepItem);
+      });
     });
-
-    nextBtn.addEventListener('click', function () {
-      if (currentIndex < getMaxIndex()) {
-        currentIndex++;
-        updateCarousel();
-      }
-    });
-
-    // Recalculate on resize
-    let resizeTimer;
-    window.addEventListener('resize', function () {
-      clearTimeout(resizeTimer);
-      resizeTimer = setTimeout(function () {
-        updateCarousel();
-      }, 150);
-    });
-
-    // Initial state
-    updateCarousel();
   });
 })();

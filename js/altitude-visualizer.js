@@ -2349,16 +2349,30 @@ function syncSectionAltitudeUnits() {
 
 function initAltitudeChart() {
   const wrappers = document.querySelectorAll('#altitude-chart-wrapper, [data-altitude-chart]');
-  if (wrappers.length > 0) {
-    wrappers.forEach(wrapper => {
-      const key = wrapper.getAttribute('data-trek-key') || 'ebc';
-      renderAltitudeChart(wrapper.id, key);
-    });
-  } else {
-    const defaultWrapper = document.getElementById('altitude-chart-wrapper');
-    if (defaultWrapper) {
-      const key = defaultWrapper.getAttribute('data-trek-key') || 'ebc';
-      renderAltitudeChart('altitude-chart-wrapper', key);
+  const targets = wrappers.length > 0
+    ? Array.from(wrappers)
+    : (document.getElementById('altitude-chart-wrapper') ? [document.getElementById('altitude-chart-wrapper')] : []);
+
+  const renderTarget = (wrapper) => {
+    if (!wrapper || wrapper.dataset.altRendered) return;
+    wrapper.dataset.altRendered = '1';
+    const key = wrapper.getAttribute('data-trek-key') || 'ebc';
+    renderAltitudeChart(wrapper.id || 'altitude-chart-wrapper', key);
+  };
+
+  if (targets.length > 0) {
+    if ('IntersectionObserver' in window) {
+      const io = new IntersectionObserver((entries) => {
+        entries.forEach(entry => {
+          if (entry.isIntersecting) {
+            io.unobserve(entry.target);
+            renderTarget(entry.target);
+          }
+        });
+      }, { rootMargin: '600px 0px' });
+      targets.forEach(w => io.observe(w));
+    } else {
+      targets.forEach(renderTarget);
     }
   }
   syncSectionAltitudeUnits();
@@ -2374,13 +2388,14 @@ window.addEventListener('unitchange', () => {
   const wrappers = document.querySelectorAll('#altitude-chart-wrapper, [data-altitude-chart]');
   if (wrappers.length > 0) {
     wrappers.forEach(wrapper => {
+      if (!wrapper.dataset.altRendered) return;
       const selector = wrapper.querySelector('#altitude-trek-selector');
       const key = selector ? selector.value : (wrapper.getAttribute('data-trek-key') || 'ebc');
       renderAltitudeChart(wrapper.id, key);
     });
   } else {
     const defaultWrapper = document.getElementById('altitude-chart-wrapper');
-    if (defaultWrapper) {
+    if (defaultWrapper && defaultWrapper.dataset.altRendered) {
       const selector = defaultWrapper.querySelector('#altitude-trek-selector');
       const key = selector ? selector.value : (defaultWrapper.getAttribute('data-trek-key') || 'ebc');
       renderAltitudeChart('altitude-chart-wrapper', key);

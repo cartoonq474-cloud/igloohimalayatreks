@@ -520,9 +520,11 @@ function renderBlogArticle(article, relPath = '../../', prevArticle = null, next
   <!-- Google Fonts: Inter, Outfit, Plus Jakarta Sans & Caveat -->
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Caveat:wght@600;700&family=Inter:wght@300;400;500;600;700&family=Outfit:wght@400;500;600;700;800;900&family=Plus+Jakarta+Sans:wght@500;600;700&display=swap">
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Caveat:wght@600;700&family=Inter:wght@300;400;500;600;700&family=Outfit:wght@400;500;600;700;800;900&family=Plus+Jakarta+Sans:wght@500;600;700&display=swap" media="print" onload="this.media='all'">
+  <noscript><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Caveat:wght@600;700&family=Inter:wght@300;400;500;600;700&family=Outfit:wght@400;500;600;700;800;900&family=Plus+Jakarta+Sans:wght@500;600;700&display=swap"></noscript>
   <link rel="stylesheet" href="${relPath}index.css?v=37">
-  <link rel="stylesheet" href="${relPath}footer.css?v=1">
+  <link rel="stylesheet" href="${relPath}footer.css?v=1" media="print" onload="this.media='all'">
+  <noscript><link rel="stylesheet" href="${relPath}footer.css?v=1"></noscript>
 
   <!-- JSON-LD Structured Data: BlogPosting, BreadcrumbList & FAQPage -->
   <script type="application/ld+json">
@@ -848,9 +850,8 @@ function renderBlogArticle(article, relPath = '../../', prevArticle = null, next
 
   <!-- Scripts -->
   <script type="module" src="${relPath}js/inquiry-modal.js"></script>
-  <script src="${relPath}js/header-scroll.js"></script>
-  <script src="${relPath}js/mega-menu.js"></script>
-  <script src="${relPath}js/blog-article.js?v=7"></script>
+  <script defer src="${relPath}js/header-scroll.js"></script>
+  <script defer src="${relPath}js/blog-article.js?v=7"></script>
   <script defer src="${relPath}js/footer-interactions.js"></script>
 </body>
 </html>`;

@@ -187,14 +187,6 @@
       closeMobileMenu();
     });
 
-    navMenu.querySelectorAll('.open-inquiry-btn').forEach(btn => {
-      btn.addEventListener('click', () => {
-        if (window.innerWidth <= 1024) {
-          closeMobileMenu();
-        }
-      });
-    });
-
     // Close when clicking outside header & menu
     document.addEventListener('click', (e) => {
       if (navMenu.classList.contains('active')) {
@@ -222,9 +214,11 @@
 
   // 3. Desktop Mega Menu Tab Switching Logic
   function initMegaMenuTabs() {
+    if (window.__megaMenuInitialized) return;
     const sidebarItems = document.querySelectorAll('.mega-sidebar-item');
     const tabContents = document.querySelectorAll('.mega-tab-content');
     if (!sidebarItems.length || !tabContents.length) return;
+    window.__megaMenuInitialized = true;
 
     sidebarItems.forEach(item => {
       ['mouseenter', 'click'].forEach(evtType => {
@@ -245,9 +239,36 @@
     });
   }
 
+  // 4. Lazy-load offscreen [data-bg] background images
+  function initLazyBackgrounds() {
+    const els = document.querySelectorAll('[data-bg]');
+    if (!els.length) return;
+    const applyBg = (el) => {
+      const url = el.getAttribute('data-bg');
+      if (url) {
+        el.style.backgroundImage = `url('${url}')`;
+        el.removeAttribute('data-bg');
+      }
+    };
+    if ('IntersectionObserver' in window) {
+      const io = new IntersectionObserver((entries) => {
+        entries.forEach(entry => {
+          if (entry.isIntersecting) {
+            io.unobserve(entry.target);
+            applyBg(entry.target);
+          }
+        });
+      }, { rootMargin: '500px 0px' });
+      els.forEach(el => io.observe(el));
+    } else {
+      els.forEach(applyBg);
+    }
+  }
+
   function initAll() {
     initMobileNav();
     initMegaMenuTabs();
+    initLazyBackgrounds();
   }
 
   if (document.readyState === 'loading') {

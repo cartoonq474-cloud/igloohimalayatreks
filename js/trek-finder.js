@@ -98,6 +98,102 @@ export const sampleTreks = [
     image: "images/trekkers-posing-with-panoramic-himalayan-views-during-the-langtang-valley-trek-in-nepal.webp",
     tags: ["TAMANG CULTURE", "VALLEY", "SCENIC"],
     reviews: 84
+  },
+  {
+    id: "gosaikunda-trek",
+    slug: "gosaikunda-trek",
+    title: "Gosaikunda Trek",
+    region: "langtang",
+    subregion: "Rasuwa, Langtang Region",
+    durationDays: 6,
+    difficulty: "moderate",
+    maxAltitudeM: 4380,
+    basePriceUSD: 315,
+    summary: "Walk from Dhunche via Chandanbari and Lauribina to sacred alpine Gosaikunda Lake (4,380m) with sweeping Ganesh Himal views.",
+    bestSeason: ["spring", "autumn"],
+    image: "images/gosaikunda-trek.webp",
+    tags: ["SACRED LAKE", "SHORT TREK", "ALPINE"],
+    reviews: 54
+  },
+  {
+    id: "tsum-valley-trek",
+    slug: "tsum-valley-trek",
+    title: "Tsum Valley Trek",
+    region: "manaslu",
+    subregion: "Gorkha, Manaslu Region",
+    durationDays: 14,
+    difficulty: "moderate",
+    maxAltitudeM: 3700,
+    basePriceUSD: 795,
+    summary: "Explore the sacred hidden Himalayan valley of Tsum via Lokpa, Chumling, and Nile to ancient Mu Gompa monastery (3,700m).",
+    bestSeason: ["spring", "autumn"],
+    image: "images/tsum-valley-trek.webp",
+    tags: ["HIDDEN VALLEY", "MONASTERIES", "CULTURAL"],
+    reviews: 52
+  },
+  {
+    id: "everest-three-passes",
+    slug: "everest-three-passes-trek",
+    title: "Everest Three Passes Trek",
+    region: "everest",
+    subregion: "Solukhumbu, Everest Region",
+    durationDays: 21,
+    difficulty: "challenging",
+    maxAltitudeM: 5550,
+    basePriceUSD: 2145,
+    summary: "Cross Kongma La, Cho La, and Renjo La passes on the ultimate 21-day Khumbu circuit including EBC, Kala Patthar, and Gokyo Lakes.",
+    bestSeason: ["spring", "autumn"],
+    image: "images/gallery/everest-three-passes-trek/everest-three-passes-trek-gallery-01.webp",
+    tags: ["3 HIGH PASSES", "KHUMBU CIRCUIT", "EXPEDITION"],
+    reviews: 61
+  },
+  {
+    id: "annapurna-circuit",
+    slug: "annapurna-circuit-trek",
+    title: "Annapurna Circuit Trek",
+    region: "annapurna",
+    subregion: "Manang & Mustang, Annapurna",
+    durationDays: 14,
+    difficulty: "challenging",
+    maxAltitudeM: 5416,
+    basePriceUSD: 1000,
+    summary: "Follow the Marsyangdi Valley through Manang and cross iconic Thorong La Pass (5,416m) before descending to sacred Muktinath and Jomsom.",
+    bestSeason: ["spring", "autumn"],
+    image: "images/act-14-gallery-thorong-la-summit-sign.webp",
+    tags: ["THORONG LA", "CLASSIC CIRCUIT", "HIGH PASS"],
+    reviews: 112
+  },
+  {
+    id: "tamang-heritage-trail",
+    slug: "tamang-heritage-trail-trek",
+    title: "Tamang Heritage Trail",
+    region: "langtang",
+    subregion: "Rasuwa, Langtang Region",
+    durationDays: 10,
+    difficulty: "moderate",
+    maxAltitudeM: 3165,
+    basePriceUSD: 655,
+    summary: "Explore authentic Tamang stone villages from Syabrubesi through Gatlang, Tatopani hot springs, Thuman, and Briddim.",
+    bestSeason: ["spring", "autumn", "winter"],
+    image: "images/tamang-heritage-trail.webp",
+    tags: ["TAMANG HERITAGE", "HOT SPRINGS", "CULTURAL"],
+    reviews: 45
+  },
+  {
+    id: "manaslu-tsum-valley",
+    slug: "manaslu-tsum-valley-trek",
+    title: "Manaslu Tsum Valley Trek",
+    region: "manaslu",
+    subregion: "Gorkha, Manaslu Region",
+    durationDays: 20,
+    difficulty: "challenging",
+    maxAltitudeM: 5160,
+    basePriceUSD: 1395,
+    summary: "Combine sacred Tsum Valley monasteries including Mu Gompa with the full Manaslu Circuit crossing Larkya La Pass (5,160m).",
+    bestSeason: ["spring", "autumn"],
+    image: "images/manaslu-tsum-valley-trek-igloo-himalaya-treks.webp",
+    tags: ["RESTRICTED AREA", "LARKYA LA", "MU GOMPA"],
+    reviews: 49
   }
 ];
 
@@ -120,7 +216,7 @@ export function initTrekFinder(containerId, treks = sampleTreks) {
         
         <!-- Image Banner with Duration Badge & Glassmorphism Hover Info Overlay -->
         <div class="exotic-img-wrapper">
-          <img src="${t.image}" alt="${t.title}" loading="lazy">
+          <img src="${t.image}" alt="${t.title}" loading="lazy" decoding="async">
           <span class="duration-badge-top">${t.durationDays} DAYS</span>
 
           <!-- Glassmorphism Hover Overlay -->
