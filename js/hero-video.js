@@ -17,11 +17,7 @@
     if (!video1 || !video2) return;
 
     const rawPlaylist = [
-      'video/Clip%20Video%20First.mp4',
-      'video/Clip%20Video%20Second.mp4',
-      'video/Clip%20Video%20Third.mp4',
-      'video/Clip%20Video%20Fourth.mp4',
-      'video/Clip%20Video%20Fifth.mp4'
+      'video/hero-himalayas-scenic.mp4'
     ];
 
     const playlist = rawPlaylist.map(p => {
@@ -68,6 +64,12 @@
     video1.src = playlist[0];
     video1.classList.add('active');
     video2.classList.remove('active');
+    if (playlist.length === 1) {
+      video1.loop = true;
+      video1.setAttribute('loop', '');
+      safePlay(video1);
+      return;
+    }
     safePlay(video1);
 
     // Function to preload standby slot only when primary is already playing
