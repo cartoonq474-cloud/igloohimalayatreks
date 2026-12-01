@@ -14112,6 +14112,14 @@ textarea {
     box-sizing: border-box !important;
   }
 
+  .container:has(> .trek-detail-layout),
+  [data-trek-details-wrapper]>.container:has(> .trek-detail-layout) {
+    width: 100% !important;
+    max-width: 100% !important;
+    padding-left: 0 !important;
+    padding-right: 0 !important;
+  }
+
   .trek-detail-layout>*,
   [data-trek-details-wrapper]>.container>* {
     min-width: 0 !important;
@@ -17289,10 +17297,14 @@ textarea {
    ======================================================= */
 .trek-detail-layout {
   display: grid;
-  grid-template-columns: 2.2fr 1fr;
+  grid-template-columns: minmax(0, 2.2fr) minmax(0, 1fr);
   gap: 40px;
   align-items: stretch !important;
   position: relative;
+}
+
+.trek-detail-layout > div:first-child {
+  min-width: 0;
 }
 
 .trek-sidebar-col,
