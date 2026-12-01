@@ -2,6 +2,7 @@
 
 const fs = require('fs');
 const path = require('path');
+const crypto = require('crypto');
 const express = require('express');
 const { z } = require('zod');
 
@@ -60,35 +61,38 @@ const blogPayloadSchema = z.object({
   }).optional()
 });
 
+const TX_OPTIONS = { maxWait: 10000, timeout: 20000 };
+
 async function resolveBlogHeroMediaId(tx, rawUrl, altText) {
   const cleanUrl = String(rawUrl || '').trim().replace(/^(\.\.\/)+/, '').replace(/^\.\//, '');
   if (!cleanUrl) return null;
   const noLeadingSlash = cleanUrl.replace(/^\/+/, '');
+  const isRemoteOrData = /^https?:\/\//i.test(cleanUrl) || cleanUrl.startsWith('data:');
+  const secureUrl = isRemoteOrData ? cleanUrl : `/${noLeadingSlash}`;
+  const legacyLocalPath = !isRemoteOrData && noLeadingSlash.length <= 255 ? noLeadingSlash : null;
   const existing = await tx.mediaAsset.findFirst({
     where: {
       OR: [
         { secureUrl: cleanUrl },
-        { secureUrl: `/${noLeadingSlash}` },
-        { legacyLocalPath: noLeadingSlash }
+        { secureUrl },
+        ...(legacyLocalPath ? [{ legacyLocalPath }] : [])
       ]
     }
   });
   if (existing) {
-    if (altText && altText !== existing.altText) {
-      await tx.mediaAsset.update({ where: { id: existing.id }, data: { altText } });
-    }
     return existing.id;
   }
-  const publicId = `cms/blog-${noLeadingSlash.replace(/[^a-z0-9/_-]+/gi, '-')}-${Date.now()}`.slice(0, 250);
+  const slugPart = noLeadingSlash.replace(/[^a-z0-9/_-]+/gi, '-').slice(0, 170) || 'blog-hero';
+  const publicId = `cms/blog-${slugPart}-${Date.now()}-${crypto.randomBytes(4).toString('hex')}`;
   const created = await tx.mediaAsset.create({
     data: {
       cloudinaryPublicId: publicId,
       resourceType: 'IMAGE',
-      secureUrl: cleanUrl.startsWith('http') ? cleanUrl : `/${noLeadingSlash}`,
-      legacyLocalPath: cleanUrl.startsWith('http') ? null : noLeadingSlash,
+      secureUrl,
+      legacyLocalPath,
       folder: 'blog',
-      title: noLeadingSlash.split('/').pop(),
-      altText: altText || null
+      title: (noLeadingSlash.split('/').pop() || 'blog-hero').slice(0, 200),
+      altText: altText ? String(altText).trim().slice(0, 255) : null
     }
   });
   return created.id;
@@ -279,7 +283,7 @@ router.post(
           publishedAt: fields.status === 'PUBLISHED' ? new Date() : null
         }
       });
-    });
+    }, TX_OPTIONS);
 
     await recordAuditLog({
       userId: req.currentUser.id,
@@ -358,7 +362,7 @@ router.patch(
           ...(fields.status === 'PUBLISHED' && !existing.publishedAt ? { publishedAt: new Date() } : {})
         }
       });
-    });
+    }, TX_OPTIONS);
 
     await recordAuditLog({
       userId: req.currentUser.id,

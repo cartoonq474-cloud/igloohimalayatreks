@@ -2,6 +2,7 @@
 
 const fs = require('fs');
 const path = require('path');
+const crypto = require('crypto');
 const express = require('express');
 const { z } = require('zod');
 
@@ -74,8 +75,8 @@ const packagePayloadSchema = z.object({
   maxAltitudeM: z.number().int().min(0, 'Max altitude cannot be negative').max(9000, 'Max altitude cannot exceed 9000m').optional().nullable(),
   maxAltitudeFt: z.number().int().min(0).max(30000).optional().nullable(),
   difficulty: z.enum(['EASY', 'MODERATE', 'CHALLENGING', 'STRENUOUS']).optional().default('MODERATE'),
-  startingPriceUsd: z.number().nonnegative('Starting price cannot be negative'),
-  discountPriceUsd: z.number().nonnegative().optional().nullable(),
+  startingPriceUsd: z.number().nonnegative('Starting price cannot be negative').max(99999999.99, 'Starting price exceeds maximum limit'),
+  discountPriceUsd: z.number().nonnegative().max(99999999.99).optional().nullable(),
   bestSeasonsJson: z.array(z.string()).optional().nullable(),
   tagsJson: z.any().optional().nullable(),
   heroSummary: z.string().optional().nullable(),
@@ -100,7 +101,7 @@ const packagePayloadSchema = z.object({
   seo: z.object({
     metaTitle: z.string().trim().max(255).optional(),
     metaDescription: z.string().trim().max(500).optional().nullable(),
-    canonicalUrl: z.string().trim().max(1000).optional().nullable(),
+    canonicalUrl: z.string().trim().max(500).optional().nullable(),
     keywords: z.string().trim().max(500).optional().nullable()
   }).optional(),
   itineraryDays: z.array(itineraryDaySchema).optional(),
@@ -111,38 +112,157 @@ const packagePayloadSchema = z.object({
 
 const updatePackageSchema = packagePayloadSchema.partial();
 
-async function resolveMediaId(tx, rawUrl, altText) {
+const TX_OPTIONS = { maxWait: 10000, timeout: 30000 };
+
+function normalizeMediaRef(rawUrl) {
   const cleanUrl = String(rawUrl || '').trim().replace(/^(\.\.\/)+/, '').replace(/^\.\//, '');
   if (!cleanUrl) return null;
   const noLeadingSlash = cleanUrl.replace(/^\/+/, '');
-  const existing = await tx.mediaAsset.findFirst({
-    where: {
-      OR: [
-        { secureUrl: cleanUrl },
-        { secureUrl: `/${noLeadingSlash}` },
-        { legacyLocalPath: noLeadingSlash }
-      ]
+  const isRemoteOrData = /^https?:\/\//i.test(cleanUrl) || cleanUrl.startsWith('data:');
+  const secureUrl = isRemoteOrData ? cleanUrl : `/${noLeadingSlash}`;
+  const legacyLocalPath = !isRemoteOrData && noLeadingSlash.length <= 255 ? noLeadingSlash : null;
+  return { cleanUrl, noLeadingSlash, secureUrl, legacyLocalPath };
+}
+
+/**
+ * Batch-resolve media URLs to MediaAsset IDs outside the DB transaction so
+ * gallery saves do not hold a transaction open across dozens of roundtrips.
+ */
+async function resolveMediaBatch(items) {
+  const uniqueByKey = new Map();
+  for (const item of items) {
+    const ref = normalizeMediaRef(item && item.rawUrl);
+    if (!ref) continue;
+    if (!uniqueByKey.has(ref.cleanUrl)) {
+      uniqueByKey.set(ref.cleanUrl, {
+        ...ref,
+        altText: item.altText ? String(item.altText).trim().slice(0, 255) : null
+      });
     }
-  });
-  if (existing) {
-    if (altText && altText !== existing.altText) {
-      await tx.mediaAsset.update({ where: { id: existing.id }, data: { altText } });
-    }
-    return existing.id;
   }
-  const publicId = `cms/${noLeadingSlash.replace(/[^a-z0-9/_-]+/gi, '-')}-${Date.now()}`.slice(0, 250);
-  const created = await tx.mediaAsset.create({
-    data: {
-      cloudinaryPublicId: publicId,
-      resourceType: 'IMAGE',
-      secureUrl: cleanUrl.startsWith('http') ? cleanUrl : `/${noLeadingSlash}`,
-      legacyLocalPath: cleanUrl.startsWith('http') ? null : noLeadingSlash,
-      folder: 'packages',
-      title: noLeadingSlash.split('/').pop(),
-      altText: altText || null
-    }
+  if (uniqueByKey.size === 0) return new Map();
+
+  const secureCandidates = new Set();
+  const legacyCandidates = new Set();
+  for (const entry of uniqueByKey.values()) {
+    secureCandidates.add(entry.cleanUrl);
+    secureCandidates.add(entry.secureUrl);
+    if (entry.legacyLocalPath) legacyCandidates.add(entry.legacyLocalPath);
+  }
+
+  const orConditions = [{ secureUrl: { in: Array.from(secureCandidates) } }];
+  if (legacyCandidates.size > 0) {
+    orConditions.push({ legacyLocalPath: { in: Array.from(legacyCandidates) } });
+  }
+
+  const existingAssets = await prisma.mediaAsset.findMany({
+    where: { OR: orConditions },
+    select: { id: true, secureUrl: true, legacyLocalPath: true }
   });
-  return created.id;
+
+  const bySecure = new Map();
+  const byLegacy = new Map();
+  for (const a of existingAssets) {
+    if (a.secureUrl) bySecure.set(a.secureUrl, a.id);
+    if (a.legacyLocalPath) byLegacy.set(a.legacyLocalPath, a.id);
+  }
+
+  const resolvedMap = new Map();
+  for (const entry of uniqueByKey.values()) {
+    const foundId =
+      bySecure.get(entry.cleanUrl) ||
+      bySecure.get(entry.secureUrl) ||
+      (entry.legacyLocalPath ? byLegacy.get(entry.legacyLocalPath) : null);
+
+    if (foundId) {
+      resolvedMap.set(entry.cleanUrl, foundId);
+      continue;
+    }
+
+    const slugPart = entry.noLeadingSlash.replace(/[^a-z0-9/_-]+/gi, '-').slice(0, 180) || 'asset';
+    const publicId = `cms/${slugPart}-${Date.now()}-${crypto.randomBytes(4).toString('hex')}`;
+    const rawTitle = entry.noLeadingSlash.split('/').pop() || 'media';
+    try {
+      const created = await prisma.mediaAsset.create({
+        data: {
+          cloudinaryPublicId: publicId,
+          resourceType: 'IMAGE',
+          secureUrl: entry.secureUrl,
+          legacyLocalPath: entry.legacyLocalPath,
+          folder: 'packages',
+          title: rawTitle.slice(0, 200),
+          altText: entry.altText
+        },
+        select: { id: true }
+      });
+      resolvedMap.set(entry.cleanUrl, created.id);
+    } catch (err) {
+      if (err && err.code === 'P2002') {
+        const retry = await prisma.mediaAsset.findFirst({
+          where: {
+            OR: [
+              { secureUrl: entry.secureUrl },
+              ...(entry.legacyLocalPath ? [{ legacyLocalPath: entry.legacyLocalPath }] : [])
+            ]
+          },
+          select: { id: true }
+        });
+        if (retry) {
+          resolvedMap.set(entry.cleanUrl, retry.id);
+          continue;
+        }
+      }
+      throw err;
+    }
+  }
+
+  return resolvedMap;
+}
+
+function assertUniqueItineraryDays(itineraryDays) {
+  if (!Array.isArray(itineraryDays)) return;
+  const seen = new Set();
+  for (const d of itineraryDays) {
+    if (seen.has(d.dayNumber)) {
+      throw new AppError(
+        400,
+        'VALIDATION_ERROR',
+        `Duplicate itinerary day number (${d.dayNumber}). Each itinerary day must have a unique Day #.`
+      );
+    }
+    seen.add(d.dayNumber);
+  }
+}
+
+async function resolveGalleryRows(galleries, mediaMap) {
+  if (!Array.isArray(galleries) || galleries.length === 0) return [];
+  const explicitIds = Array.from(new Set(galleries.map((g) => g.mediaId).filter(Boolean)));
+  let validExplicitIds = new Set();
+  if (explicitIds.length > 0) {
+    const found = await prisma.mediaAsset.findMany({
+      where: { id: { in: explicitIds } },
+      select: { id: true }
+    });
+    validExplicitIds = new Set(found.map((m) => m.id));
+  }
+
+  const rows = [];
+  for (let idx = 0; idx < galleries.length; idx++) {
+    const g = galleries[idx];
+    const ref = normalizeMediaRef(g.imageUrl);
+    const resolvedId =
+      (g.mediaId && validExplicitIds.has(g.mediaId) ? g.mediaId : null) ||
+      (ref ? mediaMap.get(ref.cleanUrl) : null);
+    if (resolvedId) {
+      rows.push({
+        mediaId: resolvedId,
+        slot: g.slot || 'GALLERY',
+        sortOrder: g.sortOrder ?? idx,
+        caption: g.caption || g.altText || null
+      });
+    }
+  }
+  return rows;
 }
 
 router.get(
@@ -283,14 +403,137 @@ router.get(
   })
 );
 
+/**
+ * Resolve route map URL + gallery image URLs in batch before opening the DB transaction,
+ * then replace child relations cleanly inside a single fast transaction.
+ */
+async function preparePackageMedia({ title, routeMapUrl, routeMapMediaId, galleries }) {
+  const mediaInputs = [];
+  if (routeMapUrl && !routeMapMediaId) {
+    mediaInputs.push({ rawUrl: routeMapUrl, altText: `${title} Route Map` });
+  }
+  if (Array.isArray(galleries)) {
+    for (const g of galleries) {
+      if (!g.mediaId && g.imageUrl) {
+        mediaInputs.push({ rawUrl: g.imageUrl, altText: g.altText || g.caption || title });
+      }
+    }
+  }
+
+  const mediaMap = await resolveMediaBatch(mediaInputs);
+  let resolvedRouteMapMediaId = routeMapMediaId;
+  if (routeMapUrl !== undefined && !routeMapMediaId) {
+    const mapRef = normalizeMediaRef(routeMapUrl);
+    resolvedRouteMapMediaId = mapRef ? (mediaMap.get(mapRef.cleanUrl) || null) : null;
+  }
+
+  const galleryRows = Array.isArray(galleries)
+    ? await resolveGalleryRows(galleries, mediaMap)
+    : null;
+
+  return { resolvedRouteMapMediaId, galleryRows };
+}
+
+async function syncPackageRelations(tx, pkgId, { itineraryDays, faqs, galleryRows, recommendedPackageIds, replaceExisting }) {
+  if (Array.isArray(itineraryDays)) {
+    if (replaceExisting) {
+      await tx.packageItineraryDay.deleteMany({ where: { packageId: pkgId } });
+    }
+    if (itineraryDays.length > 0) {
+      const explicitMediaIds = Array.from(new Set(itineraryDays.map((d) => d.mediaId).filter(Boolean)));
+      let validMediaIds = new Set();
+      if (explicitMediaIds.length > 0) {
+        const foundMedia = await tx.mediaAsset.findMany({
+          where: { id: { in: explicitMediaIds } },
+          select: { id: true }
+        });
+        validMediaIds = new Set(foundMedia.map((m) => m.id));
+      }
+      await tx.packageItineraryDay.createMany({
+        data: itineraryDays.map((d) => ({
+          ...d,
+          mediaId: d.mediaId && validMediaIds.has(d.mediaId) ? d.mediaId : null,
+          descriptionHtml: d.descriptionHtml ? sanitizeRichHtml(d.descriptionHtml) : null,
+          packageId: pkgId
+        }))
+      });
+    }
+  }
+
+  if (Array.isArray(faqs)) {
+    if (replaceExisting) {
+      await tx.packageFaq.deleteMany({ where: { packageId: pkgId } });
+    }
+    if (faqs.length > 0) {
+      await tx.packageFaq.createMany({
+        data: faqs.map((f, idx) => ({
+          ...f,
+          answerHtml: sanitizeRichHtml(f.answerHtml),
+          sortOrder: f.sortOrder ?? idx,
+          packageId: pkgId
+        }))
+      });
+    }
+  }
+
+  if (Array.isArray(galleryRows)) {
+    if (replaceExisting) {
+      await tx.packageGallery.deleteMany({ where: { packageId: pkgId } });
+    }
+    if (galleryRows.length > 0) {
+      await tx.packageGallery.createMany({
+        data: galleryRows.map((row) => ({ ...row, packageId: pkgId }))
+      });
+    }
+  }
+
+  if (Array.isArray(recommendedPackageIds)) {
+    if (replaceExisting) {
+      await tx.packageRecommendation.deleteMany({ where: { packageId: pkgId } });
+    }
+    const candidateIds = recommendedPackageIds.filter((rid) => rid !== pkgId).slice(0, 4);
+    if (candidateIds.length > 0) {
+      const existingTargets = await tx.package.findMany({
+        where: { id: { in: candidateIds } },
+        select: { id: true }
+      });
+      const validIds = new Set(existingTargets.map((p) => p.id));
+      const rows = candidateIds
+        .filter((rid) => validIds.has(rid))
+        .map((rid, idx) => ({
+          packageId: pkgId,
+          recommendedPackageId: rid,
+          sortOrder: idx
+        }));
+      if (rows.length > 0) {
+        await tx.packageRecommendation.createMany({ data: rows, skipDuplicates: true });
+      }
+    }
+  }
+}
+
 router.post(
   '/',
   requireCsrf,
   requirePermission('packages:write'),
   validate({ body: packagePayloadSchema }),
-  asyncHandler(async (req, res) => {
+  asyncHandler(async (req, res, next) => {
     const { seo, itineraryDays, faqs, galleries, recommendedPackageIds, routeMapUrl, ...fields } = req.body;
+    if (fields.status === 'PUBLISHED' && !req.currentUser.hasPermission('packages:publish')) {
+      return next(new AppError(403, 'FORBIDDEN', 'Missing required permission: packages:publish'));
+    }
+    assertUniqueItineraryDays(itineraryDays);
     if (fields.overviewHtml) fields.overviewHtml = sanitizeRichHtml(fields.overviewHtml);
+
+    const { resolvedRouteMapMediaId, galleryRows } = await preparePackageMedia({
+      title: fields.title,
+      routeMapUrl,
+      routeMapMediaId: fields.routeMapMediaId,
+      galleries
+    });
+    if (routeMapUrl !== undefined && !fields.routeMapMediaId) {
+      fields.routeMapMediaId = resolvedRouteMapMediaId;
+    }
 
     const created = await prisma.$transaction(async (tx) => {
       let seoId = null;
@@ -308,10 +551,6 @@ router.post(
         seoId = seoRow.id;
       }
 
-      if (routeMapUrl !== undefined && !fields.routeMapMediaId) {
-        fields.routeMapMediaId = routeMapUrl ? await resolveMediaId(tx, routeMapUrl, `${fields.title} Route Map`) : null;
-      }
-
       const pkg = await tx.package.create({
         data: {
           ...fields,
@@ -320,61 +559,16 @@ router.post(
         }
       });
 
-      if (Array.isArray(itineraryDays) && itineraryDays.length > 0) {
-        await tx.packageItineraryDay.createMany({
-          data: itineraryDays.map((d) => ({
-            ...d,
-            descriptionHtml: d.descriptionHtml ? sanitizeRichHtml(d.descriptionHtml) : null,
-            packageId: pkg.id
-          }))
-        });
-      }
-
-      if (Array.isArray(faqs) && faqs.length > 0) {
-        await tx.packageFaq.createMany({
-          data: faqs.map((f, idx) => ({
-            ...f,
-            answerHtml: sanitizeRichHtml(f.answerHtml),
-            sortOrder: f.sortOrder ?? idx,
-            packageId: pkg.id
-          }))
-        });
-      }
-
-      if (Array.isArray(galleries) && galleries.length > 0) {
-        for (let idx = 0; idx < galleries.length; idx++) {
-          const g = galleries[idx];
-          const resolvedId = g.mediaId || (g.imageUrl ? await resolveMediaId(tx, g.imageUrl, g.altText || g.caption || fields.title) : null);
-          if (resolvedId) {
-            await tx.packageGallery.create({
-              data: {
-                packageId: pkg.id,
-                mediaId: resolvedId,
-                slot: g.slot || 'GALLERY',
-                sortOrder: g.sortOrder ?? idx,
-                caption: g.caption || g.altText || null
-              }
-            });
-          }
-        }
-      }
-
-      if (Array.isArray(recommendedPackageIds) && recommendedPackageIds.length > 0) {
-        await tx.packageRecommendation.createMany({
-          data: recommendedPackageIds
-            .filter((rid) => rid !== pkg.id)
-            .slice(0, 4)
-            .map((rid, idx) => ({
-              packageId: pkg.id,
-              recommendedPackageId: rid,
-              sortOrder: idx
-            })),
-          skipDuplicates: true
-        });
-      }
+      await syncPackageRelations(tx, pkg.id, {
+        itineraryDays,
+        faqs,
+        galleryRows,
+        recommendedPackageIds,
+        replaceExisting: false
+      });
 
       return pkg;
-    });
+    }, TX_OPTIONS);
 
     await recordAuditLog({
       userId: req.currentUser.id,
@@ -417,8 +611,19 @@ router.patch(
     }
 
     const { seo, itineraryDays, faqs, galleries, recommendedPackageIds, routeMapUrl, ...fields } = req.body;
+    assertUniqueItineraryDays(itineraryDays);
     if (fields.overviewHtml !== undefined && fields.overviewHtml !== null) {
       fields.overviewHtml = sanitizeRichHtml(fields.overviewHtml);
+    }
+
+    const { resolvedRouteMapMediaId, galleryRows } = await preparePackageMedia({
+      title: fields.title || existing.title,
+      routeMapUrl,
+      routeMapMediaId: fields.routeMapMediaId,
+      galleries
+    });
+    if (routeMapUrl !== undefined && !fields.routeMapMediaId) {
+      fields.routeMapMediaId = resolvedRouteMapMediaId;
     }
 
     const updated = await prisma.$transaction(async (tx) => {
@@ -449,10 +654,6 @@ router.patch(
         }
       }
 
-      if (routeMapUrl !== undefined && !fields.routeMapMediaId) {
-        fields.routeMapMediaId = routeMapUrl ? await resolveMediaId(tx, routeMapUrl, `${fields.title || existing.title} Route Map`) : null;
-      }
-
       const pkg = await tx.package.update({
         where: { id: existing.id },
         data: {
@@ -462,71 +663,16 @@ router.patch(
         }
       });
 
-      if (Array.isArray(itineraryDays)) {
-        await tx.packageItineraryDay.deleteMany({ where: { packageId: pkg.id } });
-        if (itineraryDays.length > 0) {
-          await tx.packageItineraryDay.createMany({
-            data: itineraryDays.map((d) => ({
-              ...d,
-              descriptionHtml: d.descriptionHtml ? sanitizeRichHtml(d.descriptionHtml) : null,
-              packageId: pkg.id
-            }))
-          });
-        }
-      }
-
-      if (Array.isArray(faqs)) {
-        await tx.packageFaq.deleteMany({ where: { packageId: pkg.id } });
-        if (faqs.length > 0) {
-          await tx.packageFaq.createMany({
-            data: faqs.map((f, idx) => ({
-              ...f,
-              answerHtml: sanitizeRichHtml(f.answerHtml),
-              sortOrder: f.sortOrder ?? idx,
-              packageId: pkg.id
-            }))
-          });
-        }
-      }
-
-      if (Array.isArray(galleries)) {
-        await tx.packageGallery.deleteMany({ where: { packageId: pkg.id } });
-        for (let idx = 0; idx < galleries.length; idx++) {
-          const g = galleries[idx];
-          const resolvedId = g.mediaId || (g.imageUrl ? await resolveMediaId(tx, g.imageUrl, g.altText || g.caption || pkg.title) : null);
-          if (resolvedId) {
-            await tx.packageGallery.create({
-              data: {
-                packageId: pkg.id,
-                mediaId: resolvedId,
-                slot: g.slot || 'GALLERY',
-                sortOrder: g.sortOrder ?? idx,
-                caption: g.caption || g.altText || null
-              }
-            });
-          }
-        }
-      }
-
-      if (Array.isArray(recommendedPackageIds)) {
-        await tx.packageRecommendation.deleteMany({ where: { packageId: pkg.id } });
-        if (recommendedPackageIds.length > 0) {
-          await tx.packageRecommendation.createMany({
-            data: recommendedPackageIds
-              .filter((rid) => rid !== pkg.id)
-              .slice(0, 4)
-              .map((rid, idx) => ({
-                packageId: pkg.id,
-                recommendedPackageId: rid,
-                sortOrder: idx
-              })),
-            skipDuplicates: true
-          });
-        }
-      }
+      await syncPackageRelations(tx, pkg.id, {
+        itineraryDays,
+        faqs,
+        galleryRows,
+        recommendedPackageIds,
+        replaceExisting: true
+      });
 
       return pkg;
-    });
+    }, TX_OPTIONS);
 
     await recordAuditLog({
       userId: req.currentUser.id,

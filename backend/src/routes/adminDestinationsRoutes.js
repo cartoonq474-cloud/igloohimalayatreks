@@ -185,7 +185,7 @@ router.post(
           publishedAt: fields.status === 'PUBLISHED' ? new Date() : null
         }
       });
-    });
+    }, { maxWait: 10000, timeout: 20000 });
 
     await recordAuditLog({
       userId: req.currentUser.id,
@@ -261,7 +261,7 @@ router.patch(
           ...(fields.status === 'PUBLISHED' && !existing.publishedAt ? { publishedAt: new Date() } : {})
         }
       });
-    });
+    }, { maxWait: 10000, timeout: 20000 });
 
     await recordAuditLog({
       userId: req.currentUser.id,

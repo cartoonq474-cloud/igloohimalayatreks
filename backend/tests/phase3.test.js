@@ -84,14 +84,36 @@ describe('Phase 3 CMS Content Modules: Packages, Destinations, Blogs, Pages, Rev
           title: 'Read Before You Book',
           items: [{ id: 'permits', title: 'Permits', contentHtml: '<p>TIMS and National Park permits required.</p>' }]
         },
+        routeMapUrl: 'images/everes-base-camp-trek-map.jpg',
+        galleries: [
+          { slot: 'HERO_MAIN', sortOrder: 0, imageUrl: 'images/hero-himalayas.webp', altText: 'Main Ridge' },
+          { slot: 'HERO_TILE_1', sortOrder: 1, imageUrl: 'images/hero-himalayas.webp', altText: 'Tile 1' },
+          { slot: 'HERO_TILE_2', sortOrder: 2, imageUrl: 'images/hero-himalayas.webp', altText: 'Tile 2' },
+          { slot: 'HERO_TILE_3', sortOrder: 3, imageUrl: 'images/hero-himalayas.webp', altText: 'Tile 3' },
+          { slot: 'HERO_TILE_4', sortOrder: 4, imageUrl: 'images/hero-himalayas.webp', altText: 'Tile 4' }
+        ],
+        recommendedPackageIds: [99999999],
         faqs: [{ category: 'GENERAL', question: 'Do I need a guide?', answerHtml: '<p>Yes, included.</p>', sortOrder: 0 }]
       });
     assert.equal(patchRes.statusCode, 200);
     assert.equal(patchRes.body.data.package.inclusionsJson.length, 1);
 
+    const dupDayRes = await adminAgent
+      .patch(`/api/v1/admin/packages/${createdPackageId}`)
+      .set('X-CSRF-Token', adminCsrf)
+      .send({
+        itineraryDays: [
+          { dayNumber: 1, title: 'Day 1A' },
+          { dayNumber: 1, title: 'Day 1B' }
+        ]
+      });
+    assert.equal(dupDayRes.statusCode, 400);
+    assert.match(dupDayRes.body.error.message, /Duplicate itinerary day number/);
+
     const getRes = await adminAgent.get(`/api/v1/admin/packages/${createdPackageId}`);
     assert.equal(getRes.statusCode, 200);
     assert.equal(getRes.body.data.package.faqs.length, 1);
+    assert.equal(getRes.body.data.package.galleries.length, 5);
     assert.equal(getRes.body.data.package.packingListJson.categories.length, 1);
 
     const pubRes = await adminAgent
@@ -179,5 +201,36 @@ describe('Phase 3 CMS Content Modules: Packages, Destinations, Blogs, Pages, Rev
     assert.equal(dest.permitInfoJson.filterSection.cards.length, 7);
     assert.ok(dest.permitInfoJson.treksSection.cards.length >= 10);
     assert.ok(Array.isArray(dest.faqJson) && dest.faqJson.length >= 8);
+  });
+
+  it('maps Prisma constraint and timeout errors cleanly instead of generic 500s', () => {
+    const { errorHandler } = require('../src/middleware/errorHandler');
+    const runErr = (err) => {
+      let statusOut = 0;
+      let bodyOut = null;
+      const res = {
+        headersSent: false,
+        status(code) { statusOut = code; return this; },
+        json(payload) { bodyOut = payload; return this; }
+      };
+      errorHandler(err, {}, res, () => {});
+      return { statusOut, bodyOut };
+    };
+
+    const p2000 = runErr({ code: 'P2000', meta: { column_name: 'canonicalUrl' } });
+    assert.equal(p2000.statusOut, 400);
+    assert.equal(p2000.bodyOut.error.code, 'VALIDATION_ERROR');
+
+    const p2003 = runErr({ code: 'P2003', meta: { field_name: 'destinationId' } });
+    assert.equal(p2003.statusOut, 400);
+    assert.equal(p2003.bodyOut.error.code, 'INVALID_REFERENCE');
+
+    const p2028 = runErr({ code: 'P2028' });
+    assert.equal(p2028.statusOut, 503);
+    assert.equal(p2028.bodyOut.error.code, 'TRANSACTION_TIMEOUT');
+
+    const p1001 = runErr({ code: 'P1001' });
+    assert.equal(p1001.statusOut, 503);
+    assert.equal(p1001.bodyOut.error.code, 'DATABASE_UNAVAILABLE');
   });
 });
