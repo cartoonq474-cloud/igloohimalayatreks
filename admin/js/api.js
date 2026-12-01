@@ -109,19 +109,28 @@ export async function apiRequest(path, options = {}) {
   }
 
   let res;
+  const controller = new AbortController();
+  const timeoutMs = typeof options.timeoutMs === 'number' ? options.timeoutMs : 15000;
+  const timeoutId = setTimeout(() => controller.abort(), timeoutMs);
   try {
     res = await fetch(`/api/v1${path}`, {
       method,
       credentials: 'same-origin',
       headers,
+      signal: controller.signal,
       body: options.body ? JSON.stringify(options.body) : undefined
     });
   } catch (networkErr) {
+    const isTimeout = networkErr && networkErr.name === 'AbortError';
     const err = new Error(
-      `Unable to reach the CMS server (${networkErr && networkErr.message ? networkErr.message : 'network error'}).`
+      isTimeout
+        ? 'The CMS server took too long to respond. Please retry.'
+        : `Unable to reach the CMS server (${networkErr && networkErr.message ? networkErr.message : 'network error'}).`
     );
-    err.code = 'NETWORK_ERROR';
+    err.code = isTimeout ? 'REQUEST_TIMEOUT' : 'NETWORK_ERROR';
     throw err;
+  } finally {
+    clearTimeout(timeoutId);
   }
 
   const payload = await parseJsonResponse(res, `Request failed (${res.status})`);

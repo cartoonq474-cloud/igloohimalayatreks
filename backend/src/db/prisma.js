@@ -27,6 +27,9 @@ function buildPoolConfig(rawUrl) {
   }
   return {
     connectionString: cleanedUrl,
+    max: env.isVercel ? 3 : 10,
+    idleTimeoutMillis: 30000,
+    connectionTimeoutMillis: 10000,
     ...(isLocal ? {} : { ssl: { rejectUnauthorized: false } })
   };
 }
@@ -42,10 +45,8 @@ if (!globalForDb.__iglooPgPoolErrorBound) {
   globalForDb.__iglooPgPoolErrorBound = true;
 }
 
-if (!env.isProd) {
-  globalForDb.__iglooPrisma = prisma;
-  globalForDb.__iglooPgPool = pgPool;
-}
+globalForDb.__iglooPrisma = prisma;
+globalForDb.__iglooPgPool = pgPool;
 
 module.exports = {
   prisma,

@@ -14,26 +14,18 @@ const { notFoundHandler, errorHandler } = require('./middleware/errorHandler');
 const { redirectMiddleware } = require('./middleware/redirectMiddleware');
 const { sendPublicHtmlFile } = require('./services/liveHtmlService');
 
-const healthRoutes = require('./routes/healthRoutes');
-const authRoutes = require('./routes/authRoutes');
-const adminUsersRoutes = require('./routes/adminUsersRoutes');
-const adminDashboardRoutes = require('./routes/adminDashboardRoutes');
-const adminInquiriesRoutes = require('./routes/adminInquiriesRoutes');
-const adminMediaRoutes = require('./routes/adminMediaRoutes');
-const adminSettingsRoutes = require('./routes/adminSettingsRoutes');
-const adminPackagesRoutes = require('./routes/adminPackagesRoutes');
-const adminDestinationsRoutes = require('./routes/adminDestinationsRoutes');
-const adminBlogsRoutes = require('./routes/adminBlogsRoutes');
-const adminPagesRoutes = require('./routes/adminPagesRoutes');
-const adminReviewsRoutes = require('./routes/adminReviewsRoutes');
-const adminSeoRoutes = require('./routes/adminSeoRoutes');
-const adminPublishRoutes = require('./routes/adminPublishRoutes');
-const publicInquiryRoutes = require('./routes/publicInquiryRoutes');
-const publicSettingsRoutes = require('./routes/publicSettingsRoutes');
-const publicCatalogRoutes = require('./routes/publicCatalogRoutes');
-
 const ROOT_DIR = path.resolve(__dirname, '..', '..');
-const ADMIN_DIR = path.join(ROOT_DIR, 'backend', 'admin');
+const ADMIN_DIR = path.join(ROOT_DIR, 'admin');
+
+function lazyRoute(loader) {
+  let router = null;
+  return (req, res, next) => {
+    if (!router) {
+      router = loader();
+    }
+    return router(req, res, next);
+  };
+}
 
 function createApp() {
   const app = express();
@@ -81,47 +73,47 @@ function createApp() {
   app.use(express.json({ limit: '15mb' }));
   app.use(express.urlencoded({ extended: false, limit: '15mb' }));
 
-  // PostgreSQL-backed session store
+  // PostgreSQL-backed session store (scoped strictly to /api/v1/admin routes)
   const PgStore = connectPgSimple(session);
-  app.use(
-    session({
-      name: 'iht_cms_sid',
-      store: new PgStore({
-        pool: pgPool,
-        tableName: 'session',
-        createTableIfMissing: env.isVercel || env.isProd
-      }),
-      secret: env.sessionSecret,
-      resave: false,
-      saveUninitialized: false,
-      rolling: true,
-      cookie: {
-        httpOnly: true,
-        secure: env.cookieSecure,
-        sameSite: 'lax',
-        maxAge: env.sessionMaxAgeMs
-      }
-    })
-  );
+  const adminSessionMiddleware = session({
+    name: 'iht_cms_sid',
+    store: new PgStore({
+      pool: pgPool,
+      tableName: 'session',
+      createTableIfMissing: false,
+      disableTouch: true
+    }),
+    secret: env.sessionSecret,
+    resave: false,
+    saveUninitialized: false,
+    rolling: false,
+    cookie: {
+      httpOnly: true,
+      secure: env.cookieSecure,
+      sameSite: 'lax',
+      maxAge: env.sessionMaxAgeMs
+    }
+  });
+  app.use('/api/v1/admin', adminSessionMiddleware);
 
-  // REST API v1
-  app.use('/api/v1/health', healthRoutes);
-  app.use('/api/v1/public/inquiries', publicInquiryRoutes);
-  app.use('/api/v1/public/settings', publicSettingsRoutes);
-  app.use('/api/v1/public', publicCatalogRoutes);
-  app.use('/api/v1/admin/auth', authRoutes);
-  app.use('/api/v1/admin/dashboard', adminDashboardRoutes);
-  app.use('/api/v1/admin/inquiries', adminInquiriesRoutes);
-  app.use('/api/v1/admin/media', adminMediaRoutes);
-  app.use('/api/v1/admin/settings', adminSettingsRoutes);
-  app.use('/api/v1/admin/packages', adminPackagesRoutes);
-  app.use('/api/v1/admin/destinations', adminDestinationsRoutes);
-  app.use('/api/v1/admin/blogs', adminBlogsRoutes);
-  app.use('/api/v1/admin/pages', adminPagesRoutes);
-  app.use('/api/v1/admin/reviews', adminReviewsRoutes);
-  app.use('/api/v1/admin/seo', adminSeoRoutes);
-  app.use('/api/v1/admin/publish', adminPublishRoutes);
-  app.use('/api/v1/admin', adminUsersRoutes);
+  // REST API v1 (lazy-loaded per route group to minimize serverless cold start)
+  app.use('/api/v1/health', lazyRoute(() => require('./routes/healthRoutes')));
+  app.use('/api/v1/public/inquiries', lazyRoute(() => require('./routes/publicInquiryRoutes')));
+  app.use('/api/v1/public/settings', lazyRoute(() => require('./routes/publicSettingsRoutes')));
+  app.use('/api/v1/public', lazyRoute(() => require('./routes/publicCatalogRoutes')));
+  app.use('/api/v1/admin/auth', lazyRoute(() => require('./routes/authRoutes')));
+  app.use('/api/v1/admin/dashboard', lazyRoute(() => require('./routes/adminDashboardRoutes')));
+  app.use('/api/v1/admin/inquiries', lazyRoute(() => require('./routes/adminInquiriesRoutes')));
+  app.use('/api/v1/admin/media', lazyRoute(() => require('./routes/adminMediaRoutes')));
+  app.use('/api/v1/admin/settings', lazyRoute(() => require('./routes/adminSettingsRoutes')));
+  app.use('/api/v1/admin/packages', lazyRoute(() => require('./routes/adminPackagesRoutes')));
+  app.use('/api/v1/admin/destinations', lazyRoute(() => require('./routes/adminDestinationsRoutes')));
+  app.use('/api/v1/admin/blogs', lazyRoute(() => require('./routes/adminBlogsRoutes')));
+  app.use('/api/v1/admin/pages', lazyRoute(() => require('./routes/adminPagesRoutes')));
+  app.use('/api/v1/admin/reviews', lazyRoute(() => require('./routes/adminReviewsRoutes')));
+  app.use('/api/v1/admin/seo', lazyRoute(() => require('./routes/adminSeoRoutes')));
+  app.use('/api/v1/admin/publish', lazyRoute(() => require('./routes/adminPublishRoutes')));
+  app.use('/api/v1/admin', lazyRoute(() => require('./routes/adminUsersRoutes')));
 
   // Serve Admin Dashboard static UI (redirect: false avoids /admin -> /admin/ loop with Vercel trailingSlash: false)
   app.use('/admin', express.static(ADMIN_DIR, { index: 'index.html', redirect: false }));

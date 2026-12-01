@@ -12,32 +12,21 @@ router.use(requireAuth);
 router.get(
   '/summary',
   asyncHandler(async (_req, res) => {
-    const [
-      packagesCount,
-      publishedPackagesCount,
-      destinationsCount,
-      blogsCount,
-      pagesCount,
-      mediaCount,
-      newInquiriesCount,
-      totalInquiriesCount,
-      pendingReviewsCount,
-      approvedReviewsCount,
-      usersCount,
-      recentInquiries,
-      recentAuditLogs
-    ] = await Promise.all([
-      prisma.package.count(),
-      prisma.package.count({ where: { status: 'PUBLISHED' } }),
-      prisma.destination.count(),
-      prisma.blogPost.count(),
-      prisma.page.count(),
-      prisma.mediaAsset.count(),
-      prisma.inquiry.count({ where: { status: 'NEW' } }),
-      prisma.inquiry.count(),
-      prisma.review.count({ where: { status: 'PENDING' } }),
-      prisma.review.count({ where: { status: 'APPROVED' } }),
-      prisma.user.count({ where: { isActive: true } }),
+    const [countsRows, recentInquiries, recentAuditLogs] = await Promise.all([
+      prisma.$queryRaw`
+        SELECT
+          (SELECT COUNT(*)::int FROM packages) AS "packagesTotal",
+          (SELECT COUNT(*)::int FROM packages WHERE status = 'PUBLISHED') AS "packagesPublished",
+          (SELECT COUNT(*)::int FROM destinations) AS "destinationsTotal",
+          (SELECT COUNT(*)::int FROM blog_posts) AS "blogsTotal",
+          (SELECT COUNT(*)::int FROM pages) AS "pagesTotal",
+          (SELECT COUNT(*)::int FROM media_assets) AS "mediaTotal",
+          (SELECT COUNT(*)::int FROM inquiries WHERE status = 'NEW') AS "inquiriesOpenNew",
+          (SELECT COUNT(*)::int FROM inquiries) AS "inquiriesTotal",
+          (SELECT COUNT(*)::int FROM reviews WHERE status = 'PENDING') AS "reviewsPending",
+          (SELECT COUNT(*)::int FROM reviews WHERE status = 'APPROVED') AS "reviewsApproved",
+          (SELECT COUNT(*)::int FROM users WHERE "isActive" = true) AS "staffActive"
+      `,
       prisma.inquiry.findMany({
         take: 6,
         orderBy: { createdAt: 'desc' },
@@ -66,16 +55,17 @@ router.get(
       })
     ]);
 
+    const c = countsRows[0] || {};
     return sendSuccess(res, {
       metrics: {
-        packages: { total: packagesCount, published: publishedPackagesCount },
-        destinations: { total: destinationsCount },
-        blogs: { total: blogsCount },
-        pages: { total: pagesCount },
-        media: { total: mediaCount },
-        inquiries: { openNew: newInquiriesCount, total: totalInquiriesCount },
-        reviews: { pending: pendingReviewsCount, approved: approvedReviewsCount },
-        staff: { active: usersCount }
+        packages: { total: c.packagesTotal || 0, published: c.packagesPublished || 0 },
+        destinations: { total: c.destinationsTotal || 0 },
+        blogs: { total: c.blogsTotal || 0 },
+        pages: { total: c.pagesTotal || 0 },
+        media: { total: c.mediaTotal || 0 },
+        inquiries: { openNew: c.inquiriesOpenNew || 0, total: c.inquiriesTotal || 0 },
+        reviews: { pending: c.reviewsPending || 0, approved: c.reviewsApproved || 0 },
+        staff: { active: c.staffActive || 0 }
       },
       recentInquiries,
       recentAuditLogs
