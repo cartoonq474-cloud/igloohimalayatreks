@@ -1656,15 +1656,21 @@
             "_autoresponse": `Namaste from Igloo Himalaya Treks! Thank you for requesting a custom Himalayan itinerary for ${region} (${duration}). Our lead Sherpa planner will prepare a detailed day-by-day itinerary and pricing proposal for you within 2–4 hours.`
           };
 
-          const sendFormSubmitFallback = (refCode = '') => {
+          const sendFormSubmitFallback = async (refCode = '') => {
             const payload = refCode
               ? { "Reference Code": refCode, ...emailPayload }
               : emailPayload;
-            return fetch('https://formsubmit.co/ajax/igloohimalayatreks@gmail.com', {
-              method: 'POST',
-              headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' },
-              body: JSON.stringify(payload)
-            }).catch(() => {});
+            try {
+              const res = await fetch('https://formsubmit.co/ajax/igloohimalayatreks@gmail.com', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' },
+                body: JSON.stringify(payload)
+              });
+              const data = await res.json().catch(() => null);
+              return Boolean(res.ok && data && (data.success === true || data.success === 'true'));
+            } catch (_err) {
+              return false;
+            }
           };
 
           fetch('/api/v1/public/inquiries', {

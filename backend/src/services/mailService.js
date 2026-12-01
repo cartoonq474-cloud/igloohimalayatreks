@@ -34,14 +34,76 @@ function escapeHtml(str) {
     .replace(/'/g, '&#039;');
 }
 
-async function sendInquiryNotifications(inquiry) {
-  const transporter = getTransporter();
-  if (!transporter) {
-    return { sent: false, reason: 'SMTP_NOT_CONFIGURED' };
+function resolveOriginAndReferer(sourceUrl) {
+  const defaultOrigin = 'https://www.igloohimalayatreks.com';
+  if (!sourceUrl) {
+    return { origin: defaultOrigin, referer: `${defaultOrigin}/` };
   }
+  try {
+    const parsed = new URL(String(sourceUrl));
+    if (parsed.protocol === 'http:' || parsed.protocol === 'https:') {
+      return { origin: parsed.origin, referer: parsed.toString() };
+    }
+  } catch (_err) {
+    // Fall back to canonical production origin
+  }
+  return { origin: defaultOrigin, referer: `${defaultOrigin}/` };
+}
 
+async function sendViaFormSubmit(inquiry, toAddress) {
+  const { origin, referer } = resolveOriginAndReferer(inquiry.sourceUrl);
+  const payload = {
+    'Reference Code': inquiry.referenceCode || '',
+    'Source': inquiry.source || 'WEBSITE',
+    'Full Name': inquiry.name,
+    'Email Address': inquiry.email,
+    'WhatsApp / Phone': inquiry.phone || 'Not provided',
+    'Travelers': inquiry.travelersLabel || 'Not specified',
+    'Target Travel Dates': inquiry.preferredDate || 'Flexible',
+    'Package': inquiry.packageTitleSnapshot || inquiry.subject,
+    'Your Message': inquiry.message || '',
+    'Source Page URL': inquiry.sourceUrl || referer,
+    '_subject': `[${inquiry.referenceCode || 'Inquiry'}] ${inquiry.subject} — ${inquiry.name}`,
+    '_replyto': inquiry.email,
+    '_template': 'table',
+    '_captcha': 'false'
+  };
+
+  try {
+    const res = await fetch(`https://formsubmit.co/ajax/${encodeURIComponent(toAddress)}`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'Accept': 'application/json',
+        'Origin': origin,
+        'Referer': referer
+      },
+      body: JSON.stringify(payload)
+    });
+    const data = await res.json().catch(() => null);
+    const ok = Boolean(res.ok && data && (data.success === true || data.success === 'true'));
+    if (!ok) {
+      console.warn('[MailService] FormSubmit relay rejected:', (data && data.message) || res.status);
+    }
+    return {
+      sent: ok,
+      provider: 'formsubmit',
+      reason: ok ? undefined : ((data && data.message) || `HTTP_${res.status}`)
+    };
+  } catch (err) {
+    console.warn('[MailService] FormSubmit relay failed:', err.message);
+    return { sent: false, provider: 'formsubmit', reason: err.message };
+  }
+}
+
+async function sendInquiryNotifications(inquiry) {
   const fromAddress = process.env.MAIL_FROM || 'Igloo Himalaya Treks <info@igloohimalayatreks.com>';
   const toAddress = process.env.MAIL_TO_INQUIRIES || 'igloohimalayatreks@gmail.com';
+
+  const transporter = getTransporter();
+  if (!transporter) {
+    return sendViaFormSubmit(inquiry, toAddress);
+  }
 
   try {
     await transporter.sendMail({
@@ -79,14 +141,15 @@ async function sendInquiryNotifications(inquiry) {
       `
     });
 
-    return { sent: true };
+    return { sent: true, provider: 'smtp' };
   } catch (err) {
-    console.warn('[MailService] Failed to send inquiry email:', err.message);
-    return { sent: false, reason: err.message };
+    console.warn('[MailService] SMTP failed, falling back to FormSubmit:', err.message);
+    return sendViaFormSubmit(inquiry, toAddress);
   }
 }
 
 module.exports = {
   isSmtpConfigured,
+  sendViaFormSubmit,
   sendInquiryNotifications
 };

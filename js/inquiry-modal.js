@@ -978,18 +978,24 @@ function createInquiryFormInstance({
         }
       };
 
-      const sendFormSubmitFallback = (refCode = '') => {
+      const sendFormSubmitFallback = async (refCode = '') => {
         const payload = refCode
           ? { "Reference Code": refCode, ...emailPayload }
           : emailPayload;
-        return fetch('https://formsubmit.co/ajax/igloohimalayatreks@gmail.com', {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            'Accept': 'application/json'
-          },
-          body: JSON.stringify(payload)
-        }).catch(() => {});
+        try {
+          const res = await fetch('https://formsubmit.co/ajax/igloohimalayatreks@gmail.com', {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              'Accept': 'application/json'
+            },
+            body: JSON.stringify(payload)
+          });
+          const data = await res.json().catch(() => null);
+          return Boolean(res.ok && data && (data.success === true || data.success === 'true'));
+        } catch (_err) {
+          return false;
+        }
       };
 
       fetch('/api/v1/public/inquiries', {
@@ -1006,13 +1012,13 @@ function createInquiryFormInstance({
             throw new Error('Backend API unavailable');
           }
           if (!data.data.emailSent) {
-            sendFormSubmitFallback(data.data.referenceCode);
+            await sendFormSubmitFallback(data.data.referenceCode);
           }
           renderSuccess(data.data.referenceCode, data.data.whatsappUrl);
         })
-        .catch(() => {
-          sendFormSubmitFallback();
-          setTimeout(() => renderSuccess('', ''), 450);
+        .catch(async () => {
+          await sendFormSubmitFallback();
+          renderSuccess('', '');
         });
     });
   }
