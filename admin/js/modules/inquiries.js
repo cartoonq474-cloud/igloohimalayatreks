@@ -418,7 +418,7 @@ export async function renderInquiriesModule(container, { hasPerm }) {
               ${state.transport ? `
                 <div style="font-size:0.78rem;color:#64748B;margin-top:4px;">
                   Email Alert Target: <strong>${escapeHtml(state.transport.recipientEmail)}</strong>
-                  &bull; Mode: <strong>${state.transport.fastEmailConfigured ? escapeHtml(`${state.transport.activeProvider.toUpperCase()} (Instant)`) : 'FormSubmit Web Relay (Configure SMTP/Resend in .env for instant alerts)'}</strong>
+                  &bull; Mode: <strong>${state.transport.fastEmailConfigured ? escapeHtml(`${state.transport.activeProvider.toUpperCase()} (Instant)`) : 'FormSubmit Web Relay (Add WEB3FORMS_ACCESS_KEY, SMTP, or Resend in .env for instant alerts)'}</strong>
                 </div>
               ` : ''}
             </div>

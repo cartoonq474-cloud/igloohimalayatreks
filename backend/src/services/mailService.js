@@ -13,6 +13,10 @@ function isResendConfigured() {
   return Boolean(process.env.RESEND_API_KEY && process.env.RESEND_API_KEY.trim());
 }
 
+function isWeb3FormsConfigured() {
+  return Boolean(process.env.WEB3FORMS_ACCESS_KEY && process.env.WEB3FORMS_ACCESS_KEY.trim());
+}
+
 function getSmtpConfig() {
   const user = (process.env.SMTP_USER || '').trim();
   const pass = (process.env.SMTP_PASS || '').trim();
@@ -36,6 +40,10 @@ function isSmtpConfigured() {
 
 function isFastEmailConfigured() {
   return isResendConfigured() || isSmtpConfigured();
+}
+
+function getWeb3FormsAccessKey() {
+  return (process.env.WEB3FORMS_ACCESS_KEY || '').trim();
 }
 
 function getTransporter() {
@@ -279,6 +287,78 @@ async function sendViaSmtp(inquiry, { toAddress, fromAddress, planFields }) {
   return { sent: true, provider: 'smtp' };
 }
 
+function buildStructuredFields(inquiry, planFields, referer) {
+  const extraEntries = {};
+  for (const [label, val] of planFields) {
+    extraEntries[label] = val;
+  }
+
+  const pkgTitle = inquiry.packageTitleSnapshot || inquiry.subject;
+  return {
+    pkgTitle,
+    fields: {
+      'Reference Code': inquiry.referenceCode || '',
+      'Source': inquiry.source || 'WEBSITE',
+      'Full Name': inquiry.name,
+      'Email Address': inquiry.email,
+      'WhatsApp / Phone': inquiry.phone || 'Not provided',
+      'Travelers': inquiry.travelersLabel || 'Not specified',
+      'Target Travel Dates': inquiry.preferredDate || 'Flexible',
+      'Package': pkgTitle,
+      ...extraEntries,
+      'Your Message': inquiry.message || '',
+      'Source Page URL': inquiry.sourceUrl || referer
+    }
+  };
+}
+
+async function sendViaWeb3Forms(inquiry, { toAddress, planFields, timeoutMs = 10000 }) {
+  const accessKey = (process.env.WEB3FORMS_ACCESS_KEY || '').trim();
+  if (!accessKey) {
+    throw new Error('WEB3FORMS_NOT_CONFIGURED');
+  }
+
+  const { referer } = resolveOriginAndReferer(inquiry.sourceUrl);
+  const { pkgTitle, fields } = buildStructuredFields(inquiry, planFields, referer);
+
+  const payload = {
+    access_key: accessKey,
+    from_name: 'Igloo Himalaya Treks',
+    subject: `[${inquiry.referenceCode || 'Inquiry'}] ${inquiry.subject} — ${inquiry.name}`,
+    name: inquiry.name,
+    email: inquiry.email,
+    replyto: inquiry.email,
+    ...fields,
+    Package: pkgTitle
+  };
+
+  const controller = new AbortController();
+  const timeoutId = setTimeout(() => controller.abort(), timeoutMs);
+
+  try {
+    const res = await fetch('https://api.web3forms.com/submit', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'Accept': 'application/json'
+      },
+      body: JSON.stringify(payload),
+      signal: controller.signal
+    });
+    const data = await res.json().catch(() => null);
+    if (!res.ok || !data || !data.success) {
+      throw new Error((data && data.message) || `WEB3FORMS_HTTP_${res.status}`);
+    }
+    return {
+      sent: true,
+      provider: 'web3forms',
+      recipientEmail: toAddress
+    };
+  } finally {
+    clearTimeout(timeoutId);
+  }
+}
+
 async function sendViaFormSubmit(inquiry, toAddress = DEFAULT_INQUIRY_RECIPIENT, options = {}) {
   const { origin, referer } = resolveOriginAndReferer(inquiry.sourceUrl);
   const planFields = options.planFields || extractCustomPlanFields(inquiry);
@@ -286,24 +366,9 @@ async function sendViaFormSubmit(inquiry, toAddress = DEFAULT_INQUIRY_RECIPIENT,
     ? options.timeoutMs
     : DEFAULT_FORMSUBMIT_TIMEOUT_MS;
 
-  const extraEntries = {};
-  for (const [label, val] of planFields) {
-    extraEntries[label] = val;
-  }
-
-  const pkgTitle = inquiry.packageTitleSnapshot || inquiry.subject;
+  const { pkgTitle, fields } = buildStructuredFields(inquiry, planFields, referer);
   const payload = {
-    'Reference Code': inquiry.referenceCode || '',
-    'Source': inquiry.source || 'WEBSITE',
-    'Full Name': inquiry.name,
-    'Email Address': inquiry.email,
-    'WhatsApp / Phone': inquiry.phone || 'Not provided',
-    'Travelers': inquiry.travelersLabel || 'Not specified',
-    'Target Travel Dates': inquiry.preferredDate || 'Flexible',
-    'Package': pkgTitle,
-    ...extraEntries,
-    'Your Message': inquiry.message || '',
-    'Source Page URL': inquiry.sourceUrl || referer,
+    ...fields,
     '_subject': `[${inquiry.referenceCode || 'Inquiry'}] ${inquiry.subject} — ${inquiry.name}`,
     '_replyto': inquiry.email,
     '_template': 'table',
@@ -352,16 +417,20 @@ function getMailTransportStatus({ siteSetting } = {}) {
   const { fromAddress, toAddress } = resolveAddresses({ siteSetting });
   const resendConfigured = isResendConfigured();
   const smtpConfigured = isSmtpConfigured();
+  const web3formsConfigured = isWeb3FormsConfigured();
 
   let activeProvider = 'formsubmit';
   if (resendConfigured) activeProvider = 'resend';
   else if (smtpConfigured) activeProvider = 'smtp';
+  else if (web3formsConfigured) activeProvider = 'web3forms';
 
   return {
-    fastEmailConfigured: resendConfigured || smtpConfigured,
+    fastEmailConfigured: resendConfigured || smtpConfigured || web3formsConfigured,
+    serverEmailConfigured: resendConfigured || smtpConfigured,
     activeProvider,
     resendConfigured,
     smtpConfigured,
+    web3formsConfigured,
     smtpHost: smtpConfigured ? smtpCfg.host : null,
     smtpPort: smtpConfigured ? smtpCfg.port : null,
     recipientEmail: toAddress,
@@ -377,7 +446,8 @@ async function sendInquiryNotifications(inquiry, options = {}) {
     return {
       sent: false,
       deferredToClient: true,
-      provider: 'formsubmit_client',
+      provider: isWeb3FormsConfigured() ? 'web3forms_client' : 'formsubmit_client',
+      web3formsAccessKey: getWeb3FormsAccessKey() || null,
       recipientEmail: toAddress
     };
   }
@@ -396,7 +466,7 @@ async function sendInquiryNotifications(inquiry, options = {}) {
       const result = await sendViaSmtp(inquiry, { toAddress, fromAddress, planFields });
       return { ...result, recipientEmail: toAddress };
     } catch (err) {
-      console.warn('[MailService] SMTP failed, falling back to FormSubmit:', err.message);
+      console.warn('[MailService] SMTP failed, trying next transport:', err.message);
     }
   }
 
@@ -409,10 +479,13 @@ async function sendInquiryNotifications(inquiry, options = {}) {
 module.exports = {
   isSmtpConfigured,
   isResendConfigured,
+  isWeb3FormsConfigured,
   isFastEmailConfigured,
+  getWeb3FormsAccessKey,
   resolveOriginAndReferer,
   extractCustomPlanFields,
   getMailTransportStatus,
+  sendViaWeb3Forms,
   sendViaFormSubmit,
   sendInquiryNotifications
 };

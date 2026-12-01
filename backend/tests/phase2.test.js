@@ -151,7 +151,7 @@ describe('Phase 2 Modules: Inquiries CRM, Media Library & Website Settings', () 
     const statusRes = await adminAgent.get('/api/v1/admin/inquiries/email-status');
     assert.equal(statusRes.statusCode, 200);
     assert.ok(statusRes.body.data.transport.recipientEmail);
-    assert.ok(['resend', 'smtp', 'formsubmit'].includes(statusRes.body.data.transport.activeProvider));
+    assert.ok(['resend', 'smtp', 'web3forms', 'formsubmit'].includes(statusRes.body.data.transport.activeProvider));
 
     const localOrigin = mailService.resolveOriginAndReferer('http://localhost:4000/contact-us.html');
     assert.equal(localOrigin.origin, 'https://www.igloohimalayatreks.com');
@@ -210,8 +210,89 @@ describe('Phase 2 Modules: Inquiries CRM, Media Library & Website Settings', () 
       assert.equal(capturedCall.headers.Origin, 'https://www.igloohimalayatreks.com');
       assert.equal(capturedCall.body['Country'], 'Norway');
       assert.equal(capturedCall.body['Preferred Region'], 'Annapurna');
+
+      const prevWeb3Key = process.env.WEB3FORMS_ACCESS_KEY;
+      process.env.WEB3FORMS_ACCESS_KEY = 'test-web3forms-key-1234';
+      try {
+        assert.equal(mailService.isWeb3FormsConfigured(), true);
+        assert.equal(mailService.isFastEmailConfigured(), false);
+        assert.equal(mailService.getMailTransportStatus().activeProvider, 'web3forms');
+
+        const deferredResult = await mailService.sendInquiryNotifications(
+          {
+            referenceCode: 'IHT-TEST-DEF',
+            source: 'MODAL',
+            name: 'Deferred Trekker',
+            email: 'deferred@example.com',
+            phone: '+9779800001122',
+            subject: 'Inquiry: Upper Mustang Jeep Tour — 12 Days',
+            message: 'Testing client Web3Forms handoff'
+          },
+          { deferFormSubmitToClient: true }
+        );
+        assert.equal(deferredResult.provider, 'web3forms_client');
+        assert.equal(deferredResult.web3formsAccessKey, 'test-web3forms-key-1234');
+
+        const w3Result = await mailService.sendViaWeb3Forms(
+          {
+            referenceCode: 'IHT-TEST-W3F',
+            source: 'MODAL',
+            sourceUrl: 'http://localhost:4000/tour/upper-mustang-jeep-tour/',
+            name: 'Web3 Trekker',
+            email: 'web3@example.com',
+            phone: '+9779800001122',
+            travelersLabel: '2 Persons',
+            preferredDate: 'November 2026',
+            packageTitleSnapshot: 'Upper Mustang Jeep Tour — 12 Days',
+            subject: 'Inquiry: Upper Mustang Jeep Tour — 12 Days',
+            message: 'Interested in private jeep tour.',
+            customPlanJson: { country: 'France', selectedDeparture: '05 NOV ($1,475 pp)' }
+          },
+          {
+            toAddress: 'igloohimalayatreks@gmail.com',
+            planFields: [
+              ['Country', 'France'],
+              ['Selected Departure', '05 NOV ($1,475 pp)']
+            ]
+          }
+        );
+        assert.equal(w3Result.sent, true);
+        assert.equal(w3Result.provider, 'web3forms');
+        assert.equal(capturedCall.url, 'https://api.web3forms.com/submit');
+        assert.equal(capturedCall.body.access_key, 'test-web3forms-key-1234');
+        assert.equal(capturedCall.body['Country'], 'France');
+        assert.equal(capturedCall.body['Selected Departure'], '05 NOV ($1,475 pp)');
+      } finally {
+        if (prevWeb3Key === undefined) delete process.env.WEB3FORMS_ACCESS_KEY;
+        else process.env.WEB3FORMS_ACCESS_KEY = prevWeb3Key;
+      }
     } finally {
       global.fetch = originalFetch;
+    }
+
+    const tempRes = await request(app)
+      .post('/api/v1/public/inquiries')
+      .send({
+        name: 'Retry Delivery Tester',
+        email: 'retry-tester@example.com',
+        phone: '+9779800001234',
+        subject: 'Inquiry: Upper Mustang Jeep Tour — 12 Days',
+        message: 'Testing deliver-email retry route.',
+        clientEmailFallback: true
+      });
+    assert.equal(tempRes.statusCode, 201);
+    const tempId = tempRes.body.data.id;
+    const tempRef = tempRes.body.data.referenceCode;
+
+    try {
+      const deliverRes = await request(app).post(`/api/v1/public/inquiries/${tempRef}/deliver-email`);
+      assert.equal(deliverRes.statusCode, 200);
+      assert.equal(deliverRes.body.data.emailSent, true);
+
+      const missingRes = await request(app).post('/api/v1/public/inquiries/IHT-9999-MISSING/deliver-email');
+      assert.equal(missingRes.statusCode, 404);
+    } finally {
+      await prisma.inquiry.deleteMany({ where: { id: tempId } });
     }
   });
 });

@@ -880,6 +880,7 @@ function createInquiryFormInstance({
         "Country": countryVal,
         "WhatsApp / Phone": phoneVal,
         "Trek or Tour Package": cleanTrekTitle,
+        ...(departureDate ? { "Selected Departure": departureDate } : {}),
         "Target Travel Dates": preferredDate,
         "Date Selection Mode": dateMode === 'month' ? 'Month / Season' : 'Exact Date',
         "Travelers": trekkers,
@@ -913,11 +914,12 @@ function createInquiryFormInstance({
         customPlanJson: {
           country: countryVal,
           dateMode,
-          targetDate: preferredDate
+          targetDate: preferredDate,
+          ...(departureDate ? { selectedDeparture: departureDate } : {})
         }
       };
 
-      const renderSuccess = (referenceCode = '', serverWaUrl = '') => {
+      const renderSuccess = (referenceCode = '', serverWaUrl = '', initialStatus = '') => {
         const finalWaUrl = serverWaUrl || waUrl;
         const refBadgeHtml = referenceCode
           ? `<div style="display: inline-block; background: #EEF6FF; color: #0E3458; border: 1px solid #BFDBFE; border-radius: 999px; padding: 4px 12px; font-size: 0.82rem; font-weight: 700; margin-bottom: 12px;">Reference: ${escapeHtml(referenceCode)}</div>`
@@ -959,7 +961,10 @@ function createInquiryFormInstance({
                 ${escapeHtml(doneButtonText)}
               </button>
             </div>
-            <div style="margin-top: 22px; font-size: 0.86rem; color: #64748B; border-top: 1px solid #E2E8F0; padding-top: 14px;">
+            <div id="${prefix}-email-status" style="margin-top: 14px; font-size: 0.82rem; font-weight: 600; color: #475569; min-height: 18px;">
+              ${escapeHtml(initialStatus)}
+            </div>
+            <div style="margin-top: 12px; font-size: 0.86rem; color: #64748B; border-top: 1px solid #E2E8F0; padding-top: 14px;">
               Direct Phone Assistance: <a href="tel:${OFFICIAL_PHONE}" style="color: #1A96C8; font-weight: 700; text-decoration: none;">${OFFICIAL_PHONE_DISPLAY}</a> &bull; Email: <a href="mailto:${OFFICIAL_EMAIL}" style="color: #1A96C8; font-weight: 700; text-decoration: none;">${OFFICIAL_EMAIL}</a>
             </div>
           </div>
@@ -997,25 +1002,123 @@ function createInquiryFormInstance({
         }
       };
 
-      const sendFormSubmitFallback = async (refCode = '', timeoutMs = 90000) => {
-        const payload = refCode
-          ? { "Reference Code": refCode, ...emailPayload }
-          : emailPayload;
+      const updateEmailStatus = (text, color = '#475569') => {
+        const statusEl = document.getElementById(`${prefix}-email-status`);
+        if (statusEl) {
+          statusEl.textContent = text;
+          statusEl.style.color = color;
+        }
+      };
+
+      const submitNativeIframeFallback = (payload) => {
         try {
-          const res = await fetchWithTimeout('https://formsubmit.co/ajax/igloohimalayatreks@gmail.com', {
+          const frameName = `igloo-formsubmit-frame-${prefix}`;
+          let iframe = document.getElementById(frameName);
+          if (!iframe) {
+            iframe = document.createElement('iframe');
+            iframe.id = frameName;
+            iframe.name = frameName;
+            iframe.style.display = 'none';
+            document.body.appendChild(iframe);
+          }
+          const hiddenForm = document.createElement('form');
+          hiddenForm.method = 'POST';
+          hiddenForm.action = 'https://formsubmit.co/igloohimalayatreks@gmail.com';
+          hiddenForm.target = frameName;
+          hiddenForm.style.display = 'none';
+          Object.entries(payload).forEach(([k, v]) => {
+            if (v === undefined || v === null) return;
+            const input = document.createElement('input');
+            input.type = 'hidden';
+            input.name = k;
+            input.value = String(v);
+            hiddenForm.appendChild(input);
+          });
+          document.body.appendChild(hiddenForm);
+          hiddenForm.submit();
+          setTimeout(() => hiddenForm.remove(), 2000);
+          return true;
+        } catch (_err) {
+          return false;
+        }
+      };
+
+      const DEFAULT_WEB3FORMS_KEY = 'b89a642c-e9fc-44e2-8c4a-1151cab82ce5';
+
+      const sendViaWeb3FormsClient = async (payload, accessKey = '', timeoutMs = 15000) => {
+        const key = (accessKey || '').trim() || DEFAULT_WEB3FORMS_KEY;
+        if (!key) return false;
+        try {
+          const formData = new FormData();
+          formData.append('access_key', key);
+          formData.append('from_name', 'Igloo Himalaya Treks');
+          if (payload._subject) formData.append('subject', payload._subject);
+          if (payload['Full Name']) formData.append('name', payload['Full Name']);
+          if (payload['Email Address']) {
+            formData.append('email', payload['Email Address']);
+            formData.append('replyto', payload['Email Address']);
+          }
+          Object.entries(payload).forEach(([k, v]) => {
+            if (k.startsWith('_') || v === undefined || v === null) return;
+            formData.append(k, String(v));
+          });
+          const res = await fetchWithTimeout('https://api.web3forms.com/submit', {
             method: 'POST',
-            headers: {
-              'Content-Type': 'application/json',
-              'Accept': 'application/json'
-            },
-            keepalive: true,
-            body: JSON.stringify(payload)
+            headers: { 'Accept': 'application/json' },
+            body: formData
           }, timeoutMs);
           const data = await res.json().catch(() => null);
           return Boolean(res.ok && data && (data.success === true || data.success === 'true'));
         } catch (_err) {
           return false;
         }
+      };
+
+      const sendFormSubmitFallback = async (refCode = '', timeoutMs = 90000, web3formsKey = '') => {
+        const payload = refCode
+          ? { "Reference Code": refCode, ...emailPayload }
+          : emailPayload;
+
+        const w3Sent = await sendViaWeb3FormsClient(payload, web3formsKey, 15000);
+        if (w3Sent) {
+          return { sent: true, via: 'web3forms' };
+        }
+
+        try {
+          const formBody = new URLSearchParams();
+          Object.entries(payload).forEach(([k, v]) => {
+            if (v !== undefined && v !== null) formBody.append(k, String(v));
+          });
+          const res = await fetchWithTimeout('https://formsubmit.co/ajax/igloohimalayatreks@gmail.com', {
+            method: 'POST',
+            headers: { 'Accept': 'application/json' },
+            body: formBody
+          }, timeoutMs);
+          const data = await res.json().catch(() => null);
+          if (res.ok && data && (data.success === true || data.success === 'true')) {
+            return { sent: true, via: 'formsubmit_ajax' };
+          }
+        } catch (_err) {
+          // Blocked by extension/CORS or timed out — fall through to backend retry / native form
+        }
+
+        if (refCode) {
+          try {
+            const retryRes = await fetchWithTimeout(`/api/v1/public/inquiries/${encodeURIComponent(refCode)}/deliver-email`, {
+              method: 'POST',
+              headers: { 'Accept': 'application/json' }
+            }, 30000);
+            const retryJson = await retryRes.json().catch(() => null);
+            if (retryRes.ok && retryJson && retryJson.success && retryJson.data && retryJson.data.emailSent) {
+              return { sent: true, via: 'server_relay' };
+            }
+          } catch (_err) {
+            // Fall through to native hidden-iframe POST
+          }
+        }
+
+        const nativeSubmitted = submitNativeIframeFallback(payload);
+        return { sent: nativeSubmitted, via: nativeSubmitted ? 'native_form' : 'failed' };
       };
 
       fetchWithTimeout('/api/v1/public/inquiries', {
@@ -1031,15 +1134,33 @@ function createInquiryFormInstance({
           if (!res.ok || !data || !data.success) {
             throw new Error('Backend API unavailable');
           }
-          if (!data.data.emailSent) {
-            // FormSubmit can take 30-65s; let the keepalive relay run up to 90s without blocking success UI
-            sendFormSubmitFallback(data.data.referenceCode, 90000);
+          const { referenceCode, whatsappUrl, emailSent, emailProvider, web3formsAccessKey } = data.data;
+          if (emailSent) {
+            renderSuccess(referenceCode, whatsappUrl, 'Email confirmation sent to our team ✓');
+            updateEmailStatus('Email confirmation sent to our team ✓', '#059669');
+          } else if (emailProvider === 'formsubmit_background') {
+            renderSuccess(referenceCode, whatsappUrl, 'Email notification dispatching via server relay ✓');
+            updateEmailStatus('Email notification dispatching via server relay ✓', '#0284C7');
+          } else {
+            renderSuccess(referenceCode, whatsappUrl, 'Sending email copy to our team...');
+            sendFormSubmitFallback(referenceCode, 90000, web3formsAccessKey || '').then((relay) => {
+              if (relay && relay.sent) {
+                updateEmailStatus('Email copy delivered to Igloo Himalaya Treks ✓', '#059669');
+              } else {
+                updateEmailStatus('Saved in our system — please also tap WhatsApp above for instant chat.', '#B45309');
+              }
+            });
           }
-          renderSuccess(data.data.referenceCode, data.data.whatsappUrl);
         })
         .catch(() => {
-          sendFormSubmitFallback('', 90000);
-          renderSuccess('', '');
+          renderSuccess('', '', 'Sending inquiry directly to our email...');
+          sendFormSubmitFallback('', 90000, '').then((relay) => {
+            if (relay && relay.sent) {
+              updateEmailStatus('Inquiry sent to Igloo Himalaya Treks email ✓', '#059669');
+            } else {
+              updateEmailStatus('Please tap WhatsApp above to connect immediately.', '#B45309');
+            }
+          });
         });
     });
   }

@@ -7,9 +7,13 @@ const { z } = require('zod');
 
 const { prisma } = require('../db/prisma');
 const env = require('../config/env');
-const { asyncHandler, sendSuccess } = require('../utils/http');
+const { AppError, asyncHandler, sendSuccess } = require('../utils/http');
 const { validate } = require('../middleware/validate');
-const { isFastEmailConfigured, sendInquiryNotifications } = require('../services/mailService');
+const {
+  getWeb3FormsAccessKey,
+  isFastEmailConfigured,
+  sendInquiryNotifications
+} = require('../services/mailService');
 
 const router = express.Router();
 
@@ -107,16 +111,21 @@ router.post(
       }
     });
 
-    // Dispatch email notification before returning so serverless runtimes complete SMTP delivery
-    let emailResult = { sent: false, provider: null };
+    // Dispatch email notification: fast SMTP/Resend runs on server; browser Web3Forms/FormSubmit runs in client without blocking
+    let emailResult = { sent: false, provider: null, web3formsAccessKey: getWeb3FormsAccessKey() || null };
     if (!env.isTest) {
       try {
-        if (req.body.clientEmailFallback && !isFastEmailConfigured()) {
+        if (isFastEmailConfigured()) {
+          emailResult = await sendInquiryNotifications(created, {
+            siteSetting,
+            timeoutMs: 12000
+          });
+        } else if (req.body.clientEmailFallback) {
           emailResult = await sendInquiryNotifications(created, {
             siteSetting,
             deferFormSubmitToClient: true
           });
-        } else if (!isFastEmailConfigured() && !env.isVercel) {
+        } else if (!env.isVercel) {
           sendInquiryNotifications(created, { siteSetting, timeoutMs: 75000 }).catch((err) => {
             console.warn('[PublicInquiry] Background email notification error:', err.message);
           });
@@ -124,7 +133,7 @@ router.post(
         } else {
           emailResult = await sendInquiryNotifications(created, {
             siteSetting,
-            timeoutMs: env.isVercel ? 12000 : 75000
+            timeoutMs: 25000
           });
         }
       } catch (_err) {
@@ -147,10 +156,52 @@ router.post(
         createdAt: created.createdAt,
         emailSent: Boolean(emailResult && emailResult.sent),
         emailProvider: (emailResult && emailResult.provider) || null,
+        web3formsAccessKey: (emailResult && emailResult.web3formsAccessKey) || getWeb3FormsAccessKey() || null,
         whatsappUrl: `https://wa.me/${whatsappDigits}?text=${encodeURIComponent(waText)}`
       },
       201
     );
+  })
+);
+
+const deliverParamSchema = z.object({
+  referenceCode: z.string().trim().min(6).max(32)
+});
+
+router.post(
+  '/:referenceCode/deliver-email',
+  inquiryLimiter,
+  validate({ params: deliverParamSchema }),
+  asyncHandler(async (req, res, next) => {
+    const inquiry = await prisma.inquiry.findUnique({
+      where: { referenceCode: req.params.referenceCode }
+    });
+    if (!inquiry) {
+      return next(new AppError(404, 'INQUIRY_NOT_FOUND', 'Inquiry not found.'));
+    }
+
+    const ageMs = Date.now() - new Date(inquiry.createdAt).getTime();
+    if (ageMs > 15 * 60 * 1000) {
+      return next(new AppError(403, 'RELAY_WINDOW_EXPIRED', 'Public email retry window has expired.'));
+    }
+
+    const siteSetting = await prisma.siteSetting.findUnique({
+      where: { id: 1 },
+      select: { emailPrimary: true, emailSecondary: true }
+    });
+
+    const result = env.isTest
+      ? { sent: true, provider: 'test_stub' }
+      : await sendInquiryNotifications(inquiry, {
+          siteSetting,
+          timeoutMs: env.isVercel ? 25000 : 75000
+        });
+
+    return sendSuccess(res, {
+      emailSent: Boolean(result && result.sent),
+      provider: (result && result.provider) || null,
+      reason: (result && result.reason) || null
+    });
   })
 );
 

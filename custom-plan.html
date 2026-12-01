@@ -1656,18 +1656,72 @@
             "_autoresponse": `Namaste from Igloo Himalaya Treks! Thank you for requesting a custom Himalayan itinerary for ${region} (${duration}). Our lead Sherpa planner will prepare a detailed day-by-day itinerary and pricing proposal for you within 2–4 hours.`
           };
 
-          const sendFormSubmitFallback = async (refCode = '', timeoutMs = 90000) => {
-            const payload = refCode
-              ? { "Reference Code": refCode, ...emailPayload }
-              : emailPayload;
+          const updateCustomEmailStatus = (text, color = '#475569') => {
+            const el = document.getElementById('custom-plan-email-status');
+            if (el) {
+              el.textContent = text;
+              el.style.color = color;
+            }
+          };
+
+          const submitNativeCustomFallback = (payload) => {
+            try {
+              const frameName = 'igloo-custom-plan-mail-frame';
+              let iframe = document.getElementById(frameName);
+              if (!iframe) {
+                iframe = document.createElement('iframe');
+                iframe.id = frameName;
+                iframe.name = frameName;
+                iframe.style.display = 'none';
+                document.body.appendChild(iframe);
+              }
+              const form = document.createElement('form');
+              form.method = 'POST';
+              form.action = 'https://formsubmit.co/igloohimalayatreks@gmail.com';
+              form.target = frameName;
+              form.style.display = 'none';
+              Object.entries(payload).forEach(([k, v]) => {
+                if (v === undefined || v === null) return;
+                const input = document.createElement('input');
+                input.type = 'hidden';
+                input.name = k;
+                input.value = String(v);
+                form.appendChild(input);
+              });
+              document.body.appendChild(form);
+              form.submit();
+              setTimeout(() => form.remove(), 2000);
+              return true;
+            } catch (_err) {
+              return false;
+            }
+          };
+
+          const DEFAULT_WEB3FORMS_KEY = 'b89a642c-e9fc-44e2-8c4a-1151cab82ce5';
+
+          const sendViaWeb3FormsClient = async (payload, accessKey = '', timeoutMs = 15000) => {
+            const key = (accessKey || '').trim() || DEFAULT_WEB3FORMS_KEY;
+            if (!key) return false;
             const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
             const timerId = controller ? setTimeout(() => controller.abort(), timeoutMs) : null;
             try {
-              const res = await fetch('https://formsubmit.co/ajax/igloohimalayatreks@gmail.com', {
+              const formData = new FormData();
+              formData.append('access_key', key);
+              formData.append('from_name', 'Igloo Himalaya Treks');
+              if (payload._subject) formData.append('subject', payload._subject);
+              if (payload['Full Name']) formData.append('name', payload['Full Name']);
+              if (payload['Email Address']) {
+                formData.append('email', payload['Email Address']);
+                formData.append('replyto', payload['Email Address']);
+              }
+              Object.entries(payload).forEach(([k, v]) => {
+                if (k.startsWith('_') || v === undefined || v === null) return;
+                formData.append(k, String(v));
+              });
+              const res = await fetch('https://api.web3forms.com/submit', {
                 method: 'POST',
-                headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' },
-                keepalive: true,
-                body: JSON.stringify(payload),
+                headers: { 'Accept': 'application/json' },
+                body: formData,
                 ...(controller ? { signal: controller.signal } : {})
               });
               const data = await res.json().catch(() => null);
@@ -1679,9 +1733,61 @@
             }
           };
 
+          const sendFormSubmitFallback = async (refCode = '', timeoutMs = 90000, web3formsKey = '') => {
+            const payload = refCode
+              ? { "Reference Code": refCode, ...emailPayload }
+              : emailPayload;
+
+            const w3Sent = await sendViaWeb3FormsClient(payload, web3formsKey, 15000);
+            if (w3Sent) {
+              return { sent: true, via: 'web3forms' };
+            }
+
+            const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+            const timerId = controller ? setTimeout(() => controller.abort(), timeoutMs) : null;
+            try {
+              const formBody = new URLSearchParams();
+              Object.entries(payload).forEach(([k, v]) => {
+                if (v !== undefined && v !== null) formBody.append(k, String(v));
+              });
+              const res = await fetch('https://formsubmit.co/ajax/igloohimalayatreks@gmail.com', {
+                method: 'POST',
+                headers: { 'Accept': 'application/json' },
+                body: formBody,
+                ...(controller ? { signal: controller.signal } : {})
+              });
+              const data = await res.json().catch(() => null);
+              if (res.ok && data && (data.success === true || data.success === 'true')) {
+                return { sent: true, via: 'formsubmit_ajax' };
+              }
+            } catch (_err) {
+              // Fall through to same-origin server retry or native hidden-iframe POST
+            } finally {
+              if (timerId) clearTimeout(timerId);
+            }
+
+            if (refCode) {
+              try {
+                const retryRes = await fetch(`/api/v1/public/inquiries/${encodeURIComponent(refCode)}/deliver-email`, {
+                  method: 'POST',
+                  headers: { 'Accept': 'application/json' }
+                });
+                const retryJson = await retryRes.json().catch(() => null);
+                if (retryRes.ok && retryJson && retryJson.success && retryJson.data && retryJson.data.emailSent) {
+                  return { sent: true, via: 'server_relay' };
+                }
+              } catch (_err) {
+                // Fall through to native hidden-iframe form
+              }
+            }
+
+            const nativeSubmitted = submitNativeCustomFallback(payload);
+            return { sent: nativeSubmitted, via: nativeSubmitted ? 'native_form' : 'failed' };
+          };
+
           const escapeText = (val) => String(val || '').replace(/[&<>"']/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#039;' }[ch]));
 
-          const showSuccessCard = (refCode = '', waUrl = '') => {
+          const showSuccessCard = (refCode = '', waUrl = '', initialStatus = '') => {
             const refBadge = refCode
               ? `<div style="display:inline-block;background:#EEF6FF;color:#0E3458;border:1px solid #BFDBFE;border-radius:999px;padding:4px 12px;font-size:0.82rem;font-weight:700;margin-bottom:12px;">Reference: ${escapeText(refCode)}</div>`
               : '';
@@ -1701,6 +1807,9 @@
                     <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor"><path d="M12.04 2c-5.46 0-9.91 4.45-9.91 9.91 0 1.75.46 3.45 1.32 4.95L2.05 22l5.25-1.38c1.45.79 3.08 1.21 4.74 1.21 5.46 0 9.91-4.45 9.91-9.91 0-2.65-1.03-5.14-2.9-7.01A9.816 9.816 0 0 0 12.04 2z"/></svg>
                     <span>Connect on WhatsApp for Faster Reply</span>
                   </a>
+                </div>
+                <div id="custom-plan-email-status" style="margin-top: 14px; font-size: 0.84rem; font-weight: 600; color: #475569; min-height: 18px;">
+                  ${escapeText(initialStatus)}
                 </div>
               </div>
             `;
@@ -1729,14 +1838,33 @@
             if (apiTimer) clearTimeout(apiTimer);
             const data = await res.json().catch(() => null);
             if (!res.ok || !data || !data.success) throw new Error('API unavailable');
-            if (!data.data.emailSent) {
-              sendFormSubmitFallback(data.data.referenceCode, 90000);
+            const { referenceCode, whatsappUrl, emailSent, emailProvider, web3formsAccessKey } = data.data;
+            if (emailSent) {
+              showSuccessCard(referenceCode, whatsappUrl, 'Email confirmation sent to our team ✓');
+              updateCustomEmailStatus('Email confirmation sent to our team ✓', '#059669');
+            } else if (emailProvider === 'formsubmit_background') {
+              showSuccessCard(referenceCode, whatsappUrl, 'Email notification dispatching via server relay ✓');
+              updateCustomEmailStatus('Email notification dispatching via server relay ✓', '#0284C7');
+            } else {
+              showSuccessCard(referenceCode, whatsappUrl, 'Sending email copy to our team...');
+              sendFormSubmitFallback(referenceCode, 90000, web3formsAccessKey || '').then((relay) => {
+                if (relay && relay.sent) {
+                  updateCustomEmailStatus('Email copy delivered to Igloo Himalaya Treks ✓', '#059669');
+                } else {
+                  updateCustomEmailStatus('Saved in our system — please also tap WhatsApp above for instant chat.', '#B45309');
+                }
+              });
             }
-            showSuccessCard(data.data.referenceCode, data.data.whatsappUrl);
           }).catch(() => {
             if (apiTimer) clearTimeout(apiTimer);
-            sendFormSubmitFallback('', 90000);
-            showSuccessCard('', '');
+            showSuccessCard('', '', 'Sending request directly to our email...');
+            sendFormSubmitFallback('', 90000, '').then((relay) => {
+              if (relay && relay.sent) {
+                updateCustomEmailStatus('Custom trip request sent to Igloo Himalaya Treks email ✓', '#059669');
+              } else {
+                updateCustomEmailStatus('Please tap WhatsApp above to connect immediately.', '#B45309');
+              }
+            });
           });
         });
       }

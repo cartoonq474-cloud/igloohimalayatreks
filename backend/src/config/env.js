@@ -1,7 +1,11 @@
 'use strict';
 
+const initialNodeEnv = process.env.NODE_ENV;
 if (!process.env.VERCEL) {
   require('dotenv').config({ override: true });
+  if (initialNodeEnv === 'test') {
+    process.env.NODE_ENV = 'test';
+  }
 }
 
 function parseOrigins(raw) {
