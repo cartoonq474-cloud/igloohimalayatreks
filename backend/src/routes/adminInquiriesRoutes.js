@@ -50,6 +50,8 @@ function buildWhereClause(query) {
       { name: { contains: query.q, mode: 'insensitive' } },
       { email: { contains: query.q, mode: 'insensitive' } },
       { subject: { contains: query.q, mode: 'insensitive' } },
+      { packageTitleSnapshot: { contains: query.q, mode: 'insensitive' } },
+      { preferredDate: { contains: query.q, mode: 'insensitive' } },
       { phone: { contains: query.q, mode: 'insensitive' } }
     ];
   }
@@ -103,31 +105,53 @@ router.get(
       'Source',
       'Name',
       'Email',
+      'Country',
       'Phone',
+      'Package',
       'Travelers',
       'Preferred Date',
+      'Date Mode',
+      'Custom Region',
+      'Custom Duration',
+      'Accommodation',
+      'Helicopter',
+      'Pace',
       'Subject',
+      'Message',
+      'Source URL',
       'Assigned To',
       'Created At'
     ];
-    const rows = items.map((inq) =>
-      [
+    const rows = items.map((inq) => {
+      const cp = inq.customPlanJson && typeof inq.customPlanJson === 'object' ? inq.customPlanJson : {};
+      const dateModeLabel = cp.dateMode === 'month' ? 'Month / Season' : (cp.dateMode === 'exact' ? 'Exact Date' : (cp.dateMode || ''));
+      return [
         inq.referenceCode,
         inq.status,
         inq.priority,
         inq.source,
         inq.name,
         inq.email,
+        cp.country || '',
         inq.phone,
-        inq.travelersLabel || '',
-        inq.preferredDate || '',
+        inq.packageTitleSnapshot || '',
+        inq.travelersLabel || cp.travelers || '',
+        inq.preferredDate || cp.targetDate || '',
+        dateModeLabel,
+        cp.region || '',
+        cp.duration || '',
+        cp.accommodation || '',
+        cp.helicopter || '',
+        cp.pace || '',
         inq.subject,
+        inq.message,
+        inq.sourceUrl || '',
         inq.assignedTo ? inq.assignedTo.fullName : 'Unassigned',
         inq.createdAt.toISOString()
       ]
         .map(escapeCsvCell)
-        .join(',')
-    );
+        .join(',');
+    });
 
     const csv = [headers.map(escapeCsvCell).join(','), ...rows].join('\r\n');
     res.setHeader('Content-Type', 'text/csv; charset=utf-8');
@@ -152,7 +176,7 @@ router.get(
         orderBy: { createdAt: 'desc' },
         include: {
           assignedTo: { select: { id: true, fullName: true, email: true } },
-          package: { select: { id: true, slug: true, title: true } },
+          package: { select: { id: true, slug: true, title: true, type: true } },
           _count: { select: { notes: true } }
         }
       }),
@@ -192,7 +216,7 @@ router.get(
       where: { id: req.params.id },
       include: {
         assignedTo: { select: { id: true, fullName: true, email: true } },
-        package: { select: { id: true, slug: true, title: true } },
+        package: { select: { id: true, slug: true, title: true, type: true } },
         notes: {
           orderBy: { createdAt: 'desc' },
           include: {
@@ -293,6 +317,32 @@ router.post(
     });
 
     return sendSuccess(res, { note }, 201);
+  })
+);
+
+router.delete(
+  '/:id',
+  requireCsrf,
+  requirePermission('inquiries:write'),
+  validate({ params: idParamSchema }),
+  asyncHandler(async (req, res, next) => {
+    const existing = await prisma.inquiry.findUnique({ where: { id: req.params.id } });
+    if (!existing) {
+      return next(new AppError(404, 'INQUIRY_NOT_FOUND', 'Inquiry not found.'));
+    }
+
+    await prisma.inquiry.delete({ where: { id: existing.id } });
+
+    await recordAuditLog({
+      userId: req.currentUser.id,
+      action: 'DELETE',
+      entityType: 'Inquiry',
+      entityId: existing.id,
+      summary: `Deleted inquiry ${existing.referenceCode} (${existing.name})`,
+      req
+    });
+
+    return sendSuccess(res, { deletedId: existing.id });
   })
 );
 

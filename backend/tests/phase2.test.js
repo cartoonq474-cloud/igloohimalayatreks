@@ -49,14 +49,21 @@ describe('Phase 2 Modules: Inquiries CRM, Media Library & Website Settings', () 
         email: 'phase2-trekker@example.com',
         phone: '+9779800001122',
         travelersLabel: '3 Persons',
+        preferredDate: '2026-10-15',
+        packageTitle: 'Manaslu Circuit Trek — 14 Days',
         subject: 'Inquiry: Manaslu Circuit Trek — 14 Days',
         message: 'Interested in autumn group departure.',
-        source: 'CONTACT_PAGE'
+        source: 'CONTACT_PAGE',
+        customPlanJson: {
+          country: 'Germany',
+          dateMode: 'exact',
+          targetDate: '2026-10-15'
+        }
       });
     assert.equal(pubRes.statusCode, 201);
     createdInquiryId = pubRes.body.data.id;
 
-    const listRes = await adminAgent.get('/api/v1/admin/inquiries?q=Phase+Two+Trekker');
+    const listRes = await adminAgent.get('/api/v1/admin/inquiries?source=CONTACT_PAGE&q=2026-10-15');
     assert.equal(listRes.statusCode, 200);
     assert.ok(listRes.body.data.inquiries.some((i) => i.id === createdInquiryId));
 
@@ -73,10 +80,18 @@ describe('Phase 2 Modules: Inquiries CRM, Media Library & Website Settings', () 
       .send({ noteText: 'Sent customized Manaslu itinerary PDF.' });
     assert.equal(noteRes.statusCode, 201);
 
-    const csvRes = await adminAgent.get('/api/v1/admin/inquiries/export.csv');
+    const csvRes = await adminAgent.get('/api/v1/admin/inquiries/export.csv?source=CONTACT_PAGE');
     assert.equal(csvRes.statusCode, 200);
     assert.match(csvRes.headers['content-type'], /text\/csv/);
     assert.ok(csvRes.text.includes('Phase Two Trekker'));
+    assert.ok(csvRes.text.includes('Germany'));
+    assert.ok(csvRes.text.includes('Exact Date'));
+
+    const delRes = await adminAgent
+      .delete(`/api/v1/admin/inquiries/${createdInquiryId}`)
+      .set('X-CSRF-Token', adminCsrf);
+    assert.equal(delRes.statusCode, 200);
+    createdInquiryId = null;
   });
 
   it('registers, updates, lists, and deletes a MediaAsset record', async () => {

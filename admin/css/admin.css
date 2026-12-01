@@ -7344,3 +7344,147 @@ th {
   background: #F1F5F9;
   flex-shrink: 0;
 }
+
+/* =====================================================================
+   Form-Matched Inquiry Management CRM
+   ===================================================================== */
+.inq-crm-top-strip {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 12px;
+  padding: 10px 14px;
+  background: #F8FAFC;
+  border: 1px solid #E2E8F0;
+  border-radius: 10px;
+  margin-bottom: 14px;
+  font-size: 0.82rem;
+}
+
+.inq-crm-badges {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.inq-source-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 3px 9px;
+  border-radius: 999px;
+  font-size: 0.74rem;
+  font-weight: 700;
+  background: #EFF6FF;
+  color: #1D4ED8;
+  border: 1px solid #BFDBFE;
+}
+
+.inq-priority-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 0.72rem;
+  font-weight: 700;
+  background: #F1F5F9;
+  color: #475569;
+}
+
+.inq-priority-pill.priority-high,
+.inq-priority-pill.priority-urgent {
+  background: #FEF2F2;
+  color: #DC2626;
+  border: 1px solid #FECACA;
+}
+
+.inq-status-booked {
+  background: #DCFCE7;
+  color: #166534;
+}
+
+.inq-status-muted {
+  background: #F1F5F9;
+  color: #64748B;
+}
+
+.inq-crm-card {
+  background: #FFFFFF;
+  border: 1px solid #E2E8F0;
+  border-radius: 12px;
+  padding: 14px 16px;
+  margin-bottom: 12px;
+}
+
+.inq-crm-card-title {
+  margin: 0 0 10px 0;
+  font-size: 0.8rem;
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: #475569;
+}
+
+.inq-crm-field-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(195px, 1fr));
+  gap: 10px 14px;
+}
+
+.inq-crm-field {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 8px 10px;
+  background: #F8FAFC;
+  border: 1px solid #E2E8F0;
+  border-radius: 8px;
+}
+
+.inq-crm-field-label {
+  font-size: 0.72rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+  color: #64748B;
+}
+
+.inq-crm-field-val {
+  font-size: 0.88rem;
+  font-weight: 600;
+  color: #0E3458;
+  word-break: break-word;
+}
+
+.inq-crm-field-val a {
+  color: #0284C7;
+  text-decoration: none;
+}
+
+.inq-crm-field-val a:hover {
+  text-decoration: underline;
+}
+
+.inq-crm-message-box {
+  margin-top: 10px;
+  padding: 10px 12px;
+  background: #F8FAFC;
+  border-left: 3px solid #1A96C8;
+  border-radius: 6px;
+  font-size: 0.88rem;
+  color: #1E293B;
+  line-height: 1.55;
+  white-space: pre-wrap;
+}
+
+.inq-crm-mode-tag {
+  display: inline-block;
+  margin-left: 6px;
+  padding: 1px 7px;
+  border-radius: 999px;
+  font-size: 0.7rem;
+  font-weight: 700;
+  background: #E0F2FE;
+  color: #0369A1;
+}
