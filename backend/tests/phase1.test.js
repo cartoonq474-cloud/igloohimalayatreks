@@ -44,6 +44,17 @@ describe('Phase 1 Backend Foundation: Health, Auth, CSRF, RBAC & Public Inquiry'
     assert.equal(res.body.data.database, 'connected');
   });
 
+  it('serves /admin without trailing-slash redirect loop', async () => {
+    for (const route of ['/admin', '/admin/', '/admin/dashboard']) {
+      const res = await request(app).get(route);
+      assert.equal(res.statusCode, 200, `${route} should return 200 without redirect`);
+      assert.match(res.headers['content-type'] || '', /text\/html/);
+    }
+    const cssRes = await request(app).get('/admin/css/admin.css');
+    assert.equal(cssRes.statusCode, 200);
+    assert.match(cssRes.headers['content-type'] || '', /text\/css/);
+  });
+
   it('rejects unauthenticated access to /api/v1/admin/auth/me and /api/v1/admin/users', async () => {
     const meRes = await request(app).get('/api/v1/admin/auth/me');
     assert.equal(meRes.statusCode, 401);

@@ -123,9 +123,9 @@ function createApp() {
   app.use('/api/v1/admin/publish', adminPublishRoutes);
   app.use('/api/v1/admin', adminUsersRoutes);
 
-  // Serve Admin Dashboard static UI
-  app.use('/admin', express.static(ADMIN_DIR, { index: 'index.html' }));
-  app.get('/admin/{*splat}', (_req, res) => {
+  // Serve Admin Dashboard static UI (redirect: false avoids /admin -> /admin/ loop with Vercel trailingSlash: false)
+  app.use('/admin', express.static(ADMIN_DIR, { index: 'index.html', redirect: false }));
+  app.get(['/admin', '/admin/{*splat}'], (_req, res) => {
     res.sendFile(path.join(ADMIN_DIR, 'index.html'));
   });
 
