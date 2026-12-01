@@ -9,7 +9,7 @@ const { prisma } = require('../db/prisma');
 const env = require('../config/env');
 const { asyncHandler, sendSuccess } = require('../utils/http');
 const { validate } = require('../middleware/validate');
-const { sendInquiryNotifications } = require('../services/mailService');
+const { isFastEmailConfigured, sendInquiryNotifications } = require('../services/mailService');
 
 const router = express.Router();
 
@@ -40,6 +40,7 @@ const publicInquirySchema = z.object({
   source: z.enum(['MODAL', 'CONTACT_PAGE', 'CUSTOM_PLAN', 'WHATSAPP_CALLBACK']).optional().default('MODAL'),
   sourceUrl: z.string().trim().max(500).optional(),
   customPlanJson: z.record(z.any()).optional(),
+  clientEmailFallback: z.boolean().optional().default(false),
   website: z.string().max(100).optional() // honeypot
 });
 
@@ -75,7 +76,7 @@ router.post(
         : Promise.resolve(null),
       prisma.siteSetting.findUnique({
         where: { id: 1 },
-        select: { whatsappNumber: true }
+        select: { whatsappNumber: true, emailPrimary: true, emailSecondary: true }
       })
     ]);
     const whatsappDigits = (siteSetting && siteSetting.whatsappNumber) || '9779860843980';
@@ -107,12 +108,27 @@ router.post(
     });
 
     // Dispatch email notification before returning so serverless runtimes complete SMTP delivery
-    let emailResult = { sent: false };
+    let emailResult = { sent: false, provider: null };
     if (!env.isTest) {
       try {
-        emailResult = await sendInquiryNotifications(created);
+        if (req.body.clientEmailFallback && !isFastEmailConfigured()) {
+          emailResult = await sendInquiryNotifications(created, {
+            siteSetting,
+            deferFormSubmitToClient: true
+          });
+        } else if (!isFastEmailConfigured() && !env.isVercel) {
+          sendInquiryNotifications(created, { siteSetting, timeoutMs: 75000 }).catch((err) => {
+            console.warn('[PublicInquiry] Background email notification error:', err.message);
+          });
+          emailResult = { sent: false, provider: 'formsubmit_background' };
+        } else {
+          emailResult = await sendInquiryNotifications(created, {
+            siteSetting,
+            timeoutMs: env.isVercel ? 12000 : 75000
+          });
+        }
       } catch (_err) {
-        emailResult = { sent: false };
+        emailResult = { sent: false, provider: null };
       }
     }
 
@@ -130,6 +146,7 @@ router.post(
         referenceCode: created.referenceCode,
         createdAt: created.createdAt,
         emailSent: Boolean(emailResult && emailResult.sent),
+        emailProvider: (emailResult && emailResult.provider) || null,
         whatsappUrl: `https://wa.me/${whatsappDigits}?text=${encodeURIComponent(waText)}`
       },
       201

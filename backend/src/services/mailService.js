@@ -2,33 +2,66 @@
 
 const nodemailer = require('nodemailer');
 
+const DEFAULT_ORIGIN = 'https://www.igloohimalayatreks.com';
+const DEFAULT_INQUIRY_RECIPIENT = 'igloohimalayatreks@gmail.com';
+const DEFAULT_FORMSUBMIT_TIMEOUT_MS = 75000;
+
 let cachedTransporter = null;
+let cachedTransporterKey = '';
+
+function isResendConfigured() {
+  return Boolean(process.env.RESEND_API_KEY && process.env.RESEND_API_KEY.trim());
+}
+
+function getSmtpConfig() {
+  const user = (process.env.SMTP_USER || '').trim();
+  const pass = (process.env.SMTP_PASS || '').trim();
+  let host = (process.env.SMTP_HOST || '').trim();
+  if (!host && user && /@(?:gmail|googlemail)\.com$/i.test(user)) {
+    host = 'smtp.gmail.com';
+  }
+  const defaultPort = host === 'smtp.gmail.com' ? '465' : '587';
+  const port = parseInt((process.env.SMTP_PORT || defaultPort).trim(), 10) || 587;
+  const secure = process.env.SMTP_SECURE
+    ? process.env.SMTP_SECURE.trim().toLowerCase() === 'true'
+    : port === 465;
+
+  return { host, port, secure, user, pass };
+}
 
 function isSmtpConfigured() {
-  return Boolean(process.env.SMTP_HOST && process.env.SMTP_USER && process.env.SMTP_PASS);
+  const cfg = getSmtpConfig();
+  return Boolean(cfg.host && cfg.user && cfg.pass);
+}
+
+function isFastEmailConfigured() {
+  return isResendConfigured() || isSmtpConfigured();
 }
 
 function getTransporter() {
   if (!isSmtpConfigured()) return null;
-  if (!cachedTransporter) {
+  const cfg = getSmtpConfig();
+  const key = `${cfg.host}:${cfg.port}:${cfg.secure}:${cfg.user}`;
+  if (!cachedTransporter || cachedTransporterKey !== key) {
     cachedTransporter = nodemailer.createTransport({
-      host: process.env.SMTP_HOST,
-      port: parseInt(process.env.SMTP_PORT || '587', 10),
-      secure: parseInt(process.env.SMTP_PORT || '587', 10) === 465,
-      connectionTimeout: 4000,
-      greetingTimeout: 4000,
-      socketTimeout: 5000,
+      host: cfg.host,
+      port: cfg.port,
+      secure: cfg.secure,
+      connectionTimeout: 8000,
+      greetingTimeout: 8000,
+      socketTimeout: 12000,
       auth: {
-        user: process.env.SMTP_USER,
-        pass: process.env.SMTP_PASS
+        user: cfg.user,
+        pass: cfg.pass
       }
     });
+    cachedTransporterKey = key;
   }
   return cachedTransporter;
 }
 
 function escapeHtml(str) {
-  if (!str) return '';
+  if (str === null || str === undefined) return '';
   return String(str)
     .replace(/&/g, '&amp;')
     .replace(/</g, '&lt;')
@@ -38,23 +71,227 @@ function escapeHtml(str) {
 }
 
 function resolveOriginAndReferer(sourceUrl) {
-  const defaultOrigin = 'https://www.igloohimalayatreks.com';
   if (!sourceUrl) {
-    return { origin: defaultOrigin, referer: `${defaultOrigin}/` };
+    return { origin: DEFAULT_ORIGIN, referer: `${DEFAULT_ORIGIN}/` };
   }
   try {
     const parsed = new URL(String(sourceUrl));
-    if (parsed.protocol === 'http:' || parsed.protocol === 'https:') {
+    const host = parsed.hostname.toLowerCase();
+    const isLocalHost =
+      host === 'localhost' ||
+      host === '127.0.0.1' ||
+      host === '::1' ||
+      host === '[::1]' ||
+      host.endsWith('.local');
+    if (!isLocalHost && (parsed.protocol === 'http:' || parsed.protocol === 'https:')) {
       return { origin: parsed.origin, referer: parsed.toString() };
     }
   } catch (_err) {
     // Fall back to canonical production origin
   }
-  return { origin: defaultOrigin, referer: `${defaultOrigin}/` };
+  return { origin: DEFAULT_ORIGIN, referer: `${DEFAULT_ORIGIN}/` };
 }
 
-async function sendViaFormSubmit(inquiry, toAddress) {
+function formatDateMode(mode) {
+  if (!mode) return '';
+  if (mode === 'exact') return 'Exact Date';
+  if (mode === 'month') return 'Month / Season';
+  return String(mode);
+}
+
+function humanizeKey(key) {
+  return String(key || '')
+    .replace(/([a-z])([A-Z])/g, '$1 $2')
+    .replace(/[_-]+/g, ' ')
+    .replace(/\b\w/g, (c) => c.toUpperCase());
+}
+
+function extractCustomPlanFields(inquiry) {
+  const cp = inquiry && inquiry.customPlanJson && typeof inquiry.customPlanJson === 'object'
+    ? inquiry.customPlanJson
+    : null;
+  if (!cp) return [];
+
+  const fields = [];
+  const handled = new Set(['targetDate', 'travelers']);
+
+  const mapped = [
+    ['country', 'Country'],
+    ['dateMode', 'Travel Date Mode', formatDateMode],
+    ['region', 'Preferred Region'],
+    ['duration', 'Trip Duration'],
+    ['accommodation', 'Accommodation Preference'],
+    ['helicopter', 'Helicopter Option'],
+    ['pace', 'Trekking Pace']
+  ];
+
+  for (const [key, label, formatter] of mapped) {
+    handled.add(key);
+    const rawVal = cp[key];
+    if (rawVal === null || rawVal === undefined || String(rawVal).trim() === '') continue;
+    const formatted = formatter ? formatter(rawVal) : String(rawVal).trim();
+    if (formatted) fields.push([label, formatted]);
+  }
+
+  for (const [k, v] of Object.entries(cp)) {
+    if (handled.has(k) || v === null || v === undefined || v === '') continue;
+    fields.push([humanizeKey(k), typeof v === 'object' ? JSON.stringify(v) : String(v)]);
+  }
+
+  return fields;
+}
+
+function resolveAddresses(options = {}) {
+  const siteSetting = options.siteSetting || null;
+  const smtpCfg = getSmtpConfig();
+  const toAddress =
+    (options.toAddress || '').trim() ||
+    (process.env.MAIL_TO_INQUIRIES || '').trim() ||
+    (siteSetting && (siteSetting.emailSecondary || siteSetting.emailPrimary)) ||
+    DEFAULT_INQUIRY_RECIPIENT;
+
+  let fromAddress = (options.fromAddress || process.env.MAIL_FROM || '').trim();
+  if (!fromAddress) {
+    fromAddress =
+      smtpCfg.user && /@(?:gmail|googlemail)\.com$/i.test(smtpCfg.user)
+        ? `Igloo Himalaya Treks <${smtpCfg.user}>`
+        : 'Igloo Himalaya Treks <info@igloohimalayatreks.com>';
+  }
+
+  return { fromAddress, toAddress };
+}
+
+function buildAdminInquiryHtml(inquiry, planFields) {
+  const extraRows = planFields
+    .map(
+      ([label, val]) =>
+        `<tr><td style="padding:8px 12px;border:1px solid #cbd5e1;background:#f8fafc;font-weight:700;">${escapeHtml(label)}</td><td style="padding:8px 12px;border:1px solid #cbd5e1;">${escapeHtml(val)}</td></tr>`
+    )
+    .join('');
+
+  return `
+    <div style="font-family:Arial,Helvetica,sans-serif;color:#0f172a;max-width:680px;">
+      <h2 style="color:#0e3458;margin-bottom:14px;">New Website Inquiry (${escapeHtml(inquiry.referenceCode)})</h2>
+      <table cellpadding="0" cellspacing="0" border="0" style="width:100%;border-collapse:collapse;font-size:14px;">
+        <tr><td style="padding:8px 12px;border:1px solid #cbd5e1;background:#f8fafc;font-weight:700;">Reference</td><td style="padding:8px 12px;border:1px solid #cbd5e1;"><strong>${escapeHtml(inquiry.referenceCode)}</strong></td></tr>
+        <tr><td style="padding:8px 12px;border:1px solid #cbd5e1;background:#f8fafc;font-weight:700;">Source Form</td><td style="padding:8px 12px;border:1px solid #cbd5e1;">${escapeHtml(inquiry.source || 'MODAL')}</td></tr>
+        <tr><td style="padding:8px 12px;border:1px solid #cbd5e1;background:#f8fafc;font-weight:700;">Name</td><td style="padding:8px 12px;border:1px solid #cbd5e1;">${escapeHtml(inquiry.name)}</td></tr>
+        <tr><td style="padding:8px 12px;border:1px solid #cbd5e1;background:#f8fafc;font-weight:700;">Email</td><td style="padding:8px 12px;border:1px solid #cbd5e1;"><a href="mailto:${escapeHtml(inquiry.email)}">${escapeHtml(inquiry.email)}</a></td></tr>
+        <tr><td style="padding:8px 12px;border:1px solid #cbd5e1;background:#f8fafc;font-weight:700;">Phone / WhatsApp</td><td style="padding:8px 12px;border:1px solid #cbd5e1;">${escapeHtml(inquiry.phone || 'Not provided')}</td></tr>
+        <tr><td style="padding:8px 12px;border:1px solid #cbd5e1;background:#f8fafc;font-weight:700;">Travelers</td><td style="padding:8px 12px;border:1px solid #cbd5e1;">${escapeHtml(inquiry.travelersLabel || 'Not specified')}</td></tr>
+        <tr><td style="padding:8px 12px;border:1px solid #cbd5e1;background:#f8fafc;font-weight:700;">Preferred Date</td><td style="padding:8px 12px;border:1px solid #cbd5e1;">${escapeHtml(inquiry.preferredDate || 'Flexible')}</td></tr>
+        <tr><td style="padding:8px 12px;border:1px solid #cbd5e1;background:#f8fafc;font-weight:700;">Package</td><td style="padding:8px 12px;border:1px solid #cbd5e1;">${escapeHtml(inquiry.packageTitleSnapshot || inquiry.subject)}</td></tr>
+        ${extraRows}
+        <tr><td style="padding:8px 12px;border:1px solid #cbd5e1;background:#f8fafc;font-weight:700;">Message</td><td style="padding:8px 12px;border:1px solid #cbd5e1;">${escapeHtml(inquiry.message).replace(/\n/g, '<br>')}</td></tr>
+        <tr><td style="padding:8px 12px;border:1px solid #cbd5e1;background:#f8fafc;font-weight:700;">Source URL</td><td style="padding:8px 12px;border:1px solid #cbd5e1;">${escapeHtml(inquiry.sourceUrl || '')}</td></tr>
+      </table>
+    </div>
+  `;
+}
+
+function buildCustomerAutoReplyHtml(inquiry) {
+  return `
+    <div style="font-family:Arial,Helvetica,sans-serif;color:#0f172a;max-width:620px;line-height:1.6;">
+      <p>Namaste <strong>${escapeHtml(inquiry.name)}</strong>,</p>
+      <p>Thank you for contacting <strong>Igloo Himalaya Treks Pvt. Ltd.</strong>! We have received your inquiry (Reference: <strong>${escapeHtml(inquiry.referenceCode)}</strong>) regarding <strong>${escapeHtml(inquiry.packageTitleSnapshot || inquiry.subject)}</strong>.</p>
+      <p>Our senior Sherpa expedition planner in Kathmandu is reviewing your request and will reply within <strong>2–4 hours</strong> with your personalized route proposal and confirmed quote.</p>
+      <p>For immediate assistance, message us 24/7 on WhatsApp: <a href="https://wa.me/9779860843980">+977 9860843980</a>.</p>
+      <p>Warm Himalayan regards,<br><strong>Igloo Himalaya Treks Team</strong><br>Kathmandu, Nepal</p>
+    </div>
+  `;
+}
+
+async function sendViaResend(inquiry, { toAddress, fromAddress, planFields }) {
+  const apiKey = (process.env.RESEND_API_KEY || '').trim();
+  const controller = new AbortController();
+  const timeoutId = setTimeout(() => controller.abort(), 10000);
+
+  const sendOne = async (payload) => {
+    const res = await fetch('https://api.resend.com/emails', {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${apiKey}`,
+        'Content-Type': 'application/json'
+      },
+      body: JSON.stringify(payload),
+      signal: controller.signal
+    });
+    const data = await res.json().catch(() => null);
+    if (!res.ok) {
+      throw new Error((data && (data.message || data.name)) || `RESEND_HTTP_${res.status}`);
+    }
+    return data;
+  };
+
+  try {
+    const [adminResult] = await Promise.allSettled([
+      sendOne({
+        from: fromAddress,
+        to: [toAddress],
+        reply_to: inquiry.email,
+        subject: `[${inquiry.referenceCode}] ${inquiry.subject} — ${inquiry.name}`,
+        html: buildAdminInquiryHtml(inquiry, planFields)
+      }),
+      sendOne({
+        from: fromAddress,
+        to: [inquiry.email],
+        subject: `Namaste ${inquiry.name} — Inquiry Received (${inquiry.referenceCode})`,
+        html: buildCustomerAutoReplyHtml(inquiry)
+      })
+    ]);
+
+    if (adminResult.status === 'rejected') {
+      throw adminResult.reason;
+    }
+
+    return { sent: true, provider: 'resend' };
+  } finally {
+    clearTimeout(timeoutId);
+  }
+}
+
+async function sendViaSmtp(inquiry, { toAddress, fromAddress, planFields }) {
+  const transporter = getTransporter();
+  if (!transporter) {
+    throw new Error('SMTP_NOT_CONFIGURED');
+  }
+
+  const [adminResult] = await Promise.allSettled([
+    transporter.sendMail({
+      from: fromAddress,
+      to: toAddress,
+      replyTo: inquiry.email,
+      subject: `[${inquiry.referenceCode}] ${inquiry.subject} — ${inquiry.name}`,
+      html: buildAdminInquiryHtml(inquiry, planFields)
+    }),
+    transporter.sendMail({
+      from: fromAddress,
+      to: inquiry.email,
+      subject: `Namaste ${inquiry.name} — Inquiry Received (${inquiry.referenceCode})`,
+      html: buildCustomerAutoReplyHtml(inquiry)
+    })
+  ]);
+
+  if (adminResult.status === 'rejected') {
+    throw adminResult.reason;
+  }
+
+  return { sent: true, provider: 'smtp' };
+}
+
+async function sendViaFormSubmit(inquiry, toAddress = DEFAULT_INQUIRY_RECIPIENT, options = {}) {
   const { origin, referer } = resolveOriginAndReferer(inquiry.sourceUrl);
+  const planFields = options.planFields || extractCustomPlanFields(inquiry);
+  const timeoutMs = Number.isFinite(options.timeoutMs) && options.timeoutMs > 0
+    ? options.timeoutMs
+    : DEFAULT_FORMSUBMIT_TIMEOUT_MS;
+
+  const extraEntries = {};
+  for (const [label, val] of planFields) {
+    extraEntries[label] = val;
+  }
+
+  const pkgTitle = inquiry.packageTitleSnapshot || inquiry.subject;
   const payload = {
     'Reference Code': inquiry.referenceCode || '',
     'Source': inquiry.source || 'WEBSITE',
@@ -63,17 +300,19 @@ async function sendViaFormSubmit(inquiry, toAddress) {
     'WhatsApp / Phone': inquiry.phone || 'Not provided',
     'Travelers': inquiry.travelersLabel || 'Not specified',
     'Target Travel Dates': inquiry.preferredDate || 'Flexible',
-    'Package': inquiry.packageTitleSnapshot || inquiry.subject,
+    'Package': pkgTitle,
+    ...extraEntries,
     'Your Message': inquiry.message || '',
     'Source Page URL': inquiry.sourceUrl || referer,
     '_subject': `[${inquiry.referenceCode || 'Inquiry'}] ${inquiry.subject} — ${inquiry.name}`,
     '_replyto': inquiry.email,
     '_template': 'table',
-    '_captcha': 'false'
+    '_captcha': 'false',
+    '_autoresponse': `Namaste ${inquiry.name}! Thank you for contacting Igloo Himalaya Treks regarding ${pkgTitle} (Reference: ${inquiry.referenceCode || 'Submitted'}). Our Kathmandu Sherpa planner will reply within 2–4 hours.`
   };
 
   const controller = new AbortController();
-  const timeoutId = setTimeout(() => controller.abort(), 2200);
+  const timeoutId = setTimeout(() => controller.abort(), timeoutMs);
 
   try {
     const res = await fetch(`https://formsubmit.co/ajax/${encodeURIComponent(toAddress)}`, {
@@ -82,7 +321,8 @@ async function sendViaFormSubmit(inquiry, toAddress) {
         'Content-Type': 'application/json',
         'Accept': 'application/json',
         'Origin': origin,
-        'Referer': referer
+        'Referer': referer,
+        'User-Agent': 'IglooHimalayaTreks-Mailer/1.0 (+https://www.igloohimalayatreks.com)'
       },
       body: JSON.stringify(payload),
       signal: controller.signal
@@ -95,76 +335,84 @@ async function sendViaFormSubmit(inquiry, toAddress) {
     return {
       sent: ok,
       provider: 'formsubmit',
+      recipientEmail: toAddress,
       reason: ok ? undefined : ((data && data.message) || `HTTP_${res.status}`)
     };
   } catch (err) {
     const reason = err && err.name === 'AbortError' ? 'FORMSUBMIT_TIMEOUT' : err.message;
     console.warn('[MailService] FormSubmit relay failed:', reason);
-    return { sent: false, provider: 'formsubmit', reason };
+    return { sent: false, provider: 'formsubmit', recipientEmail: toAddress, reason };
   } finally {
     clearTimeout(timeoutId);
   }
 }
 
-async function sendInquiryNotifications(inquiry) {
-  const fromAddress = process.env.MAIL_FROM || 'Igloo Himalaya Treks <info@igloohimalayatreks.com>';
-  const toAddress = process.env.MAIL_TO_INQUIRIES || 'igloohimalayatreks@gmail.com';
+function getMailTransportStatus({ siteSetting } = {}) {
+  const smtpCfg = getSmtpConfig();
+  const { fromAddress, toAddress } = resolveAddresses({ siteSetting });
+  const resendConfigured = isResendConfigured();
+  const smtpConfigured = isSmtpConfigured();
 
-  const transporter = getTransporter();
-  if (!transporter) {
-    return sendViaFormSubmit(inquiry, toAddress);
+  let activeProvider = 'formsubmit';
+  if (resendConfigured) activeProvider = 'resend';
+  else if (smtpConfigured) activeProvider = 'smtp';
+
+  return {
+    fastEmailConfigured: resendConfigured || smtpConfigured,
+    activeProvider,
+    resendConfigured,
+    smtpConfigured,
+    smtpHost: smtpConfigured ? smtpCfg.host : null,
+    smtpPort: smtpConfigured ? smtpCfg.port : null,
+    recipientEmail: toAddress,
+    mailFrom: fromAddress
+  };
+}
+
+async function sendInquiryNotifications(inquiry, options = {}) {
+  const { fromAddress, toAddress } = resolveAddresses(options);
+  const planFields = extractCustomPlanFields(inquiry);
+
+  if (options.deferFormSubmitToClient && !isFastEmailConfigured()) {
+    return {
+      sent: false,
+      deferredToClient: true,
+      provider: 'formsubmit_client',
+      recipientEmail: toAddress
+    };
   }
 
-  try {
-    const [adminResult] = await Promise.allSettled([
-      transporter.sendMail({
-        from: fromAddress,
-        to: toAddress,
-        replyTo: inquiry.email,
-        subject: `[${inquiry.referenceCode}] ${inquiry.subject} — ${inquiry.name}`,
-        html: `
-          <h2>New Website Inquiry (${escapeHtml(inquiry.referenceCode)})</h2>
-          <table cellpadding="6" cellspacing="0" border="1" style="border-collapse:collapse;font-family:Arial,sans-serif;">
-            <tr><td><strong>Reference</strong></td><td>${escapeHtml(inquiry.referenceCode)}</td></tr>
-            <tr><td><strong>Source</strong></td><td>${escapeHtml(inquiry.source)}</td></tr>
-            <tr><td><strong>Name</strong></td><td>${escapeHtml(inquiry.name)}</td></tr>
-            <tr><td><strong>Email</strong></td><td>${escapeHtml(inquiry.email)}</td></tr>
-            <tr><td><strong>Phone / WhatsApp</strong></td><td>${escapeHtml(inquiry.phone)}</td></tr>
-            <tr><td><strong>Travelers</strong></td><td>${escapeHtml(inquiry.travelersLabel || 'Not specified')}</td></tr>
-            <tr><td><strong>Preferred Date</strong></td><td>${escapeHtml(inquiry.preferredDate || 'Flexible')}</td></tr>
-            <tr><td><strong>Package</strong></td><td>${escapeHtml(inquiry.packageTitleSnapshot || inquiry.subject)}</td></tr>
-            <tr><td><strong>Message</strong></td><td>${escapeHtml(inquiry.message).replace(/\n/g, '<br>')}</td></tr>
-            <tr><td><strong>Source URL</strong></td><td>${escapeHtml(inquiry.sourceUrl || '')}</td></tr>
-          </table>
-        `
-      }),
-      transporter.sendMail({
-        from: fromAddress,
-        to: inquiry.email,
-        subject: `Namaste ${inquiry.name} — Inquiry Received (${inquiry.referenceCode})`,
-        html: `
-          <p>Namaste <strong>${escapeHtml(inquiry.name)}</strong>,</p>
-          <p>Thank you for contacting <strong>Igloo Himalaya Treks Pvt. Ltd.</strong>! We have received your inquiry (Reference: <strong>${escapeHtml(inquiry.referenceCode)}</strong>) regarding <strong>${escapeHtml(inquiry.subject)}</strong>.</p>
-          <p>Our senior Sherpa expedition planner in Kathmandu is reviewing your request and will reply within <strong>2–4 hours</strong> with your personalized route proposal and confirmed quote.</p>
-          <p>For immediate assistance, message us 24/7 on WhatsApp: <a href="https://wa.me/9779860843980">+977 9860843980</a>.</p>
-          <p>Warm Himalayan regards,<br><strong>Igloo Himalaya Treks Team</strong><br>Kathmandu, Nepal</p>
-        `
-      })
-    ]);
-
-    if (adminResult.status === 'rejected') {
-      throw adminResult.reason;
+  if (isResendConfigured()) {
+    try {
+      const result = await sendViaResend(inquiry, { toAddress, fromAddress, planFields });
+      return { ...result, recipientEmail: toAddress };
+    } catch (err) {
+      console.warn('[MailService] Resend failed, trying next transport:', err.message);
     }
-
-    return { sent: true, provider: 'smtp' };
-  } catch (err) {
-    console.warn('[MailService] SMTP failed, falling back to FormSubmit:', err.message);
-    return sendViaFormSubmit(inquiry, toAddress);
   }
+
+  if (isSmtpConfigured()) {
+    try {
+      const result = await sendViaSmtp(inquiry, { toAddress, fromAddress, planFields });
+      return { ...result, recipientEmail: toAddress };
+    } catch (err) {
+      console.warn('[MailService] SMTP failed, falling back to FormSubmit:', err.message);
+    }
+  }
+
+  return sendViaFormSubmit(inquiry, toAddress, {
+    planFields,
+    timeoutMs: options.timeoutMs
+  });
 }
 
 module.exports = {
   isSmtpConfigured,
+  isResendConfigured,
+  isFastEmailConfigured,
+  resolveOriginAndReferer,
+  extractCustomPlanFields,
+  getMailTransportStatus,
   sendViaFormSubmit,
   sendInquiryNotifications
 };

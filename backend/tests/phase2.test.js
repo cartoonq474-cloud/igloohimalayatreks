@@ -8,6 +8,7 @@ const request = require('supertest');
 
 const { createApp } = require('../src/app');
 const { prisma, pgPool } = require('../src/db/prisma');
+const mailService = require('../src/services/mailService');
 
 const app = createApp();
 
@@ -144,5 +145,73 @@ describe('Phase 2 Modules: Inquiries CRM, Media Library & Website Settings', () 
     const pubSettings = await request(app).get('/api/v1/public/settings');
     assert.equal(pubSettings.statusCode, 200);
     assert.ok(pubSettings.body.data.settings.phonePrimary);
+  });
+
+  it('exposes inquiry email relay status and normalizes localhost origin + custom plan fields in mailService', async () => {
+    const statusRes = await adminAgent.get('/api/v1/admin/inquiries/email-status');
+    assert.equal(statusRes.statusCode, 200);
+    assert.ok(statusRes.body.data.transport.recipientEmail);
+    assert.ok(['resend', 'smtp', 'formsubmit'].includes(statusRes.body.data.transport.activeProvider));
+
+    const localOrigin = mailService.resolveOriginAndReferer('http://localhost:4000/contact-us.html');
+    assert.equal(localOrigin.origin, 'https://www.igloohimalayatreks.com');
+
+    const prodOrigin = mailService.resolveOriginAndReferer('https://www.igloohimalayatreks.com/trek/everest-base-camp/');
+    assert.equal(prodOrigin.origin, 'https://www.igloohimalayatreks.com');
+
+    const fields = mailService.extractCustomPlanFields({
+      customPlanJson: {
+        country: 'Norway',
+        dateMode: 'month',
+        region: 'Annapurna',
+        duration: '12 Days',
+        accommodation: 'Luxury Lodge',
+        helicopter: 'Yes',
+        pace: 'Moderate'
+      }
+    });
+    const fieldMap = Object.fromEntries(fields);
+    assert.equal(fieldMap['Country'], 'Norway');
+    assert.equal(fieldMap['Travel Date Mode'], 'Month / Season');
+    assert.equal(fieldMap['Preferred Region'], 'Annapurna');
+    assert.equal(fieldMap['Trip Duration'], '12 Days');
+
+    const originalFetch = global.fetch;
+    let capturedCall = null;
+    global.fetch = async (url, init) => {
+      capturedCall = { url, headers: init.headers, body: JSON.parse(init.body) };
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({ success: 'true', message: 'The form was submitted successfully.' })
+      };
+    };
+
+    try {
+      const relayResult = await mailService.sendViaFormSubmit(
+        {
+          referenceCode: 'IHT-TEST-MAIL',
+          source: 'CUSTOM_PLAN',
+          sourceUrl: 'http://localhost:4000/custom-plan.html',
+          name: 'Test Trekker',
+          email: 'trekker@example.com',
+          phone: '+9779800001111',
+          travelersLabel: '2 Persons',
+          preferredDate: 'October 2026',
+          packageTitleSnapshot: 'Annapurna Circuit',
+          subject: '[Custom Trip Request] Annapurna',
+          message: 'Looking for autumn itinerary',
+          customPlanJson: { country: 'Norway', region: 'Annapurna', duration: '12 Days' }
+        },
+        'igloohimalayatreks@gmail.com',
+        { timeoutMs: 5000 }
+      );
+      assert.equal(relayResult.sent, true);
+      assert.equal(capturedCall.headers.Origin, 'https://www.igloohimalayatreks.com');
+      assert.equal(capturedCall.body['Country'], 'Norway');
+      assert.equal(capturedCall.body['Preferred Region'], 'Annapurna');
+    } finally {
+      global.fetch = originalFetch;
+    }
   });
 });

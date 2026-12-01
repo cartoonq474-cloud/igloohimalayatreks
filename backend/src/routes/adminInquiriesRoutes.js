@@ -9,6 +9,7 @@ const { validate } = require('../middleware/validate');
 const { requireAuth, requirePermission } = require('../middleware/auth');
 const { requireCsrf } = require('../middleware/csrf');
 const { recordAuditLog } = require('../services/auditService');
+const { getMailTransportStatus, sendInquiryNotifications } = require('../services/mailService');
 
 const router = express.Router();
 router.use(requireAuth);
@@ -64,6 +65,18 @@ function escapeCsvCell(val) {
   const safe = /^[=+\-@]/.test(str) ? `'${str}` : str;
   return `"${safe.replace(/"/g, '""')}"`;
 }
+
+router.get(
+  '/email-status',
+  requirePermission('inquiries:read'),
+  asyncHandler(async (_req, res) => {
+    const siteSetting = await prisma.siteSetting.findUnique({
+      where: { id: 1 },
+      select: { emailPrimary: true, emailSecondary: true }
+    });
+    return sendSuccess(res, { transport: getMailTransportStatus({ siteSetting }) });
+  })
+);
 
 router.get(
   '/staff-options',
@@ -317,6 +330,51 @@ router.post(
     });
 
     return sendSuccess(res, { note }, 201);
+  })
+);
+
+router.post(
+  '/:id/resend-email',
+  requireCsrf,
+  requirePermission('inquiries:write'),
+  validate({ params: idParamSchema }),
+  asyncHandler(async (req, res, next) => {
+    const [inquiry, siteSetting] = await Promise.all([
+      prisma.inquiry.findUnique({ where: { id: req.params.id } }),
+      prisma.siteSetting.findUnique({
+        where: { id: 1 },
+        select: { emailPrimary: true, emailSecondary: true }
+      })
+    ]);
+    if (!inquiry) {
+      return next(new AppError(404, 'INQUIRY_NOT_FOUND', 'Inquiry not found.'));
+    }
+
+    const emailResult = await sendInquiryNotifications(inquiry, {
+      siteSetting,
+      timeoutMs: 75000
+    });
+
+    if (!emailResult || !emailResult.sent) {
+      return next(
+        new AppError(
+          502,
+          'EMAIL_DELIVERY_FAILED',
+          `Email relay failed (${(emailResult && emailResult.reason) || 'unknown reason'}).`
+        )
+      );
+    }
+
+    await recordAuditLog({
+      userId: req.currentUser.id,
+      action: 'RESEND_EMAIL',
+      entityType: 'Inquiry',
+      entityId: inquiry.id,
+      summary: `Resent email notification for ${inquiry.referenceCode} via ${emailResult.provider}`,
+      req
+    });
+
+    return sendSuccess(res, { emailResult });
   })
 );
 

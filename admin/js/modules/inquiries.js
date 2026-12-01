@@ -73,21 +73,32 @@ export async function renderInquiriesModule(container, { hasPerm }) {
     source: '',
     q: '',
     page: 1,
-    staff: []
+    staff: [],
+    transport: null
   };
 
   const canWrite = hasPerm('inquiries:write');
   const canAssign = hasPerm('inquiries:assign');
   const canExport = hasPerm('inquiries:export');
 
-  if (canAssign) {
-    try {
-      const staffRes = await apiRequest('/admin/inquiries/staff-options');
-      state.staff = staffRes.staff || [];
-    } catch (_err) {
-      state.staff = [];
-    }
-  }
+  await Promise.all([
+    canAssign
+      ? apiRequest('/admin/inquiries/staff-options')
+          .then((staffRes) => {
+            state.staff = staffRes.staff || [];
+          })
+          .catch(() => {
+            state.staff = [];
+          })
+      : Promise.resolve(),
+    apiRequest('/admin/inquiries/email-status')
+      .then((mailRes) => {
+        state.transport = mailRes.transport || null;
+      })
+      .catch(() => {
+        state.transport = null;
+      })
+  ]);
 
   function buildFilterParams(includePagination = true) {
     const params = new URLSearchParams();
@@ -230,6 +241,7 @@ export async function renderInquiriesModule(container, { hasPerm }) {
               <div style="display:flex; gap:8px; flex-wrap:wrap;">
                 <a href="https://wa.me/${escapeHtml(waDigits)}?text=${encodeURIComponent(waReplyText)}" target="_blank" rel="noopener" class="btn btn-outline btn-sm">Reply on WhatsApp &#8599;</a>
                 <a href="mailto:${escapeHtml(inq.email)}?subject=${encodeURIComponent(mailReplySubject)}" class="btn btn-outline btn-sm">Reply via Email &#8599;</a>
+                <button type="button" id="inq-resend-email-btn" class="btn btn-outline btn-sm">Resend Alert Email</button>
                 <button type="button" id="inq-delete-btn" class="btn btn-danger-outline btn-sm">Delete</button>
               </div>
               <button type="submit" id="inq-update-btn" class="btn btn-primary btn-sm">Update Lead</button>
@@ -311,6 +323,33 @@ export async function renderInquiriesModule(container, { hasPerm }) {
       });
     }
 
+    const resendBtn = document.getElementById('inq-resend-email-btn');
+    if (resendBtn) {
+      resendBtn.addEventListener('click', async () => {
+        const errEl = document.getElementById('inq-detail-err');
+        if (errEl) errEl.classList.add('hidden');
+        resendBtn.disabled = true;
+        resendBtn.textContent = 'Sending Email...';
+        try {
+          const res = await apiRequest(`/admin/inquiries/${id}/resend-email`, { method: 'POST' });
+          const info = res.emailResult || {};
+          showToast(
+            `Email delivered to ${info.recipientEmail || 'inbox'} (${info.provider || 'relay'})`,
+            'success'
+          );
+        } catch (err) {
+          if (errEl) {
+            errEl.textContent = err.message;
+            errEl.classList.remove('hidden');
+          }
+          showToast(err.message, 'error');
+        } finally {
+          resendBtn.disabled = false;
+          resendBtn.textContent = 'Resend Alert Email';
+        }
+      });
+    }
+
     const delBtn = document.getElementById('inq-delete-btn');
     if (delBtn) {
       delBtn.addEventListener('click', async () => {
@@ -374,7 +413,15 @@ export async function renderInquiriesModule(container, { hasPerm }) {
 
         <div class="panel-card">
           <div class="panel-header">
-            <h3>Customer Inquiries (${meta.total})</h3>
+            <div>
+              <h3>Customer Inquiries (${meta.total})</h3>
+              ${state.transport ? `
+                <div style="font-size:0.78rem;color:#64748B;margin-top:4px;">
+                  Email Alert Target: <strong>${escapeHtml(state.transport.recipientEmail)}</strong>
+                  &bull; Mode: <strong>${state.transport.fastEmailConfigured ? escapeHtml(`${state.transport.activeProvider.toUpperCase()} (Instant)`) : 'FormSubmit Web Relay (Configure SMTP/Resend in .env for instant alerts)'}</strong>
+                </div>
+              ` : ''}
+            </div>
             <div class="toolbar-row">
               <input id="inq-search-input" type="search" placeholder="Search ref, name, email, package..." value="${escapeHtml(state.q)}">
               <select id="inq-source-filter">

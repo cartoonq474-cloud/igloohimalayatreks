@@ -909,6 +909,7 @@ function createInquiryFormInstance({
         packageTitle: cleanTrekTitle,
         source,
         sourceUrl: window.location.href,
+        clientEmailFallback: true,
         customPlanJson: {
           country: countryVal,
           dateMode,
@@ -996,7 +997,7 @@ function createInquiryFormInstance({
         }
       };
 
-      const sendFormSubmitFallback = async (refCode = '', timeoutMs = 3000) => {
+      const sendFormSubmitFallback = async (refCode = '', timeoutMs = 90000) => {
         const payload = refCode
           ? { "Reference Code": refCode, ...emailPayload }
           : emailPayload;
@@ -1024,20 +1025,20 @@ function createInquiryFormInstance({
           'Accept': 'application/json'
         },
         body: JSON.stringify(apiPayload)
-      }, 6000)
+      }, 10000)
         .then(async (res) => {
           const data = await res.json().catch(() => null);
           if (!res.ok || !data || !data.success) {
             throw new Error('Backend API unavailable');
           }
           if (!data.data.emailSent) {
-            // Inquiry is already persisted in PostgreSQL; trigger email relay in background without blocking UI
-            sendFormSubmitFallback(data.data.referenceCode, 4000);
+            // FormSubmit can take 30-65s; let the keepalive relay run up to 90s without blocking success UI
+            sendFormSubmitFallback(data.data.referenceCode, 90000);
           }
           renderSuccess(data.data.referenceCode, data.data.whatsappUrl);
         })
-        .catch(async () => {
-          await sendFormSubmitFallback('', 3000);
+        .catch(() => {
+          sendFormSubmitFallback('', 90000);
           renderSuccess('', '');
         });
     });
