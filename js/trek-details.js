@@ -415,12 +415,18 @@ function setupBookingCalculator() {
   const singlePriceVal = parseFloat(calcContainer.getAttribute('data-single-price') || '250');
 
   function formatPrice(val) {
-    const currencySymbols = { USD: "$", EUR: "€", GBP: "£", NPR: "Rs." };
+    if (typeof window.formatCurrencyPrice === 'function') {
+      return window.formatCurrencyPrice(val);
+    }
+    const currencyPrefixes = {
+      USD: "$", AUD: "A$", EUR: "€", CHF: "CHf ", GBP: "£",
+      CAD: "C$", SGD: "S$", SEK: "kr ", DKK: "Kr. ", AED: "AED ", NPR: "Rs."
+    };
     const activeCurr = typeof getCurrentCurrency === 'function' ? getCurrentCurrency() : 'USD';
-    const symbol = currencySymbols[activeCurr] || "$";
+    const prefix = currencyPrefixes[activeCurr] || "$";
     const rate = (window.fxRates && window.fxRates[activeCurr]) || 1;
     const converted = Math.round(val * rate);
-    return `${symbol}${converted.toLocaleString()}`;
+    return `${prefix}${converted.toLocaleString('en-US')}`;
   }
 
   function calculate() {
@@ -497,17 +503,15 @@ function setupBookingCalculator() {
       const cleanNum = parseInt(perPersonFormatted.replace(/[^0-9]/g, '')) || 0;
       const finalTotalConverted = cleanNum * groupSize;
 
-      const currencySymbols = {
-        USD: "$",
-        EUR: "€",
-        GBP: "£",
-        NPR: "Rs."
+      const currencyPrefixes = {
+        USD: "$", AUD: "A$", EUR: "€", CHF: "CHf ", GBP: "£",
+        CAD: "C$", SGD: "S$", SEK: "kr ", DKK: "Kr. ", AED: "AED ", NPR: "Rs."
       };
       const activeCurr = typeof getCurrentCurrency === 'function' ? getCurrentCurrency() : 'USD';
-      const symbol = currencySymbols[activeCurr] || "$";
+      const prefix = currencyPrefixes[activeCurr] || "$";
 
       totalPriceDisplay.removeAttribute('data-price-usd');
-      totalPriceDisplay.textContent = `${symbol}${finalTotalConverted.toLocaleString()}`;
+      totalPriceDisplay.textContent = `${prefix}${finalTotalConverted.toLocaleString('en-US')}`;
     }
   }
 

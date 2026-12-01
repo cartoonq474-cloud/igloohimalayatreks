@@ -537,15 +537,29 @@ function buildWeatherRuntimeData(pkg, itineraryDays) {
   };
 }
 
-function buildDefaultDepartures(priceNum) {
-  return [
-    { month: 'SEP', day: '05', title: 'Sep 5 – Available Group Departure', status: 'AVAILABLE', price: `$${priceNum.toLocaleString()} pp` },
-    { month: 'SEP', day: '18', title: 'Sep 18 – Small Group Joining', status: 'AVAILABLE', price: `$${priceNum.toLocaleString()} pp` },
-    { month: 'OCT', day: '03', title: 'Oct 3 – Autumn Peak Departure', status: 'GUARANTEED', price: `$${priceNum.toLocaleString()} pp` },
-    { month: 'OCT', day: '17', title: 'Oct 17 – Autumn Clear Sky Window', status: 'AVAILABLE', price: `$${priceNum.toLocaleString()} pp` },
-    { month: 'NOV', day: '04', title: 'Nov 4 – Late Autumn Departure', status: 'AVAILABLE', price: `$${priceNum.toLocaleString()} pp` },
-    { month: 'DEC', day: '06', title: 'Dec 6 – Winter Trail Departure', status: 'AVAILABLE', price: `$${priceNum.toLocaleString()} pp` }
+function buildDefaultDepartures(priceNum, durationDays = 10) {
+  const days = Math.max(1, Number(durationDays || 10));
+  const mNames = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+  const seeds = [
+    { month: 'AUG', day: '05', sMonth: 7, sDay: 5, status: 'AVAILABLE' },
+    { month: 'AUG', day: '09', sMonth: 7, sDay: 9, status: 'AVAILABLE' },
+    { month: 'AUG', day: '13', sMonth: 7, sDay: 13, status: 'AVAILABLE' },
+    { month: 'AUG', day: '17', sMonth: 7, sDay: 17, status: 'AVAILABLE' },
+    { month: 'AUG', day: '21', sMonth: 7, sDay: 21, status: 'AVAILABLE' },
+    { month: 'AUG', day: '24', sMonth: 7, sDay: 24, status: 'AVAILABLE' },
+    { month: 'SEP', day: '02', sMonth: 8, sDay: 2, status: 'GUARANTEED' },
+    { month: 'SEP', day: '10', sMonth: 8, sDay: 10, status: 'AVAILABLE' },
+    { month: 'OCT', day: '04', sMonth: 9, sDay: 4, status: 'GUARANTEED' },
+    { month: 'OCT', day: '15', sMonth: 9, sDay: 15, status: 'AVAILABLE' },
+    { month: 'NOV', day: '02', sMonth: 10, sDay: 2, status: 'AVAILABLE' },
+    { month: 'DEC', day: '01', sMonth: 11, sDay: 1, status: 'AVAILABLE' }
   ];
+  const priceText = `$${priceNum.toLocaleString()} pp`;
+  return seeds.map((sd) => {
+    const endDt = new Date(2026, sd.sMonth, sd.sDay + Math.max(0, days - 1));
+    const title = `${mNames[sd.sMonth]} ${sd.sDay} – ${mNames[endDt.getMonth()]} ${endDt.getDate()}, ${endDt.getFullYear()}`;
+    return { month: sd.month, day: sd.day, title, status: sd.status, price: priceText };
+  });
 }
 
 function buildInqModalHtml(_fullDisplayTitle, _whatsappDigits, _recommendedPackages) {
@@ -670,7 +684,7 @@ function renderCanonicalPackageHtml(pkg, siteSetting) {
       ];
   const priceTableRows = Array.isArray(pricing.tableRows) ? pricing.tableRows : [];
   const rawDepartures = Array.isArray(pkg.departureDatesJson) ? pkg.departureDatesJson : [];
-  const departures = (rawDepartures.length > 0 ? rawDepartures : buildDefaultDepartures(priceNum)).map((dep) => {
+  const departures = (rawDepartures.length > 0 ? rawDepartures : buildDefaultDepartures(priceNum, pkg.durationDays)).map((dep) => {
     const titleStr = String(dep.title || '');
     const mMatch = titleStr.match(/\b(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*\s+(\d{1,2})\b/i);
     const inferredMonth = mMatch ? mMatch[1].toUpperCase().slice(0, 3) : 'SEP';
@@ -929,9 +943,45 @@ function renderCanonicalPackageHtml(pkg, siteSetting) {
         </ul>
       </nav>
       <div class="header-cta-desktop">
+        <div class="currency-switcher">
+          <button type="button" class="currency-switcher-btn" aria-haspopup="listbox" aria-expanded="false" aria-label="Select currency">
+            <span class="currency-switcher-label">USD ($)</span>
+            <svg class="currency-switcher-chevron" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="6 9 12 15 18 9"></polyline></svg>
+          </button>
+          <div class="currency-dropdown-menu" role="listbox" aria-label="Currency options">
+            <button type="button" class="currency-option active" role="option" data-currency="USD" aria-selected="true">USD ($)</button>
+            <button type="button" class="currency-option" role="option" data-currency="AUD" aria-selected="false">AUD ($)</button>
+            <button type="button" class="currency-option" role="option" data-currency="EUR" aria-selected="false">EUR (€)</button>
+            <button type="button" class="currency-option" role="option" data-currency="CHF" aria-selected="false">CHF (CHf)</button>
+            <button type="button" class="currency-option" role="option" data-currency="GBP" aria-selected="false">GBP (£)</button>
+            <button type="button" class="currency-option" role="option" data-currency="CAD" aria-selected="false">CAD ($)</button>
+            <button type="button" class="currency-option" role="option" data-currency="SGD" aria-selected="false">SGD ($)</button>
+            <button type="button" class="currency-option" role="option" data-currency="SEK" aria-selected="false">SEK (kr)</button>
+            <button type="button" class="currency-option" role="option" data-currency="DKK" aria-selected="false">DKK (Kr.)</button>
+            <button type="button" class="currency-option" role="option" data-currency="AED" aria-selected="false">AED (د.إ)</button>
+          </div>
+        </div>
         <button type="button" class="btn btn-primary open-inquiry-btn" data-trek-title="${escapeHtml(fullDisplayTitle)}">Book Custom Trip</button>
       </div>
       <div class="mobile-header-actions">
+        <div class="currency-switcher currency-switcher--mobile">
+          <button type="button" class="currency-switcher-btn" aria-haspopup="listbox" aria-expanded="false" aria-label="Select currency">
+            <span class="currency-switcher-label">USD ($)</span>
+            <svg class="currency-switcher-chevron" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="6 9 12 15 18 9"></polyline></svg>
+          </button>
+          <div class="currency-dropdown-menu" role="listbox" aria-label="Currency options">
+            <button type="button" class="currency-option active" role="option" data-currency="USD" aria-selected="true">USD ($)</button>
+            <button type="button" class="currency-option" role="option" data-currency="AUD" aria-selected="false">AUD ($)</button>
+            <button type="button" class="currency-option" role="option" data-currency="EUR" aria-selected="false">EUR (€)</button>
+            <button type="button" class="currency-option" role="option" data-currency="CHF" aria-selected="false">CHF (CHf)</button>
+            <button type="button" class="currency-option" role="option" data-currency="GBP" aria-selected="false">GBP (£)</button>
+            <button type="button" class="currency-option" role="option" data-currency="CAD" aria-selected="false">CAD ($)</button>
+            <button type="button" class="currency-option" role="option" data-currency="SGD" aria-selected="false">SGD ($)</button>
+            <button type="button" class="currency-option" role="option" data-currency="SEK" aria-selected="false">SEK (kr)</button>
+            <button type="button" class="currency-option" role="option" data-currency="DKK" aria-selected="false">DKK (Kr.)</button>
+            <button type="button" class="currency-option" role="option" data-currency="AED" aria-selected="false">AED (د.إ)</button>
+          </div>
+        </div>
         <a href="https://wa.me/${escapeHtml(whatsappDigits)}?text=${waPrefill}" target="_blank" rel="noopener" class="mobile-quick-whatsapp" aria-label="Chat on WhatsApp">
           <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor"><path d="M12.04 2c-5.46 0-9.91 4.45-9.91 9.91 0 1.75.46 3.45 1.32 4.95L2.05 22l5.25-1.38c1.45.79 3.08 1.21 4.74 1.21 5.46 0 9.91-4.45 9.91-9.91 0-2.65-1.03-5.14-2.9-7.01A9.816 9.816 0 0 0 12.04 2z"/></svg>
         </a>
@@ -1295,7 +1345,7 @@ function renderCanonicalPackageHtml(pkg, siteSetting) {
                 <p style="margin-bottom: 0;"><strong>Private Trip Dates:</strong> Travelling with friends, family, or solo? Pick your own start date on the interactive calendar below and we tailor everything to you.</p>
               </div>
 
-              <div style="background: white; border-radius: 12px; border: 1px solid #E2E8F0; padding: 24px; margin-bottom: 28px; box-shadow: 0 4px 16px rgba(15, 23, 42, 0.05);">
+              <div class="dates-group-pricing-card">
                 <h3 style="font-size: 1.25rem; color: var(--color-primary-navy); margin-bottom: 8px; font-weight: 700;">Starting Prices by Group Size</h3>
                 <p style="color: var(--color-neutral-600); font-size: 0.92rem; margin-bottom: 18px;">Prices are in US dollars per person. Contact us with your travel dates and group size to confirm availability.</p>
                 <div class="dates-tier-cards-grid">
@@ -2117,56 +2167,56 @@ function renderCanonicalPackageHtml(pkg, siteSetting) {
 
           <!-- Right Column: Sticky Booking Card (EBC Gold Standard Architecture) -->
           <div class="trek-sidebar-col" style="position: relative; height: 100%;">
-            <div class="sidebar-booking-card" style="position: -webkit-sticky; position: sticky; top: 160px; z-index: 40; background: #FFFFFF; border: 1px solid #E2E8F0; border-radius: 20px; padding: 26px; box-shadow: 0 10px 35px rgba(0, 0, 0, 0.07);">
-              <div style="position: absolute; top: 18px; right: 0; background: #F59E0B; color: #FFFFFF; font-size: 0.72rem; font-weight: 800; padding: 5px 14px; border-radius: 4px 0 0 4px; text-transform: uppercase; letter-spacing: 0.05em; box-shadow: 0 2px 6px rgba(245, 158, 11, 0.3);">
+            <div class="sidebar-booking-card" style="position: -webkit-sticky; position: sticky; top: 160px; z-index: 40; background: #FFFFFF; border: 1px solid #E2E8F0; border-radius: 16px; padding: 16px 18px 14px; box-shadow: 0 10px 30px rgba(0, 0, 0, 0.07);">
+              <div style="position: absolute; top: 12px; right: 0; background: #F59E0B; color: #FFFFFF; font-size: 0.65rem; font-weight: 800; padding: 3px 10px; border-radius: 4px 0 0 4px; text-transform: uppercase; letter-spacing: 0.05em; box-shadow: 0 2px 6px rgba(245, 158, 11, 0.3);">
                 ${escapeHtml(sidebarBadge)}
               </div>
 
-              <span style="font-size: 0.75rem; font-weight: 800; color: #475569; text-transform: uppercase; letter-spacing: 0.05em; display: block; margin-bottom: 4px;">FROM</span>
-              <div style="display: flex; align-items: baseline; gap: 6px; margin-bottom: 16px; flex-wrap: wrap;">
-                <span class="hero-price-val" style="font-size: 2.5rem; font-weight: 800; color: #0E3458; line-height: 1;">$${priceNum.toLocaleString()}</span>
-                <span style="font-size: 0.92rem; color: #64748B; font-weight: 500;">/ person</span>
-                <a href="#section-itinerary" style="font-size: 0.92rem; color: #475569; font-weight: 600; text-decoration: underline; margin-left: 4px;">${pkg.durationDays} ${pkg.durationDays === 1 ? 'day' : 'days'} trip</a>
+              <span style="font-size: 0.68rem; font-weight: 800; color: #475569; text-transform: uppercase; letter-spacing: 0.05em; display: block; margin-bottom: 2px;">FROM</span>
+              <div style="display: flex; align-items: baseline; gap: 5px; margin-bottom: 10px; flex-wrap: wrap;">
+                <span class="hero-price-val" style="font-size: 1.95rem; font-weight: 800; color: #0E3458; line-height: 1;">$${priceNum.toLocaleString()}</span>
+                <span style="font-size: 0.86rem; color: #64748B; font-weight: 500;">/ person</span>
+                <a href="#section-itinerary" style="font-size: 0.84rem; color: #475569; font-weight: 600; text-decoration: underline; margin-left: 4px;">${pkg.durationDays} ${pkg.durationDays === 1 ? 'day' : 'days'} trip</a>
               </div>
 
               <!-- Collapsible Group Discount Accordion -->
-              <button type="button" class="group-discount-toggle" id="booking-discount-toggle" aria-expanded="false" aria-controls="booking-discount-content" style="border-top: 1px dashed #CBD5E1; border-bottom: 1px dashed #CBD5E1; padding: 10px 0; margin-bottom: 18px; cursor: pointer; display: flex; justify-content: space-between; align-items: center; user-select: none; width: 100%; background: transparent; font-family: inherit;">
-                <span style="font-size: 0.78rem; font-weight: 800; color: #0E3458; text-transform: uppercase; letter-spacing: 0.04em;">TIERED GROUP PRICING</span>
-                <span class="gd-arrow booking-discount-chevron" id="booking-discount-chevron" style="font-size: 0.85rem; color: #0E3458; transition: transform 0.2s ease;">&#9660;</span>
+              <button type="button" class="group-discount-toggle" id="booking-discount-toggle" aria-expanded="false" aria-controls="booking-discount-content" style="border-top: 1px dashed #CBD5E1; border-bottom: 1px dashed #CBD5E1; padding: 6px 10px; margin-bottom: 10px; cursor: pointer; display: flex; justify-content: space-between; align-items: center; user-select: none; width: 100%; background: transparent; font-family: inherit;">
+                <span style="font-size: 0.75rem; font-weight: 800; color: #0E3458; text-transform: uppercase; letter-spacing: 0.04em;">TIERED GROUP PRICING</span>
+                <span class="gd-arrow booking-discount-chevron" id="booking-discount-chevron" style="font-size: 0.8rem; color: #0E3458; transition: transform 0.2s ease;">&#9660;</span>
               </button>
 
-              <div class="group-discount-content booking-discount-content" id="booking-discount-content" style="display: none; margin-bottom: 18px; background: #F8FAFC; border-radius: 10px; padding: 12px; font-size: 0.85rem; border: 1px solid #E2E8F0;">
+              <div class="group-discount-content booking-discount-content" id="booking-discount-content" style="display: none; margin-bottom: 10px; background: #F8FAFC; border-radius: 10px; padding: 8px 10px; font-size: 0.78rem; border: 1px solid #E2E8F0;">
                 ${sidebarTiers.map((t, i) => `
-                  <div style="display: flex; justify-content: space-between; padding: 6px 0;${i < sidebarTiers.length - 1 ? ' border-bottom: 1px solid #E2E8F0;' : ''}">
+                  <div style="display: flex; justify-content: space-between; padding: 4px 0;${i < sidebarTiers.length - 1 ? ' border-bottom: 1px solid #E2E8F0;' : ''}">
                     <span style="color: #64748B;">${escapeHtml(t.label)}</span>
                     <strong style="color: ${String(t.price).toLowerCase().includes('best') ? '#F6851F' : '#0E3458'};">${escapeHtml(t.price)}</strong>
                   </div>
                 `).join('')}
               </div>
 
-              <button type="button" class="btn open-inquiry-btn" data-trek-title="${escapeHtml(fullDisplayTitle)}" style="width: 100%; padding: 14px; background: #F6851F; color: #FFFFFF; border: none; border-radius: 50px; font-size: 1.05rem; font-weight: 800; cursor: pointer; margin-bottom: 12px; box-shadow: 0 4px 14px rgba(246, 133, 31, 0.35);">Book Now</button>
-              <button type="button" class="btn open-inquiry-btn" data-trek-title="${escapeHtml(fullDisplayTitle)}" style="width: 100%; padding: 12px; background: #FFFFFF; color: #0E3458; border: 1px solid #CBD5E1; border-radius: 50px; font-size: 0.98rem; font-weight: 700; cursor: pointer; margin-bottom: 22px;">Make an Enquiry</button>
+              <button type="button" class="btn open-inquiry-btn" data-trek-title="${escapeHtml(fullDisplayTitle)}" style="width: 100%; padding: 9px 14px; background: #F6851F; color: #FFFFFF; border: none; border-radius: 50px; font-size: 0.92rem; font-weight: 800; cursor: pointer; margin-bottom: 7px; box-shadow: 0 4px 12px rgba(246, 133, 31, 0.3);">Book Now</button>
+              <button type="button" class="btn open-inquiry-btn" data-trek-title="${escapeHtml(fullDisplayTitle)}" style="width: 100%; padding: 8px 14px; background: #FFFFFF; color: #0E3458; border: 1px solid #CBD5E1; border-radius: 50px; font-size: 0.86rem; font-weight: 700; cursor: pointer; margin-bottom: 12px;">Make an Enquiry</button>
 
-              <ul style="list-style: none; padding: 0; margin: 0 0 20px 0; display: flex; flex-direction: column; gap: 11px;">
+              <ul style="list-style: none; padding: 0; margin: 0 0 11px 0; display: flex; flex-direction: column; gap: 5px;">
                 ${sidebarBullets.map((b) => `
-                  <li style="display: flex; align-items: center; gap: 10px; font-size: 0.9rem; font-weight: 600; color: #334155;">
+                  <li style="display: flex; align-items: center; gap: 7px; font-size: 0.8rem; font-weight: 600; color: #334155;">
                     ${SPARKLE_SVG}
                     <span>${escapeHtml(b)}</span>
                   </li>
                 `).join('')}
               </ul>
 
-              <div style="border-top: 1px dashed #CBD5E1; padding-top: 18px; display: flex; align-items: center; justify-content: space-between;">
+              <div style="border-top: 1px dashed #CBD5E1; padding-top: 10px; display: flex; align-items: center; justify-content: space-between;">
                 <div>
-                  <span style="font-size: 0.72rem; font-weight: 800; color: #64748B; text-transform: uppercase; letter-spacing: 0.05em; display: block; margin-bottom: 2px;">INSTANT HELP</span>
-                  <strong style="font-size: 1.05rem; font-weight: 800; color: #0E3458;">Call or WhatsApp</strong>
+                  <span style="font-size: 0.68rem; font-weight: 800; color: #64748B; text-transform: uppercase; letter-spacing: 0.05em; display: block; margin-bottom: 1px;">INSTANT HELP</span>
+                  <strong style="font-size: 0.92rem; font-weight: 800; color: #0E3458;">Call or WhatsApp</strong>
                 </div>
-                <div style="display: flex; align-items: center; gap: 10px;">
-                  <a href="tel:${escapeHtml(phoneDisplay.replace(/\s+/g, ''))}" aria-label="Call Us" style="width: 44px; height: 44px; border-radius: 50%; border: 1px solid #CBD5E1; background: #FFFFFF; display: flex; align-items: center; justify-content: center; color: #0E3458; text-decoration: none;">
-                    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72 12.84 12.84 0 0 0 .7 2.81 2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45 12.84 12.84 0 0 0 2.81.7A2 2 0 0 1 22 16.92z"/></svg>
+                <div style="display: flex; align-items: center; gap: 8px;">
+                  <a href="tel:${escapeHtml(phoneDisplay.replace(/\s+/g, ''))}" aria-label="Call Us" style="width: 34px; height: 34px; border-radius: 50%; border: 1px solid #CBD5E1; background: #FFFFFF; display: flex; align-items: center; justify-content: center; color: #0E3458; text-decoration: none;">
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72 12.84 12.84 0 0 0 .7 2.81 2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45 12.84 12.84 0 0 0 2.81.7A2 2 0 0 1 22 16.92z"/></svg>
                   </a>
-                  <a href="https://wa.me/${escapeHtml(whatsappDigits)}?text=${waPrefill}" target="_blank" rel="noopener" aria-label="WhatsApp Us" style="width: 44px; height: 44px; border-radius: 50%; background: #25D366; display: flex; align-items: center; justify-content: center; color: #FFFFFF; text-decoration: none; box-shadow: 0 4px 10px rgba(37, 211, 102, 0.3);">
-                    <svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor"><path d="M12.04 2c-5.46 0-9.91 4.45-9.91 9.91 0 1.75.46 3.45 1.32 4.95L2.05 22l5.25-1.38c1.45.79 3.08 1.21 4.74 1.21 5.46 0 9.91-4.45 9.91-9.91 0-2.65-1.03-5.14-2.9-7.01A9.816 9.816 0 0 0 12.04 2z"/></svg>
+                  <a href="https://wa.me/${escapeHtml(whatsappDigits)}?text=${waPrefill}" target="_blank" rel="noopener" aria-label="WhatsApp Us" style="width: 34px; height: 34px; border-radius: 50%; background: #25D366; display: flex; align-items: center; justify-content: center; color: #FFFFFF; text-decoration: none; box-shadow: 0 3px 8px rgba(37, 211, 102, 0.3);">
+                    <svg width="17" height="17" viewBox="0 0 24 24" fill="currentColor"><path d="M12.04 2c-5.46 0-9.91 4.45-9.91 9.91 0 1.75.46 3.45 1.32 4.95L2.05 22l5.25-1.38c1.45.79 3.08 1.21 4.74 1.21 5.46 0 9.91-4.45 9.91-9.91 0-2.65-1.03-5.14-2.9-7.01A9.816 9.816 0 0 0 12.04 2z"/></svg>
                   </a>
                 </div>
               </div>

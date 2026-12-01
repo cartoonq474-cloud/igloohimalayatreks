@@ -694,6 +694,119 @@ textarea {
     padding: 8px 16px;
     font-size: 0.86rem;
   }
+
+  .currency-switcher-btn {
+    padding: 7px 10px;
+    font-size: 0.82rem;
+  }
+}
+
+/* Navbar Currency Switcher */
+.header-cta-desktop {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-shrink: 0;
+}
+
+.currency-switcher {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  flex-shrink: 0;
+  z-index: 120;
+}
+
+.currency-switcher-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  padding: 9px 12px;
+  border-radius: var(--radius-md, 12px);
+  border: 1px solid #CBD5E1;
+  background: rgba(255, 255, 255, 0.96);
+  color: #0E3458;
+  font-family: var(--font-heading, 'Outfit', sans-serif);
+  font-size: 0.88rem;
+  font-weight: 700;
+  line-height: 1.2;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: border-color 0.2s ease, background-color 0.2s ease, box-shadow 0.2s ease;
+}
+
+.currency-switcher-btn:hover,
+.currency-switcher.open .currency-switcher-btn {
+  border-color: #1A96C8;
+  background: #FFFFFF;
+  box-shadow: 0 4px 12px rgba(14, 52, 88, 0.08);
+}
+
+.currency-switcher-chevron {
+  width: 14px;
+  height: 14px;
+  flex-shrink: 0;
+  color: #475569;
+  transition: transform 0.2s ease;
+}
+
+.currency-switcher.open .currency-switcher-chevron {
+  transform: rotate(180deg);
+}
+
+.currency-dropdown-menu {
+  position: absolute;
+  top: 100%;
+  right: 0;
+  margin-top: 6px;
+  min-width: 146px;
+  background: #FFFFFF;
+  border: 1px solid #CBD5E1;
+  border-radius: 10px;
+  box-shadow: 0 12px 30px rgba(14, 52, 88, 0.16);
+  padding: 4px;
+  display: none;
+  flex-direction: column;
+  gap: 1px;
+  z-index: 1200;
+}
+
+.currency-switcher.open .currency-dropdown-menu {
+  display: flex;
+  animation: inqDropdownFade 0.15s ease-out;
+}
+
+.currency-option {
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  width: 100%;
+  padding: 7px 12px;
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  color: #0E3458;
+  font-family: var(--font-body, 'Inter', sans-serif);
+  font-size: 0.88rem;
+  font-weight: 600;
+  line-height: 1.35;
+  text-align: left;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background-color 0.12s ease, color 0.12s ease;
+}
+
+.currency-option:hover,
+.currency-option:focus-visible {
+  background: #EFF6FF;
+  color: #1D4ED8;
+  outline: none;
+}
+
+.currency-option.active {
+  background: #1A6CE8;
+  color: #FFFFFF;
 }
 
 @media (max-width: 1024px) {
@@ -746,6 +859,20 @@ textarea {
     border: 1px solid rgba(37, 211, 102, 0.25) !important;
     color: #128C7E !important;
     text-decoration: none !important;
+  }
+
+  .currency-switcher--mobile .currency-switcher-btn {
+    height: 38px;
+    padding: 0 9px;
+    border-radius: 10px;
+    font-size: 0.78rem;
+    background: #F8FAFC;
+    border: 1px solid #E2E8F0;
+    gap: 4px;
+  }
+
+  .currency-switcher--mobile .currency-dropdown-menu {
+    right: 0;
   }
 
   .mobile-nav-toggle {
@@ -7218,7 +7345,7 @@ textarea {
 
 /* Scroll Offset Adjustments for Anchor Navigation */
 .trek-detail-section {
-  scroll-margin-top: calc(var(--header-height) + 65px);
+  scroll-margin-top: 156px;
   padding-top: 30px;
   margin-bottom: 50px;
 }
@@ -11071,10 +11198,20 @@ textarea {
   display: none;
 }
 
+.dates-group-pricing-card {
+  background: #FFFFFF;
+  border-radius: 12px;
+  border: 1px solid #E2E8F0;
+  padding: 24px;
+  margin-bottom: 28px;
+  box-shadow: 0 4px 16px rgba(15, 23, 42, 0.05);
+}
+
 .dates-tier-cards-grid {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 14px;
+  align-items: stretch;
 }
 
 .dates-tier-cards-grid > div {
@@ -11082,6 +11219,8 @@ textarea {
   flex-direction: column;
   justify-content: center;
   align-items: center;
+  height: 100%;
+  box-sizing: border-box;
 }
 
 @media (max-width: 991px) {
@@ -11091,9 +11230,28 @@ textarea {
 }
 
 @media (max-width: 768px) {
+  .dates-group-pricing-card {
+    padding: 16px !important;
+    margin-bottom: 22px !important;
+  }
+
+  .dates-tier-cards-grid {
+    gap: 10px;
+  }
+
+  .dates-tier-cards-grid > div {
+    padding: 14px 10px !important;
+  }
+
   .dates-tier-cards-grid > div strong {
     font-size: clamp(1.05rem, 4.4vw, 1.35rem) !important;
     white-space: nowrap;
+  }
+
+  .dates-tier-cards-grid > div span:last-child {
+    font-size: 0.68rem !important;
+    white-space: nowrap;
+    letter-spacing: 0.02em;
   }
 }
 
@@ -12072,6 +12230,10 @@ textarea {
   .dual-calendar-mount {
     grid-template-columns: minmax(0, 1fr);
     gap: 22px;
+  }
+
+  .calendar-month-block:nth-child(2) .calendar-header-nav {
+    justify-content: center;
   }
 
   .calendar-nav-btn.calendar-nav-mobile-only,
@@ -17321,8 +17483,8 @@ textarea {
   display: block !important;
   background: #FFFFFF;
   border: 1px solid #E2E8F0;
-  border-radius: 20px;
-  padding: 24px;
+  border-radius: 16px;
+  padding: 16px 18px 14px;
   box-shadow: 0 10px 35px rgba(0, 0, 0, 0.07);
   will-change: transform, top;
 }
@@ -17330,12 +17492,95 @@ textarea {
 .trek-detail-layout > .trek-sidebar-col > .sidebar-booking-card {
   box-sizing: border-box;
   width: 100%;
-  padding: 25px 22px 22px !important;
+  padding: 16px 18px 14px !important;
   border: 1px solid #DCE7EF !important;
   border-top: 4px solid #1A96C8 !important;
-  border-radius: 18px !important;
+  border-radius: 16px !important;
   background: linear-gradient(160deg, #FFFFFF 0%, #FBFDFF 100%) !important;
-  box-shadow: 0 14px 36px rgba(14, 52, 88, 0.1) !important;
+  box-shadow: 0 12px 30px rgba(14, 52, 88, 0.1) !important;
+}
+
+/* Compact vertical rhythm for inline-styled booking sidebars across all package pages */
+.trek-detail-layout > .trek-sidebar-col > .sidebar-booking-card > div[style*="position: absolute"] {
+  top: 12px !important;
+  padding: 3px 10px !important;
+  font-size: 0.65rem !important;
+}
+
+.trek-detail-layout > .trek-sidebar-col > .sidebar-booking-card > span {
+  margin-bottom: 2px !important;
+  font-size: 0.68rem !important;
+  line-height: 1.15 !important;
+}
+
+.trek-detail-layout > .trek-sidebar-col > .sidebar-booking-card > div[style*="align-items: baseline"] {
+  margin-bottom: 10px !important;
+  gap: 5px !important;
+}
+
+.trek-detail-layout > .trek-sidebar-col > .sidebar-booking-card > div[style*="align-items: baseline"] > span:first-child,
+.trek-detail-layout > .trek-sidebar-col > .sidebar-booking-card .hero-price-val {
+  font-size: 1.95rem !important;
+  line-height: 1 !important;
+}
+
+.trek-detail-layout > .trek-sidebar-col > .sidebar-booking-card .booking-discount-content,
+.trek-detail-layout > .trek-sidebar-col > .sidebar-booking-card .group-discount-content {
+  margin-bottom: 10px !important;
+  padding: 8px 10px !important;
+  font-size: 0.78rem !important;
+}
+
+.trek-detail-layout > .trek-sidebar-col > .sidebar-booking-card .booking-discount-content > div,
+.trek-detail-layout > .trek-sidebar-col > .sidebar-booking-card .group-discount-content > div {
+  padding: 4px 0 !important;
+}
+
+.trek-detail-layout > .trek-sidebar-col > .sidebar-booking-card > button.open-inquiry-btn {
+  padding: 9px 14px !important;
+  font-size: 0.92rem !important;
+  line-height: 1.2 !important;
+  margin-bottom: 7px !important;
+}
+
+.trek-detail-layout > .trek-sidebar-col > .sidebar-booking-card > button.open-inquiry-btn + button.open-inquiry-btn {
+  padding: 8px 14px !important;
+  font-size: 0.86rem !important;
+  margin-bottom: 12px !important;
+}
+
+.trek-detail-layout > .trek-sidebar-col > .sidebar-booking-card > ul {
+  margin: 0 0 11px 0 !important;
+  gap: 5px !important;
+}
+
+.trek-detail-layout > .trek-sidebar-col > .sidebar-booking-card > ul > li {
+  gap: 7px !important;
+  font-size: 0.8rem !important;
+  line-height: 1.25 !important;
+}
+
+.trek-detail-layout > .trek-sidebar-col > .sidebar-booking-card > ul > li > svg {
+  width: 12px !important;
+  height: 12px !important;
+}
+
+.trek-detail-layout > .trek-sidebar-col > .sidebar-booking-card > div:last-child {
+  padding-top: 10px !important;
+}
+
+.trek-detail-layout > .trek-sidebar-col > .sidebar-booking-card > div:last-child strong {
+  font-size: 0.92rem !important;
+}
+
+.trek-detail-layout > .trek-sidebar-col > .sidebar-booking-card > div:last-child a {
+  width: 34px !important;
+  height: 34px !important;
+}
+
+.trek-detail-layout > .trek-sidebar-col > .sidebar-booking-card > div:last-child a svg {
+  width: 16px !important;
+  height: 16px !important;
 }
 
 .sidebar-booking-ribbon {
@@ -17412,11 +17657,11 @@ textarea {
   display: flex;
   justify-content: space-between;
   align-items: center;
-  min-height: 42px;
-  margin-bottom: 12px !important;
-  padding: 10px 12px !important;
+  min-height: 34px;
+  margin-bottom: 10px !important;
+  padding: 6px 10px !important;
   border: 1px solid #DCE7EF !important;
-  border-radius: 10px;
+  border-radius: 9px;
   background: #F8FAFC;
   cursor: pointer;
   user-select: none;
@@ -17558,8 +17803,8 @@ textarea {
 
   .trek-detail-layout > .trek-sidebar-col > .sidebar-booking-card {
     max-width: 520px;
-    margin: 0 auto 24px;
-    padding: 22px 18px 18px !important;
+    margin: 0 auto 20px;
+    padding: 16px 16px 14px !important;
   }
 
   /* Compact Trek Subnav on Mobile */

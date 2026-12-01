@@ -3182,18 +3182,44 @@ th {
 }
 
 .admin-dates-mode-pill {
+  border: none;
+  font-family: inherit;
   font-size: 0.78rem;
   font-weight: 700;
   color: #475569;
   padding: 5px 10px;
   border-radius: 7px;
   background: transparent;
+  cursor: pointer;
+  transition: background-color 0.15s ease, color 0.15s ease, box-shadow 0.15s ease;
 }
 
 .admin-dates-mode-pill.active {
   background: #FFFFFF;
   color: #0E3458;
   box-shadow: 0 1px 3px rgba(15, 23, 42, 0.08);
+}
+
+.admin-private-cal-preview {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  background: #F0F9FF;
+  border: 1px solid #BAE6FD;
+  border-radius: 10px;
+  padding: 12px 14px;
+  margin-bottom: 12px;
+  font-size: 0.84rem;
+  color: #0E3458;
+}
+
+.admin-private-cal-preview.hidden {
+  display: none;
+}
+
+.admin-private-cal-preview span {
+  color: #475569;
+  line-height: 1.5;
 }
 
 .admin-tier-grid {
@@ -3419,7 +3445,7 @@ th {
 
 .admin-packing-grid {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-columns: 1fr;
   gap: 14px;
 }
 
@@ -3456,6 +3482,40 @@ th {
   padding: 6px 9px;
   border: 1px solid #CBD5E1;
   border-radius: 7px;
+}
+
+.admin-pack-item-card {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 8px;
+  padding: 8px;
+  background: #F8FAFC;
+  border: 1px solid #E2E8F0;
+  border-radius: 8px;
+}
+
+.admin-pack-item-top {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 92px auto;
+  gap: 6px;
+  align-items: center;
+}
+
+.admin-pack-item-card input {
+  width: 100%;
+  min-width: 0;
+  padding: 6px 8px;
+  border: 1px solid #CBD5E1;
+  border-radius: 6px;
+  background: #FFFFFF;
+  font-size: 0.83rem;
+  box-sizing: border-box;
+}
+
+.admin-pack-item-card input[data-k="label"] {
+  font-weight: 600;
+  color: #0E3458;
 }
 
 @media (max-width: 960px) {

@@ -522,6 +522,32 @@ export async function renderPackagesModule(container, { hasPerm }) {
       </div>`;
   }
 
+  function buildStandard2026Departures(curPrice, curDays) {
+    const priceNum = Number(curPrice || 995);
+    const days = Math.max(1, Number(curDays || 10));
+    const mNames = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+    const seeds = [
+      { month: 'AUG', day: '05', sMonth: 7, sDay: 5, status: 'AVAILABLE' },
+      { month: 'AUG', day: '09', sMonth: 7, sDay: 9, status: 'AVAILABLE' },
+      { month: 'AUG', day: '13', sMonth: 7, sDay: 13, status: 'AVAILABLE' },
+      { month: 'AUG', day: '17', sMonth: 7, sDay: 17, status: 'AVAILABLE' },
+      { month: 'AUG', day: '21', sMonth: 7, sDay: 21, status: 'AVAILABLE' },
+      { month: 'AUG', day: '24', sMonth: 7, sDay: 24, status: 'AVAILABLE' },
+      { month: 'SEP', day: '02', sMonth: 8, sDay: 2, status: 'GUARANTEED' },
+      { month: 'SEP', day: '10', sMonth: 8, sDay: 10, status: 'AVAILABLE' },
+      { month: 'OCT', day: '04', sMonth: 9, sDay: 4, status: 'GUARANTEED' },
+      { month: 'OCT', day: '15', sMonth: 9, sDay: 15, status: 'AVAILABLE' },
+      { month: 'NOV', day: '02', sMonth: 10, sDay: 2, status: 'AVAILABLE' },
+      { month: 'DEC', day: '01', sMonth: 11, sDay: 1, status: 'AVAILABLE' }
+    ];
+    const priceText = `$${priceNum.toLocaleString()} pp`;
+    return seeds.map((sd) => {
+      const endDt = new Date(2026, sd.sMonth, sd.sDay + Math.max(0, days - 1));
+      const title = `${mNames[sd.sMonth]} ${sd.sDay} – ${mNames[endDt.getMonth()]} ${endDt.getDate()}, ${endDt.getFullYear()}`;
+      return { month: sd.month, day: sd.day, title, status: sd.status, price: priceText };
+    });
+  }
+
   function renderDepartureRowHtml(dep = {}, idx = 0) {
     const mon = String(dep.month || 'SEP').toUpperCase().slice(0, 3);
     const dayStr = String(dep.day || '05').padStart(2, '0');
@@ -544,11 +570,13 @@ export async function renderPackagesModule(container, { hasPerm }) {
 
   function renderPackingItemHtml(item = {}) {
     return `
-      <div data-pack-item style="display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1.2fr) 96px auto; gap:6px; align-items:center; margin-top:6px;">
-        <input type="text" data-k="label" value="${escapeHtml(item.label || '')}" placeholder="Gear name" style="padding:6px 8px; border:1px solid #CBD5E1; border-radius:6px; font-size:0.84rem;">
-        <input type="text" data-k="desc" value="${escapeHtml(item.desc || '')}" placeholder="Description / usage" style="padding:6px 8px; border:1px solid #CBD5E1; border-radius:6px; font-size:0.82rem;">
-        <input type="text" data-k="qty" value="${escapeHtml(item.qty || '')}" placeholder="Qty" style="padding:6px 8px; border:1px solid #CBD5E1; border-radius:6px; font-size:0.82rem;">
-        <button type="button" class="admin-itin-mini-btn danger pkg-remove-pack-item">&times;</button>
+      <div class="admin-pack-item-card" data-pack-item>
+        <div class="admin-pack-item-top">
+          <input type="text" data-k="label" value="${escapeHtml(item.label || '')}" placeholder="Gear name">
+          <input type="text" data-k="qty" value="${escapeHtml(item.qty || '')}" placeholder="Qty">
+          <button type="button" class="admin-itin-mini-btn danger pkg-remove-pack-item" title="Remove Item">&times;</button>
+        </div>
+        <input type="text" data-k="desc" value="${escapeHtml(item.desc || '')}" placeholder="Description / usage">
       </div>`;
   }
 
@@ -1604,14 +1632,19 @@ export async function renderPackagesModule(container, { hasPerm }) {
                   <span class="admin-itin-count-pill" id="pkg-tiers-count-pill">${pricing.tiers.length} Tiers</span>
                 </h4>
               </div>
-              <div class="admin-dates-mode-pills" aria-hidden="true">
-                <span class="admin-dates-mode-pill active">Group Departures</span>
-                <span class="admin-dates-mode-pill">Private Calendar (Auto-enabled)</span>
+              <div class="admin-dates-mode-pills" id="pkg-admin-dates-mode-pills">
+                <button type="button" class="admin-dates-mode-pill active" data-admin-dates-mode="group">Group Departures</button>
+                <button type="button" class="admin-dates-mode-pill" data-admin-dates-mode="private">Private Calendar (Auto-enabled)</button>
               </div>
               <div style="display:flex; gap:8px; flex-wrap:wrap;">
                 <button type="button" id="pkg-fill-4-tiers" class="btn btn-outline btn-sm">Fill 4 Group Tiers</button>
                 <button type="button" id="pkg-add-tier" class="btn btn-primary btn-sm">+ Add Price Tier</button>
               </div>
+            </div>
+
+            <div id="pkg-admin-private-cal-info" class="admin-private-cal-preview hidden">
+              <strong>Dual-Month Interactive Private Calendar Enabled</strong>
+              <span>Visitors on the live page can switch to &ldquo;Private Trip Dates&rdquo;, pick any start date on the interactive 2-month calendar, and automatically select a <strong>${pkg ? pkg.durationDays : 14}-day</strong> trip window linked directly to the booking inquiry modal.</span>
             </div>
 
             <div class="form-field" style="margin-bottom:10px;">
@@ -2417,6 +2450,11 @@ export async function renderPackagesModule(container, { hasPerm }) {
           sbBulletsList.innerHTML = defaultBullets.map((b) => renderSidebarBulletRowHtml(b)).join('');
         }
         bodyEl.dispatchEvent(new CustomEvent('pkg:tab1-refresh'));
+
+        const depsList = document.getElementById('pkg-deps-list');
+        if (depsList && depsList.children.length === 0) {
+          depsList.innerHTML = buildStandard2026Departures(curPrice, curDays).map((d, i) => renderDepartureRowHtml(d, i)).join('');
+        }
 
         const packCats = document.getElementById('pkg-pack-cats-list');
         if (packCats && packCats.children.length === 0) {
@@ -3620,6 +3658,20 @@ export async function renderPackagesModule(container, { hasPerm }) {
         });
       });
     }
+    const adminDatesModePills = document.getElementById('pkg-admin-dates-mode-pills');
+    const adminPrivateCalInfo = document.getElementById('pkg-admin-private-cal-info');
+    if (adminDatesModePills) {
+      adminDatesModePills.addEventListener('click', (e) => {
+        const btn = e.target.closest('[data-admin-dates-mode]');
+        if (!btn) return;
+        const mode = btn.getAttribute('data-admin-dates-mode');
+        adminDatesModePills.querySelectorAll('[data-admin-dates-mode]').forEach((b) => b.classList.toggle('active', b === btn));
+        if (adminPrivateCalInfo) {
+          adminPrivateCalInfo.classList.toggle('hidden', mode !== 'private');
+        }
+      });
+    }
+
     const fill2026DepsBtn = document.getElementById('pkg-fill-2026-deps');
     if (fill2026DepsBtn) {
       fill2026DepsBtn.addEventListener('click', () => {
@@ -3627,28 +3679,12 @@ export async function renderPackagesModule(container, { hasPerm }) {
         if (!list) return;
         const curPrice = Number(document.getElementById('pkg-price')?.value || 995);
         const curDays = Number(document.getElementById('pkg-days')?.value || 10);
-        const seeds = [
-          { month: 'AUG', day: '09', sMonth: 7, sDay: 9, status: 'AVAILABLE' },
-          { month: 'SEP', day: '05', sMonth: 8, sDay: 5, status: 'GUARANTEED' },
-          { month: 'OCT', day: '04', sMonth: 9, sDay: 4, status: 'GUARANTEED' },
-          { month: 'OCT', day: '18', sMonth: 9, sDay: 18, status: 'AVAILABLE' },
-          { month: 'NOV', day: '02', sMonth: 10, sDay: 2, status: 'AVAILABLE' },
-          { month: 'DEC', day: '05', sMonth: 11, sDay: 5, status: 'AVAILABLE' }
-        ];
-        const mNames = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+        const seeds = buildStandard2026Departures(curPrice, curDays);
         const existingTitles = new Set(Array.from(list.querySelectorAll('[data-k="title"]')).map((i) => i.value.trim().toLowerCase()));
         let added = 0;
         seeds.forEach((sd) => {
-          const endDt = new Date(2026, sd.sMonth, sd.sDay + Math.max(0, curDays - 1));
-          const title = `${mNames[sd.sMonth]} ${sd.sDay} – ${mNames[endDt.getMonth()]} ${endDt.getDate()}, ${endDt.getFullYear()}`;
-          if (!existingTitles.has(title.toLowerCase())) {
-            list.insertAdjacentHTML('beforeend', renderDepartureRowHtml({
-              month: sd.month,
-              day: sd.day,
-              title,
-              status: sd.status,
-              price: `$${curPrice.toLocaleString()} pp`
-            }, list.children.length));
+          if (!existingTitles.has(sd.title.toLowerCase())) {
+            list.insertAdjacentHTML('beforeend', renderDepartureRowHtml(sd, list.children.length));
             added++;
           }
         });

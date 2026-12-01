@@ -195,7 +195,10 @@ function filterCssForHome(nodes, tokens) {
 function collectCriticalHomeTokens() {
   const classes = new Set([
     'mobile-header-actions', 'mobile-quick-whatsapp', 'mobile-nav-toggle',
-    'hamburger-bar', 'header-scrolled', 'active', 'dropdown-open', 'mobile-nav-lock'
+    'hamburger-bar', 'header-scrolled', 'active', 'dropdown-open', 'mobile-nav-lock',
+    'header-cta-desktop', 'currency-switcher', 'currency-switcher--mobile',
+    'currency-switcher-btn', 'currency-switcher-label', 'currency-switcher-chevron',
+    'currency-dropdown-menu', 'currency-option', 'open'
   ]);
   const ids = new Set(['hero-bg-video-1', 'hero-bg-video-2', 'hero-subheading-p', 'hero-extra-text', 'hero-learn-more-btn', 'hero-btn-label', 'hero-btn-icon']);
   const homeHtml = fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8');
