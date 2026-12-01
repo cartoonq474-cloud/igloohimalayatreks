@@ -12,7 +12,7 @@ const { requireAuth, requirePermission } = require('../middleware/auth');
 const { requireCsrf } = require('../middleware/csrf');
 const { recordAuditLog } = require('../services/auditService');
 const { sanitizeRichHtml } = require('../utils/sanitize');
-const { publishDestinationToStatic, rebuildSitemapXml } = require('../services/publishService');
+const { publishDestinationToStatic, rebuildSitemapXml, removeStaticDirSafe } = require('../services/publishService');
 const { extractDestinationSections } = require('../services/destinationPageSyncService');
 
 const ROOT_DIR = path.resolve(__dirname, '..', '..', '..');
@@ -303,10 +303,9 @@ router.delete(
     await prisma.destination.delete({ where: { id: existing.id } });
 
     const targetDir = path.join(ROOT_DIR, existing.slug);
-    if (fs.existsSync(targetDir)) {
-      fs.rmSync(targetDir, { recursive: true, force: true });
+    if (removeStaticDirSafe(targetDir)) {
+      await rebuildSitemapXml().catch(() => {});
     }
-    await rebuildSitemapXml().catch(() => {});
 
     await recordAuditLog({
       userId: req.currentUser.id,

@@ -12,7 +12,8 @@ const env = require('./config/env');
 const { pgPool } = require('./db/prisma');
 const { notFoundHandler, errorHandler } = require('./middleware/errorHandler');
 const { redirectMiddleware } = require('./middleware/redirectMiddleware');
-const { sendPublicHtmlFile } = require('./services/liveHtmlService');
+const { sendPublicHtmlFile, sendPublicHtmlString } = require('./services/liveHtmlService');
+const { renderPublishedPackageHtmlBySlug, renderPublishedBlogHtmlBySlug } = require('./services/publishService');
 
 const ROOT_DIR = path.resolve(__dirname, '..', '..');
 const ADMIN_DIR = path.join(ROOT_DIR, 'admin');
@@ -167,6 +168,23 @@ function createApp() {
       const cleanHtml = normalized.replace(/[/\\]+$/, '') + '.html';
       if (fs.existsSync(cleanHtml) && fs.statSync(cleanHtml).isFile()) {
         return await sendPublicHtmlFile(res, cleanHtml);
+      }
+
+      // Dynamic SSR fallback for CMS-published packages & blogs (essential on read-only serverless deploys)
+      const pkgMatch = decodedPath.match(/^\/(trek|tour)\/([a-z0-9-]+)\/?$/);
+      if (pkgMatch) {
+        const rendered = await renderPublishedPackageHtmlBySlug(pkgMatch[2], pkgMatch[1]);
+        if (rendered && rendered.html) {
+          return await sendPublicHtmlString(res, rendered.html);
+        }
+      }
+
+      const blogMatch = decodedPath.match(/^\/blog\/([a-z0-9-]+)\/?$/);
+      if (blogMatch) {
+        const rendered = await renderPublishedBlogHtmlBySlug(blogMatch[1]);
+        if (rendered && rendered.html) {
+          return await sendPublicHtmlString(res, rendered.html);
+        }
       }
 
       return next();

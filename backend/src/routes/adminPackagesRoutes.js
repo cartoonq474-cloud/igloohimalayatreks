@@ -15,7 +15,12 @@ const { requireAuth, requirePermission } = require('../middleware/auth');
 const { requireCsrf } = require('../middleware/csrf');
 const { recordAuditLog } = require('../services/auditService');
 const { sanitizeRichHtml } = require('../utils/sanitize');
-const { publishPackageToStatic, rebuildSitemapXml } = require('../services/publishService');
+const { publishPackageToStatic, rebuildSitemapXml, removeStaticDirSafe } = require('../services/publishService');
+const {
+  BASELINE_PACKAGE_CATEGORIES,
+  resolveCategoryListingMeta,
+  removePackageFromListingPages
+} = require('../services/packageCatalogSync');
 
 const router = express.Router();
 router.use(requireAuth);
@@ -65,16 +70,16 @@ const galleryItemSchema = z.object({
   sortOrder: z.number().int().nonnegative().optional().default(0)
 });
 
-const packagePayloadSchema = z.object({
+const packageBaseSchema = z.object({
   slug: z.string().trim().min(1, 'Slug is required').max(180).regex(/^[a-z0-9-]+$/, 'Slug can only contain lowercase letters, numbers, and hyphens'),
   trekKey: z.string().trim().min(1, 'Trek Key is required').max(120).regex(/^[a-z0-9_-]+$/, 'Trek Key can only contain lowercase letters, numbers, hyphens, and underscores'),
-  type: z.enum(['TREK', 'TOUR', 'PEAK_CLIMB']).optional().default('TREK'),
+  type: z.enum(['TREK', 'TOUR', 'PEAK_CLIMB']).optional(),
   title: z.string().trim().min(1, 'Title is required').max(255),
   subtitle: z.string().trim().max(255).optional().nullable(),
   durationDays: z.number().int().min(1, 'Duration must be at least 1 day').max(365, 'Duration cannot exceed 365 days'),
   maxAltitudeM: z.number().int().min(0, 'Max altitude cannot be negative').max(9000, 'Max altitude cannot exceed 9000m').optional().nullable(),
   maxAltitudeFt: z.number().int().min(0).max(30000).optional().nullable(),
-  difficulty: z.enum(['EASY', 'MODERATE', 'CHALLENGING', 'STRENUOUS']).optional().default('MODERATE'),
+  difficulty: z.enum(['EASY', 'MODERATE', 'CHALLENGING', 'STRENUOUS']).optional(),
   startingPriceUsd: z.number().nonnegative('Starting price cannot be negative').max(99999999.99, 'Starting price exceeds maximum limit'),
   discountPriceUsd: z.number().nonnegative().max(99999999.99).optional().nullable(),
   bestSeasonsJson: z.array(z.string()).optional().nullable(),
@@ -95,9 +100,9 @@ const packagePayloadSchema = z.object({
   categoryId: z.number().int().positive().optional().nullable(),
   routeMapMediaId: z.number().int().positive().optional().nullable(),
   routeMapUrl: z.string().trim().max(1000).optional().nullable(),
-  isFeatured: z.boolean().optional().default(false),
-  sortOrder: z.number().int().optional().default(0),
-  status: z.enum(['DRAFT', 'REVIEW', 'PUBLISHED', 'ARCHIVED']).optional().default('DRAFT'),
+  isFeatured: z.boolean().optional(),
+  sortOrder: z.number().int().optional(),
+  status: z.enum(['DRAFT', 'REVIEW', 'PUBLISHED', 'ARCHIVED']).optional(),
   seo: z.object({
     metaTitle: z.string().trim().max(255).optional(),
     metaDescription: z.string().trim().max(500).optional().nullable(),
@@ -110,7 +115,15 @@ const packagePayloadSchema = z.object({
   recommendedPackageIds: z.array(z.number().int().positive()).optional()
 });
 
-const updatePackageSchema = packagePayloadSchema.partial();
+const packagePayloadSchema = packageBaseSchema.extend({
+  type: z.enum(['TREK', 'TOUR', 'PEAK_CLIMB']).optional().default('TREK'),
+  difficulty: z.enum(['EASY', 'MODERATE', 'CHALLENGING', 'STRENUOUS']).optional().default('MODERATE'),
+  isFeatured: z.boolean().optional().default(false),
+  sortOrder: z.number().int().optional().default(0),
+  status: z.enum(['DRAFT', 'REVIEW', 'PUBLISHED', 'ARCHIVED']).optional().default('DRAFT')
+});
+
+const updatePackageSchema = packageBaseSchema.partial();
 
 const TX_OPTIONS = { maxWait: 10000, timeout: 30000 };
 
@@ -265,11 +278,27 @@ async function resolveGalleryRows(galleries, mediaMap) {
   return rows;
 }
 
+let baselineCategoriesEnsured = false;
+async function ensureBaselineCategories() {
+  if (baselineCategoriesEnsured) return;
+  const existing = await prisma.packageCategory.findMany({ select: { slug: true } });
+  const existingSlugs = new Set(existing.map((c) => c.slug));
+  const missing = BASELINE_PACKAGE_CATEGORIES.filter((c) => !existingSlugs.has(c.slug));
+  if (missing.length > 0) {
+    await prisma.packageCategory.createMany({
+      data: missing.map((c) => ({ slug: c.slug, name: c.name, sortOrder: c.sortOrder })),
+      skipDuplicates: true
+    });
+  }
+  baselineCategoriesEnsured = true;
+}
+
 router.get(
   '/options',
   requirePermission('packages:read'),
   asyncHandler(async (_req, res) => {
-    const [destinations, categories, allPackages] = await Promise.all([
+    await ensureBaselineCategories();
+    const [destinations, rawCategories, allPackages] = await Promise.all([
       prisma.destination.findMany({ orderBy: { displayOrder: 'asc' }, select: { id: true, name: true, slug: true } }),
       prisma.packageCategory.findMany({ orderBy: { sortOrder: 'asc' }, select: { id: true, name: true, slug: true } }),
       prisma.package.findMany({
@@ -292,6 +321,14 @@ router.get(
         }
       })
     ]);
+    const categories = rawCategories.map((c) => {
+      const meta = resolveCategoryListingMeta(c);
+      return {
+        ...c,
+        listingPage: meta ? meta.listingPage : 'trekking',
+        filterCategory: meta ? meta.filterCategory : null
+      };
+    });
     return sendSuccess(res, { destinations, categories, packages: allPackages });
   })
 );
@@ -581,17 +618,23 @@ router.post(
 
     let publishedRoute = null;
     let publishWarning = null;
+    let staticSynced = false;
+    let listingPage = null;
     if (created.status === 'PUBLISHED' && req.currentUser.hasPermission('packages:publish')) {
       try {
         const pub = await publishPackageToStatic(created.id);
         publishedRoute = pub.route;
-        await rebuildSitemapXml().catch(() => {});
+        listingPage = pub.listingPage || null;
+        staticSynced = pub.staticSynced !== false;
+        if (staticSynced) {
+          await rebuildSitemapXml().catch(() => {});
+        }
       } catch (err) {
         publishWarning = err.message;
       }
     }
 
-    return sendSuccess(res, { package: created, publishedRoute, publishWarning }, 201);
+    return sendSuccess(res, { package: created, publishedRoute, listingPage, publishWarning, staticSynced }, 201);
   })
 );
 
@@ -685,16 +728,35 @@ router.patch(
 
     let publishedRoute = null;
     let publishWarning = null;
+    let staticSynced = false;
+    let listingPage = null;
     if (updated.status === 'PUBLISHED' && req.currentUser.hasPermission('packages:publish')) {
       try {
-        const pub = await publishPackageToStatic(updated.id);
+        if (existing.slug !== updated.slug || existing.type !== updated.type) {
+          const oldFolder = existing.type === 'TOUR' ? 'tour' : 'trek';
+          removeStaticDirSafe(path.join(ROOT_DIR, oldFolder, existing.slug));
+        }
+        const pub = await publishPackageToStatic(updated.id, {
+          previousSlug: existing.slug !== updated.slug ? existing.slug : null
+        });
         publishedRoute = pub.route;
+        listingPage = pub.listingPage || null;
+        staticSynced = pub.staticSynced !== false;
+        if (staticSynced) {
+          await rebuildSitemapXml().catch(() => {});
+        }
       } catch (err) {
         publishWarning = err.message;
       }
+    } else if (existing.status === 'PUBLISHED' && updated.status !== 'PUBLISHED') {
+      removePackageFromListingPages(existing.slug);
+      if (updated.slug !== existing.slug) {
+        removePackageFromListingPages(updated.slug);
+      }
+      await rebuildSitemapXml().catch(() => {});
     }
 
-    return sendSuccess(res, { package: updated, publishedRoute, publishWarning });
+    return sendSuccess(res, { package: updated, publishedRoute, listingPage, publishWarning, staticSynced });
   })
 );
 
@@ -728,13 +790,26 @@ router.post(
     });
 
     let publishedRoute = null;
+    let staticSynced = false;
+    let listingPage = null;
     if (nextStatus === 'PUBLISHED') {
       const pub = await publishPackageToStatic(updated.id).catch(() => null);
-      if (pub) publishedRoute = pub.route;
-      await rebuildSitemapXml().catch(() => {});
+      if (pub) {
+        publishedRoute = pub.route;
+        listingPage = pub.listingPage || null;
+        staticSynced = pub.staticSynced !== false;
+      }
+      if (staticSynced) {
+        await rebuildSitemapXml().catch(() => {});
+      }
+    } else {
+      const rem = removePackageFromListingPages(updated.slug);
+      if (rem.removedFiles > 0) {
+        await rebuildSitemapXml().catch(() => {});
+      }
     }
 
-    return sendSuccess(res, { package: updated, publishedRoute });
+    return sendSuccess(res, { package: updated, publishedRoute, listingPage, staticSynced });
   })
 );
 
@@ -753,10 +828,11 @@ router.delete(
 
     const folder = existing.type === 'TOUR' ? 'tour' : 'trek';
     const targetDir = path.join(ROOT_DIR, folder, existing.slug);
-    if (fs.existsSync(targetDir)) {
-      fs.rmSync(targetDir, { recursive: true, force: true });
+    const removedDir = removeStaticDirSafe(targetDir);
+    const removedCards = removePackageFromListingPages(existing.slug);
+    if (removedDir || removedCards.removedFiles > 0) {
+      await rebuildSitemapXml().catch(() => {});
     }
-    await rebuildSitemapXml().catch(() => {});
 
     await recordAuditLog({
       userId: req.currentUser.id,

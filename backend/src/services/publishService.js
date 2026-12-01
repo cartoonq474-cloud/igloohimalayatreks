@@ -24,11 +24,51 @@ const { syncPrivacyPageDom } = require('./privacyPageSync');
 const { syncReviewsPageDom } = require('./reviewsPageSync');
 const { syncTermsPageDom } = require('./termsPageSync');
 const { syncDestinationHtml } = require('./destinationPageSyncService');
+const { syncPackageListingPagesForPackage } = require('./packageCatalogSync');
 const { AppError } = require('../utils/http');
+const env = require('../config/env');
 
 const ROOT_DIR = path.resolve(__dirname, '..', '..', '..');
 const BASE_URL = 'https://www.igloohimalayatreks.com';
 const FAQ_ENUM_ORDER = ['GENERAL', 'GEAR', 'HEALTH', 'BOOKING'];
+const READ_ONLY_FS_CODES = new Set(['EROFS', 'EACCES', 'EPERM', 'ENOENT']);
+
+function isReadOnlyFsError(err) {
+  return Boolean(err && READ_ONLY_FS_CODES.has(err.code));
+}
+
+function writeStaticFileSafe(targetFile, content, targetDir = null) {
+  if (env.isVercel) {
+    return { staticSynced: false, readOnlyFs: true };
+  }
+  try {
+    if (targetDir && !fs.existsSync(targetDir)) {
+      fs.mkdirSync(targetDir, { recursive: true });
+    }
+    fs.writeFileSync(targetFile, content, 'utf8');
+    return { staticSynced: true, readOnlyFs: false };
+  } catch (err) {
+    if (isReadOnlyFsError(err)) {
+      return { staticSynced: false, readOnlyFs: true };
+    }
+    throw err;
+  }
+}
+
+function removeStaticDirSafe(targetDir) {
+  if (env.isVercel || !targetDir || !fs.existsSync(targetDir)) {
+    return false;
+  }
+  try {
+    fs.rmSync(targetDir, { recursive: true, force: true });
+    return true;
+  } catch (err) {
+    if (isReadOnlyFsError(err)) {
+      return false;
+    }
+    throw err;
+  }
+}
 
 function escapeHtml(str) {
   if (str === null || str === undefined) return '';
@@ -849,18 +889,39 @@ function syncExistingPackageDom(rawHtml, pkg) {
   return $.html();
 }
 
-async function publishBlogPostToStatic(blogId) {
-  const post = await prisma.blogPost.findUnique({
-    where: { id: blogId },
-    include: {
-      category: true,
-      author: { include: { avatarMedia: true } },
-      heroMedia: true,
-      seo: true
-    }
-  });
-  if (!post) throw new AppError(404, 'BLOG_NOT_FOUND', 'Blog post not found.');
+const BLOG_FULL_INCLUDE = {
+  category: true,
+  author: { include: { avatarMedia: true } },
+  heroMedia: true,
+  seo: true
+};
 
+const PACKAGE_FULL_INCLUDE = {
+  seo: true,
+  destination: true,
+  category: true,
+  routeMapMedia: true,
+  itineraryDays: { orderBy: { dayNumber: 'asc' } },
+  faqs: { orderBy: { sortOrder: 'asc' } },
+  galleries: { orderBy: { sortOrder: 'asc' }, include: { media: true } },
+  recommendations: {
+    orderBy: { sortOrder: 'asc' },
+    include: {
+      recommendedPackage: {
+        select: {
+          slug: true,
+          type: true,
+          title: true,
+          durationDays: true,
+          heroSummary: true,
+          galleries: { orderBy: { sortOrder: 'asc' }, include: { media: true }, take: 1 }
+        }
+      }
+    }
+  }
+};
+
+async function buildBlogHtml(post) {
   const allPublished = await prisma.blogPost.findMany({
     where: { status: 'PUBLISHED' },
     orderBy: { publishedAt: 'desc' },
@@ -901,7 +962,17 @@ async function publishBlogPostToStatic(blogId) {
   };
 
   const renderBlogArticle = getRenderBlogArticle();
-  const html = renderBlogArticle(articleObj, '../../', prevPost, nextPost);
+  return renderBlogArticle(articleObj, '../../', prevPost, nextPost);
+}
+
+async function publishBlogPostToStatic(blogId) {
+  const post = await prisma.blogPost.findUnique({
+    where: { id: blogId },
+    include: BLOG_FULL_INCLUDE
+  });
+  if (!post) throw new AppError(404, 'BLOG_NOT_FOUND', 'Blog post not found.');
+
+  const html = await buildBlogHtml(post);
   const validation = validateBlogHtml(html);
   if (!validation.valid) {
     const detailText = validation.errors.length ? ` (${validation.errors.join('; ')})` : '';
@@ -909,50 +980,29 @@ async function publishBlogPostToStatic(blogId) {
   }
 
   const targetDir = path.join(ROOT_DIR, 'blog', post.slug);
-  if (!fs.existsSync(targetDir)) fs.mkdirSync(targetDir, { recursive: true });
   const targetFile = path.join(targetDir, 'index.html');
-  fs.writeFileSync(targetFile, html, 'utf8');
+  const writeStatus = writeStaticFileSafe(targetFile, html, targetDir);
 
   return {
     slug: post.slug,
     route: `/blog/${post.slug}/`,
     filePath: targetFile,
+    ...writeStatus,
     validation
   };
 }
 
-async function publishPackageToStatic(packageId) {
-  const pkg = await prisma.package.findUnique({
-    where: { id: packageId },
-    include: {
-      seo: true,
-      destination: true,
-      routeMapMedia: true,
-      itineraryDays: { orderBy: { dayNumber: 'asc' } },
-      faqs: { orderBy: { sortOrder: 'asc' } },
-      galleries: { orderBy: { sortOrder: 'asc' }, include: { media: true } },
-      recommendations: {
-        orderBy: { sortOrder: 'asc' },
-        include: {
-          recommendedPackage: {
-            select: {
-              slug: true,
-              type: true,
-              title: true,
-              durationDays: true,
-              heroSummary: true,
-              galleries: { orderBy: { sortOrder: 'asc' }, include: { media: true }, take: 1 }
-            }
-          }
-        }
-      }
-    }
+async function renderPublishedBlogHtmlBySlug(slug) {
+  const post = await prisma.blogPost.findFirst({
+    where: { slug, status: 'PUBLISHED' },
+    include: BLOG_FULL_INCLUDE
   });
-  if (!pkg) throw new AppError(404, 'PACKAGE_NOT_FOUND', 'Package not found.');
+  if (!post) return null;
+  const html = await buildBlogHtml(post);
+  return { post, html };
+}
 
-  const siteSetting = await prisma.siteSetting.findUnique({ where: { id: 1 } });
-
-  // Always ensure at least 4 published packages are available for the "You Might Also Like" grid
+async function hydratePackageRecommendations(pkg) {
   const existingRecIds = new Set([
     pkg.id,
     ...(pkg.recommendations || []).map((r) => r.recommendedPackageId)
@@ -980,6 +1030,11 @@ async function publishPackageToStatic(packageId) {
       ...fallbackCandidates
     ].slice(0, 4);
   }
+}
+
+async function buildPackageHtml(pkg) {
+  const siteSetting = await prisma.siteSetting.findUnique({ where: { id: 1 } });
+  await hydratePackageRecommendations(pkg);
 
   const folder = pkg.type === 'TOUR' ? 'tour' : 'trek';
   const targetDir = path.join(ROOT_DIR, folder, pkg.slug);
@@ -1001,21 +1056,51 @@ async function publishPackageToStatic(packageId) {
     html = renderCanonicalPackageHtml(pkg, siteSetting);
   }
 
+  return { folder, targetDir, targetFile, html };
+}
+
+async function publishPackageToStatic(packageId, options = {}) {
+  const pkg = await prisma.package.findUnique({
+    where: { id: packageId },
+    include: PACKAGE_FULL_INCLUDE
+  });
+  if (!pkg) throw new AppError(404, 'PACKAGE_NOT_FOUND', 'Package not found.');
+
+  const { folder, targetDir, targetFile, html } = await buildPackageHtml(pkg);
+
   const validation = validateTrekHtml(html);
   if (!validation.valid) {
     const detailText = validation.errors.length ? ` (${validation.errors.join('; ')})` : '';
     throw new AppError(422, 'PUBLISH_VALIDATION_FAILED', `Package HTML failed template quality validation.${detailText}`, validation.errors);
   }
 
-  if (!fs.existsSync(targetDir)) fs.mkdirSync(targetDir, { recursive: true });
-  fs.writeFileSync(targetFile, html, 'utf8');
+  const writeStatus = writeStaticFileSafe(targetFile, html, targetDir);
+  const listingSync = syncPackageListingPagesForPackage(pkg, options.previousSlug || null);
 
   return {
     slug: pkg.slug,
     route: `/${folder}/${pkg.slug}/`,
     filePath: targetFile,
+    listingPage: listingSync.listingPage,
+    listingSyncedFiles: listingSync.syncedFiles,
+    ...writeStatus,
     validation
   };
+}
+
+async function renderPublishedPackageHtmlBySlug(slug, routeFolder = 'trek') {
+  const typeFilter = routeFolder === 'tour' ? 'TOUR' : { in: ['TREK', 'PEAK_CLIMB'] };
+  const pkg = await prisma.package.findFirst({
+    where: {
+      slug,
+      status: 'PUBLISHED',
+      type: typeFilter
+    },
+    include: PACKAGE_FULL_INCLUDE
+  });
+  if (!pkg) return null;
+  const { html } = await buildPackageHtml(pkg);
+  return { pkg, html };
 }
 
 async function publishDestinationToStatic(destinationId) {
@@ -1038,9 +1123,8 @@ async function publishDestinationToStatic(destinationId) {
     throw new AppError(422, 'PUBLISH_VALIDATION_FAILED', 'Destination HTML failed tag balance validation.', tagMismatches);
   }
 
-  if (!fs.existsSync(targetDir)) fs.mkdirSync(targetDir, { recursive: true });
-  fs.writeFileSync(targetFile, syncedHtml, 'utf8');
-  return { slug: dest.slug, route: `/${dest.slug}/`, filePath: targetFile };
+  const writeStatus = writeStaticFileSafe(targetFile, syncedHtml, targetDir);
+  return { slug: dest.slug, route: `/${dest.slug}/`, filePath: targetFile, ...writeStatus };
 }
 
 const PAGE_DOM_SYNCERS = {
@@ -1081,8 +1165,8 @@ async function publishPageToStatic(slug) {
     if (tagMismatches.length > 0) {
       throw new AppError(422, 'PUBLISH_VALIDATION_FAILED', `${syncSpec.label} HTML failed tag balance validation.`, tagMismatches);
     }
-    fs.writeFileSync(targetFile, synced, 'utf8');
-    return { slug: page.slug, route: resolvedRoute };
+    const writeStatus = writeStaticFileSafe(targetFile, synced);
+    return { slug: page.slug, route: resolvedRoute, ...writeStatus };
   }
 
   const $ = cheerio.load(rawHtml, { decodeEntities: false });
@@ -1093,8 +1177,8 @@ async function publishPageToStatic(slug) {
     $('h1').first().text(page.title);
   }
 
-  fs.writeFileSync(targetFile, $.html(), 'utf8');
-  return { slug: page.slug, route: slug === 'home' ? '/' : `/${slug}/` };
+  const writeStatus = writeStaticFileSafe(targetFile, $.html());
+  return { slug: page.slug, route: slug === 'home' ? '/' : `/${slug}/`, ...writeStatus };
 }
 
 async function rebuildSitemapXml() {
@@ -1140,8 +1224,8 @@ async function rebuildSitemapXml() {
   ].join('\n');
 
   const outPath = path.join(ROOT_DIR, 'sitemap.xml');
-  fs.writeFileSync(outPath, xml, 'utf8');
-  return { count: entries.size, filePath: outPath };
+  const writeStatus = writeStaticFileSafe(outPath, xml);
+  return { count: entries.size, filePath: outPath, ...writeStatus };
 }
 
 async function syncRedirectsFile() {
@@ -1158,14 +1242,18 @@ async function syncRedirectsFile() {
   ];
 
   const outPath = path.join(ROOT_DIR, '_redirects');
-  fs.writeFileSync(outPath, lines.join('\n'), 'utf8');
-  return { count: rules.length, filePath: outPath };
+  const writeStatus = writeStaticFileSafe(outPath, lines.join('\n'));
+  return { count: rules.length, filePath: outPath, ...writeStatus };
 }
 
 module.exports = {
+  isReadOnlyFsError,
+  removeStaticDirSafe,
   syncExistingPackageDom,
   publishBlogPostToStatic,
+  renderPublishedBlogHtmlBySlug,
   publishPackageToStatic,
+  renderPublishedPackageHtmlBySlug,
   publishDestinationToStatic,
   publishPageToStatic,
   rebuildSitemapXml,

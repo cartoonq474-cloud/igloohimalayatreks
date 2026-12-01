@@ -26,14 +26,8 @@ async function getLiveSettings() {
   }
 }
 
-/**
- * Applies live Website Settings (phone, WhatsApp, emails, office address, copyright)
- * onto served public HTML so Admin Website Settings changes take effect immediately.
- */
-async function sendPublicHtmlFile(res, filePath) {
-  let html = fs.readFileSync(filePath, 'utf8');
-  const s = await getLiveSettings();
-
+function applyLiveSettingsToHtml(rawHtml, s) {
+  let html = rawHtml;
   if (s) {
     if (s.phonePrimary) {
       const telDigits = s.phonePrimary.replace(/[^\d+]/g, '');
@@ -58,13 +52,31 @@ async function sendPublicHtmlFile(res, filePath) {
       html = html.replace(/©\s*2026\s*Igloo Himalaya Treks\.\s*All rights reserved\./g, s.copyrightText);
     }
   }
+  return html;
+}
 
+/**
+ * Applies live Website Settings onto raw HTML string and sends it with standard headers.
+ */
+async function sendPublicHtmlString(res, rawHtml) {
+  const s = await getLiveSettings();
+  const html = applyLiveSettingsToHtml(rawHtml, s);
   res.setHeader('Content-Type', 'text/html; charset=utf-8');
   res.setHeader('Cache-Control', 'no-cache');
   return res.status(200).send(html);
 }
 
+/**
+ * Applies live Website Settings (phone, WhatsApp, emails, office address, copyright)
+ * onto served public HTML so Admin Website Settings changes take effect immediately.
+ */
+async function sendPublicHtmlFile(res, filePath) {
+  const rawHtml = fs.readFileSync(filePath, 'utf8');
+  return sendPublicHtmlString(res, rawHtml);
+}
+
 module.exports = {
   invalidateSettingsCache,
-  sendPublicHtmlFile
+  sendPublicHtmlFile,
+  sendPublicHtmlString
 };

@@ -2057,14 +2057,27 @@ export function renderAltitudeChart(containerId, trekKey = "ebc") {
   const container = document.getElementById(containerId);
   if (!container) return;
 
+  const pageTrekKey = container.getAttribute('data-trek-key') || trekKey;
   const cmsAlt = (typeof window !== 'undefined' && window.__CMS_ALTITUDE_PROFILE__ && Array.isArray(window.__CMS_ALTITUDE_PROFILE__.points) && window.__CMS_ALTITUDE_PROFILE__.points.length > 0)
     ? window.__CMS_ALTITUDE_PROFILE__
     : null;
-  if (cmsAlt && !trekAltitudeProfiles[trekKey] && trekKey !== 'ebc') {
+  if (cmsAlt && pageTrekKey === trekKey && trekKey !== 'ebc') {
     trekAltitudeProfiles[trekKey] = cmsAlt;
   }
-  const data = trekAltitudeProfiles[trekKey] || cmsAlt || trekAltitudeProfiles["ebc"];
-  const points = data.points;
+  const data = (cmsAlt && pageTrekKey === trekKey && trekKey !== 'ebc')
+    ? cmsAlt
+    : (trekAltitudeProfiles[trekKey] || cmsAlt || trekAltitudeProfiles["ebc"]);
+  let points = Array.isArray(data.points) ? [...data.points] : [];
+  if (points.length === 1) {
+    const only = points[0];
+    const baseM = Number(only.altitudeM) || 1400;
+    const baseFt = only.altitudeFt || Math.round(baseM * 3.28084);
+    points = [
+      { day: 'Start', spot: 'Route Start', altitudeM: baseM, altitudeFt: baseFt },
+      only,
+      { day: 'Return', spot: 'Route Finish', altitudeM: baseM, altitudeFt: baseFt }
+    ];
+  }
   
   const unit = getCurrentUnit();
   const isFeet = unit === 'ft';

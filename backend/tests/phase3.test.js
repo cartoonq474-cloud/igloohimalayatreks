@@ -6,8 +6,14 @@ const { describe, it, before, after } = require('node:test');
 const assert = require('node:assert/strict');
 const request = require('supertest');
 
+const fs = require('fs');
+const path = require('path');
 const { createApp } = require('../src/app');
 const { prisma, pgPool } = require('../src/db/prisma');
+const { removeStaticDirSafe } = require('../src/services/publishService');
+const { removePackageFromListingPages } = require('../src/services/packageCatalogSync');
+
+const ROOT_DIR = path.resolve(__dirname, '..', '..');
 
 const app = createApp();
 
@@ -19,6 +25,14 @@ describe('Phase 3 CMS Content Modules: Packages, Destinations, Blogs, Pages, Rev
   let createdBlogId;
   let createdReviewId;
   let createdRedirectId;
+  const listingPaths = [
+    path.join(ROOT_DIR, 'nepal-trekking-packages', 'index.html'),
+    path.join(ROOT_DIR, 'nepal-trekking-packages.html'),
+    path.join(ROOT_DIR, 'nepal-tour-packages', 'index.html'),
+    path.join(ROOT_DIR, 'nepal-tour-packages.html'),
+    path.join(ROOT_DIR, 'sitemap.xml')
+  ];
+  const suiteSnapshots = new Map(listingPaths.map((f) => [f, fs.existsSync(f) ? fs.readFileSync(f, 'utf8') : null]));
 
   before(async () => {
     adminAgent = request.agent(app);
@@ -34,9 +48,21 @@ describe('Phase 3 CMS Content Modules: Packages, Destinations, Blogs, Pages, Rev
 
   after(async () => {
     if (createdReviewId) await prisma.review.deleteMany({ where: { id: createdReviewId } });
-    if (createdPackageId) await prisma.package.deleteMany({ where: { id: createdPackageId } });
-    if (createdBlogId) await prisma.blogPost.deleteMany({ where: { id: createdBlogId } });
+    if (createdPackageId) {
+      await prisma.package.deleteMany({ where: { id: createdPackageId } });
+      removeStaticDirSafe(path.join(ROOT_DIR, 'trek', `test-trek-${suffix}`));
+      removePackageFromListingPages(`test-trek-${suffix}`);
+    }
+    if (createdBlogId) {
+      await prisma.blogPost.deleteMany({ where: { id: createdBlogId } });
+      removeStaticDirSafe(path.join(ROOT_DIR, 'blog', `test-blog-${suffix}`));
+    }
     if (createdRedirectId) await prisma.redirectRule.deleteMany({ where: { id: createdRedirectId } });
+    for (const [filePath, orig] of suiteSnapshots.entries()) {
+      if (orig !== null && fs.existsSync(filePath) && fs.readFileSync(filePath, 'utf8') !== orig) {
+        fs.writeFileSync(filePath, orig, 'utf8');
+      }
+    }
     await prisma.$disconnect();
     await pgPool.end();
   });
@@ -232,5 +258,156 @@ describe('Phase 3 CMS Content Modules: Packages, Destinations, Blogs, Pages, Rev
     const p1001 = runErr({ code: 'P1001' });
     assert.equal(p1001.statusOut, 503);
     assert.equal(p1001.bodyOut.error.code, 'DATABASE_UNAVAILABLE');
+  });
+
+  it('publishes a Package in simulated Vercel read-only FS mode without ENOENT warning and serves it via SSR fallback', async () => {
+    const envConfig = require('../src/config/env');
+    const prevIsVercel = envConfig.isVercel;
+    envConfig.isVercel = true;
+    const vercelSlug = `vercel-ssr-trek-${suffix}`;
+    let vercelPkgId = null;
+
+    try {
+      const createRes = await adminAgent
+        .post('/api/v1/admin/packages')
+        .set('X-CSRF-Token', adminCsrf)
+        .send({
+          slug: vercelSlug,
+          trekKey: `vercel_ssr_${suffix}`,
+          type: 'TREK',
+          title: `Vercel SSR Ridge Trek ${suffix}`,
+          durationDays: 8,
+          maxAltitudeM: 4100,
+          startingPriceUsd: 890,
+          status: 'PUBLISHED',
+          highlightsJson: ['Serverless SSR fallback verified'],
+          itineraryDays: [
+            { dayNumber: 1, title: 'Arrival in Kathmandu', altitudeM: 1400, descriptionHtml: '<p>Airport transfer.</p>' }
+          ],
+          faqs: [{ category: 'GENERAL', question: 'Does SSR render this?', answerHtml: '<p>Yes, live from PostgreSQL.</p>', sortOrder: 0 }],
+          seo: { metaTitle: `Vercel SSR Ridge Trek ${suffix}`, metaDescription: 'Serverless SSR trek page rendered live from PostgreSQL without disk writes.' }
+        });
+
+      assert.equal(createRes.statusCode, 201);
+      vercelPkgId = createRes.body.data.package.id;
+      assert.equal(createRes.body.data.publishWarning, null);
+      assert.equal(createRes.body.data.staticSynced, false);
+      assert.equal(createRes.body.data.publishedRoute, `/trek/${vercelSlug}/`);
+
+      const renderRes = await adminAgent
+        .post(`/api/v1/admin/publish/package/${vercelPkgId}`)
+        .set('X-CSRF-Token', adminCsrf);
+      assert.equal(renderRes.statusCode, 200);
+      assert.equal(renderRes.body.data.readOnlyFs, true);
+      assert.equal(renderRes.body.data.staticSynced, false);
+
+      const ssrRes = await request(app).get(`/trek/${vercelSlug}`);
+      assert.equal(ssrRes.statusCode, 200);
+      assert.match(ssrRes.text, new RegExp(`Vercel SSR Ridge Trek ${suffix}`));
+    } finally {
+      envConfig.isVercel = prevIsVercel;
+      if (vercelPkgId) {
+        await prisma.package.deleteMany({ where: { id: vercelPkgId } });
+      }
+    }
+  });
+
+  it('routes newly created/updated packages onto /nepal-trekking-packages or /nepal-tour-packages by category', async () => {
+    const optRes = await adminAgent.get('/api/v1/admin/packages/options');
+    assert.equal(optRes.statusCode, 200);
+    const categories = optRes.body.data.categories || [];
+    const baseCampCat = categories.find((c) => c.slug === 'base-camp');
+    const culturalCat = categories.find((c) => c.slug === 'cultural-tours');
+    assert.ok(baseCampCat && baseCampCat.listingPage === 'trekking', 'Expected base-camp category to route to trekking');
+    assert.ok(culturalCat && culturalCat.listingPage === 'tour', 'Expected cultural-tours category to route to tour');
+
+    const catSlug = `cat-routing-pkg-${suffix}`;
+    let catPkgId = null;
+    const filesToRestore = [
+      path.join(ROOT_DIR, 'nepal-trekking-packages', 'index.html'),
+      path.join(ROOT_DIR, 'nepal-trekking-packages.html'),
+      path.join(ROOT_DIR, 'nepal-tour-packages', 'index.html'),
+      path.join(ROOT_DIR, 'nepal-tour-packages.html'),
+      path.join(ROOT_DIR, 'sitemap.xml')
+    ];
+    const snapshots = new Map(filesToRestore.map((f) => [f, fs.existsSync(f) ? fs.readFileSync(f, 'utf8') : null]));
+
+    try {
+      // 1. Create published package in a Trekking category
+      const createRes = await adminAgent
+        .post('/api/v1/admin/packages')
+        .set('X-CSRF-Token', adminCsrf)
+        .send({
+          slug: catSlug,
+          trekKey: `cat_routing_${suffix}`,
+          type: 'TREK',
+          categoryId: baseCampCat.id,
+          title: `Category Routing Package ${suffix}`,
+          durationDays: 10,
+          maxAltitudeM: 4300,
+          startingPriceUsd: 1150,
+          status: 'PUBLISHED',
+          heroSummary: 'Testing automatic card placement by package category.',
+          highlightsJson: ['Automatic catalog card sync'],
+          itineraryDays: [{ dayNumber: 1, title: 'Arrival', altitudeM: 1400, descriptionHtml: '<p>Welcome.</p>' }],
+          faqs: [{ category: 'GENERAL', question: 'Included?', answerHtml: '<p>Yes.</p>', sortOrder: 0 }],
+          seo: { metaTitle: `Category Routing Package ${suffix}`, metaDescription: 'Testing category routing on listing pages.' }
+        });
+
+      assert.equal(createRes.statusCode, 201);
+      catPkgId = createRes.body.data.package.id;
+      assert.equal(createRes.body.data.listingPage, 'trekking');
+
+      const trekHtml = fs.readFileSync(path.join(ROOT_DIR, 'nepal-trekking-packages', 'index.html'), 'utf8');
+      const tourHtml = fs.readFileSync(path.join(ROOT_DIR, 'nepal-tour-packages', 'index.html'), 'utf8');
+      assert.ok(trekHtml.includes(`data-slug="${catSlug}"`), 'Expected new trekking package card in nepal-trekking-packages/index.html');
+      assert.ok(!tourHtml.includes(`data-slug="${catSlug}"`), 'Did not expect trekking package card in nepal-tour-packages/index.html');
+
+      const pubTrekRes = await request(app).get('/api/v1/public/packages?listingPage=trekking');
+      assert.equal(pubTrekRes.statusCode, 200);
+      assert.ok(pubTrekRes.body.data.packages.some((p) => p.slug === catSlug && p.filterCategory === 'base-camp'));
+
+      // 2. Recategorize to a Tour category -> moves card from /nepal-trekking-packages to /nepal-tour-packages
+      const patchRes = await adminAgent
+        .patch(`/api/v1/admin/packages/${catPkgId}`)
+        .set('X-CSRF-Token', adminCsrf)
+        .send({
+          type: 'TOUR',
+          categoryId: culturalCat.id
+        });
+      assert.equal(patchRes.statusCode, 200);
+      assert.equal(patchRes.body.data.listingPage, 'tour');
+
+      const trekHtmlAfter = fs.readFileSync(path.join(ROOT_DIR, 'nepal-trekking-packages', 'index.html'), 'utf8');
+      const tourHtmlAfter = fs.readFileSync(path.join(ROOT_DIR, 'nepal-tour-packages', 'index.html'), 'utf8');
+      assert.ok(!trekHtmlAfter.includes(`data-slug="${catSlug}"`), 'Expected card removed from nepal-trekking-packages after category change');
+      assert.ok(tourHtmlAfter.includes(`data-slug="${catSlug}"`), 'Expected card added to nepal-tour-packages after category change');
+
+      const pubTourRes = await request(app).get('/api/v1/public/packages?listingPage=tour');
+      assert.equal(pubTourRes.statusCode, 200);
+      assert.ok(pubTourRes.body.data.packages.some((p) => p.slug === catSlug && p.filterCategory === 'cultural'));
+
+      // 3. Delete package -> removes card from tour listing page
+      const delRes = await adminAgent
+        .delete(`/api/v1/admin/packages/${catPkgId}`)
+        .set('X-CSRF-Token', adminCsrf);
+      assert.equal(delRes.statusCode, 200);
+      catPkgId = null;
+
+      const tourHtmlDeleted = fs.readFileSync(path.join(ROOT_DIR, 'nepal-tour-packages', 'index.html'), 'utf8');
+      assert.ok(!tourHtmlDeleted.includes(`data-slug="${catSlug}"`), 'Expected card removed after delete');
+    } finally {
+      if (catPkgId) {
+        await prisma.package.deleteMany({ where: { id: catPkgId } });
+      }
+      removeStaticDirSafe(path.join(ROOT_DIR, 'trek', catSlug));
+      removeStaticDirSafe(path.join(ROOT_DIR, 'tour', catSlug));
+      removePackageFromListingPages(catSlug);
+      for (const [filePath, orig] of snapshots.entries()) {
+        if (orig !== null && fs.existsSync(filePath) && fs.readFileSync(filePath, 'utf8') !== orig) {
+          fs.writeFileSync(filePath, orig, 'utf8');
+        }
+      }
+    }
   });
 });

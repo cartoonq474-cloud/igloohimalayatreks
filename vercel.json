@@ -36,7 +36,7 @@
   ],
   "functions": {
     "api/index.js": {
-      "includeFiles": "{backend/**,components/**,data/**}"
+      "includeFiles": "{backend/**,components/**,data/**,scripts/menu_generators.js,trek/everest-base-camp-trek/index.html,blog/everest-base-camp-vs-annapurna-circuit/index.html}"
     }
   },
   "rewrites": [
@@ -46,6 +46,18 @@
     },
     {
       "source": "/backend/(.*)",
+      "destination": "/api/index"
+    },
+    {
+      "source": "/trek/:slug([a-z0-9-]+)",
+      "destination": "/api/index"
+    },
+    {
+      "source": "/tour/:slug([a-z0-9-]+)",
+      "destination": "/api/index"
+    },
+    {
+      "source": "/blog/:slug([a-z0-9-]+)",
       "destination": "/api/index"
     }
   ]

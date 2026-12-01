@@ -752,7 +752,10 @@ export async function renderBlogsModule(container, { hasPerm }) {
         b.textContent = 'Publishing...';
         try {
           const res = await apiRequest(`/admin/publish/blog/${b.getAttribute('data-id')}`, { method: 'POST' });
-          showToast(`Published ${res.route} successfully`, 'success', { href: res.route, label: 'View Page ↗' });
+          const msg = res.readOnlyFs
+            ? `HTML validated for ${res.route} (serverless mode: new posts render live from DB; run "npm run cms:start" locally to sync static HTML)`
+            : `Published ${res.route} successfully`;
+          showToast(msg, 'success', { href: res.route, label: 'View Page ↗' });
         } catch (err) {
           showToast(err.message, 'error');
         } finally {

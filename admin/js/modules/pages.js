@@ -212,7 +212,10 @@ export async function renderPagesModule(container, { hasPerm }) {
           b.textContent = 'Rendering...';
           try {
             const res = await apiRequest(`/admin/publish/page/${encodeURIComponent(slug)}`, { method: 'POST' });
-            showToast(res.message || `Rendered static HTML for /${slug}`, 'success');
+            const msg = res.readOnlyFs
+              ? `Validated /${slug} in database (run "npm run cms:start" locally to sync static HTML)`
+              : (res.message || `Rendered static HTML for /${slug}`);
+            showToast(msg, 'success');
           } catch (err) {
             showToast(err.message || 'Render HTML failed', 'error');
           } finally {

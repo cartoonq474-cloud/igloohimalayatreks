@@ -8,6 +8,7 @@ const { prisma } = require('../db/prisma');
 const env = require('../config/env');
 const { AppError, asyncHandler, sendSuccess } = require('../utils/http');
 const { validate } = require('../middleware/validate');
+const { resolvePackageListingPlacement } = require('../services/packageCatalogSync');
 
 const router = express.Router();
 
@@ -28,12 +29,18 @@ const reviewSubmitLimiter = rateLimit({
 router.get(
   '/packages',
   asyncHandler(async (req, res) => {
-    const where = { status: 'PUBLISHED' };
+    const where = {
+      status: 'PUBLISHED',
+      NOT: { title: { startsWith: 'Redirecting to' } }
+    };
     if (req.query.region) {
       where.destination = { regionKey: String(req.query.region) };
     }
     if (req.query.type) {
       where.type = String(req.query.type).toUpperCase();
+    }
+    if (req.query.category) {
+      where.category = { slug: String(req.query.category).toLowerCase() };
     }
     if (req.query.q) {
       where.OR = [
@@ -42,9 +49,9 @@ router.get(
       ];
     }
 
-    const packages = await prisma.package.findMany({
+    const rawPackages = await prisma.package.findMany({
       where,
-      orderBy: [{ isFeatured: 'desc' }, { sortOrder: 'asc' }, { title: 'asc' }],
+      orderBy: [{ isFeatured: 'desc' }, { sortOrder: 'asc' }, { updatedAt: 'desc' }, { title: 'asc' }],
       select: {
         id: true,
         slug: true,
@@ -58,14 +65,30 @@ router.get(
         bestSeasonsJson: true,
         tagsJson: true,
         heroSummary: true,
+        categoryId: true,
+        category: { select: { id: true, slug: true, name: true } },
         destination: { select: { slug: true, name: true, regionKey: true } },
         galleries: {
-          where: { slot: 'HERO_MAIN' },
-          take: 1,
-          select: { media: { select: { secureUrl: true, altText: true } } }
+          orderBy: { sortOrder: 'asc' },
+          take: 2,
+          select: {
+            slot: true,
+            media: { select: { legacyLocalPath: true, secureUrl: true, altText: true } }
+          }
         }
       }
     });
+
+    const requestedListingPage = req.query.listingPage ? String(req.query.listingPage).toLowerCase() : null;
+    const packages = rawPackages
+      .map((pkg) => {
+        const placement = resolvePackageListingPlacement(pkg);
+        return {
+          ...pkg,
+          ...placement
+        };
+      })
+      .filter((pkg) => !requestedListingPage || pkg.listingPage === requestedListingPage);
 
     return sendSuccess(res, { packages });
   })

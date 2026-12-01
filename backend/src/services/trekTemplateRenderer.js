@@ -421,9 +421,27 @@ function buildDefaultDetailTopics(pkg) {
   ];
 }
 
+function parseAltitudeMetersFromString(val) {
+  const num = parseInt(String(val || '').replace(/,/g, ''), 10);
+  return Number.isFinite(num) && num > 0 ? num : null;
+}
+
 function buildAltitudeRuntimeData(pkg, itineraryDays) {
   const altObj = (pkg.altitudeProfileJson && typeof pkg.altitudeProfileJson === 'object') ? pkg.altitudeProfileJson : {};
   let points = Array.isArray(altObj.points) ? altObj.points.filter((p) => p && Number.isFinite(Number(p.altitudeM))) : [];
+  if (points.length === 0 && Array.isArray(altObj.overnightTable) && altObj.overnightTable.length > 0) {
+    points = altObj.overnightTable
+      .map((r, idx) => {
+        const m = parseAltitudeMetersFromString(r.altitude);
+        return m ? {
+          day: r.day || `Day ${idx + 1}`,
+          spot: String(r.stop || 'Camp').slice(0, 28),
+          altitudeM: m,
+          altitudeFt: Math.round(m * 3.28084)
+        } : null;
+      })
+      .filter(Boolean);
+  }
   if (points.length === 0 && itineraryDays.length > 0) {
     points = itineraryDays.map((d) => ({
       day: `Day ${d.dayNumber}`,
@@ -432,12 +450,36 @@ function buildAltitudeRuntimeData(pkg, itineraryDays) {
       altitudeFt: Math.round((d.altitudeM || 1400) * 3.28084)
     }));
   }
+  if (points.length === 1) {
+    const only = points[0];
+    const peakM = Math.max(Number(pkg.maxAltitudeM || 0), Number(only.altitudeM) || 1400);
+    const totalDays = Math.max(1, Number(pkg.durationDays) || 1);
+    const startM = Number(only.altitudeM) || 1400;
+    const midDayLabel = totalDays > 2 ? `Day ${Math.ceil(totalDays / 2)}` : (totalDays === 2 ? 'Day 2' : 'High Point');
+    const endDayLabel = totalDays > 1 ? `Day ${totalDays}` : 'Finish';
+    points = [
+      only,
+      {
+        day: midDayLabel,
+        spot: peakM > startM ? `${cleanDayTitle(pkg.title).slice(0, 20)} High Point` : 'Route Highlight',
+        altitudeM: peakM,
+        altitudeFt: Math.round(peakM * 3.28084)
+      },
+      {
+        day: endDayLabel,
+        spot: 'Return / Departure',
+        altitudeM: startM,
+        altitudeFt: Math.round(startM * 3.28084)
+      }
+    ];
+  }
   if (points.length === 0) {
     const maxM = pkg.maxAltitudeM || 2500;
+    const totalDays = Math.max(1, Number(pkg.durationDays) || 3);
     points = [
-      { day: 'Start', spot: 'Kathmandu', altitudeM: 1400, altitudeFt: 4593 },
-      { day: 'High Point', spot: pkg.title.slice(0, 24), altitudeM: maxM, altitudeFt: Math.round(maxM * 3.28084) },
-      { day: 'Return', spot: 'Kathmandu', altitudeM: 1400, altitudeFt: 4593 }
+      { day: 'Day 1', spot: 'Arrival', altitudeM: Math.min(1400, maxM), altitudeFt: Math.round(Math.min(1400, maxM) * 3.28084) },
+      { day: totalDays > 2 ? `Day ${Math.ceil(totalDays / 2)}` : 'High Point', spot: cleanDayTitle(pkg.title).slice(0, 24), altitudeM: maxM, altitudeFt: Math.round(maxM * 3.28084) },
+      { day: totalDays > 1 ? `Day ${totalDays}` : 'Return', spot: 'Departure', altitudeM: Math.min(1400, maxM), altitudeFt: Math.round(Math.min(1400, maxM) * 3.28084) }
     ];
   }
   return {
@@ -677,15 +719,22 @@ function renderCanonicalPackageHtml(pkg, siteSetting) {
     : buildDefaultDetailTopics(pkg);
 
   const altObj = (pkg.altitudeProfileJson && typeof pkg.altitudeProfileJson === 'object') ? pkg.altitudeProfileJson : {};
-  const overnightTable = Array.isArray(altObj.overnightTable) && altObj.overnightTable.length > 0
+  let overnightTable = Array.isArray(altObj.overnightTable) && altObj.overnightTable.length > 0
     ? altObj.overnightTable
-    : (itineraryDays.length > 0
+    : (itineraryDays.length >= 2
       ? itineraryDays.map((d) => ({ day: `Day ${d.dayNumber}`, stop: cleanDayTitle(d.title), altitude: d.altitudeM ? `${d.altitudeM.toLocaleString()} m` : '1,400 m' }))
-      : [
-          { day: '1', stop: 'Kathmandu Arrival', altitude: '1,400 m' },
-          { day: `${Math.max(2, Math.floor((pkg.durationDays || 5) / 2))}`, stop: `${pkg.title} High Point`, altitude: pkg.maxAltitudeM ? `${pkg.maxAltitudeM.toLocaleString()} m` : '2,500 m' },
-          { day: `${pkg.durationDays || 2}`, stop: 'Kathmandu Departure', altitude: '1,400 m' }
-        ]);
+      : []);
+  if (overnightTable.length === 0) {
+    const day1 = itineraryDays[0];
+    const baseAlt = (day1 && day1.altitudeM) ? day1.altitudeM : Math.min(1400, Number(pkg.maxAltitudeM || 1400));
+    const peakAlt = Math.max(baseAlt, Number(pkg.maxAltitudeM || 2500));
+    const totalDays = Math.max(1, Number(pkg.durationDays) || 3);
+    overnightTable = [
+      { day: 'Day 1', stop: day1 ? cleanDayTitle(day1.title) : 'Arrival & Briefing', altitude: `${baseAlt.toLocaleString()} m` },
+      { day: totalDays > 2 ? `Day ${Math.ceil(totalDays / 2)}` : 'High Point', stop: `${pkg.title} High Point`, altitude: `${peakAlt.toLocaleString()} m` },
+      { day: totalDays > 1 ? `Day ${totalDays}` : 'Return', stop: 'Return / Departure', altitude: `${baseAlt.toLocaleString()} m` }
+    ];
+  }
   const higherPlaces = Array.isArray(altObj.higherPlaces) && altObj.higherPlaces.length > 0
     ? altObj.higherPlaces
     : [

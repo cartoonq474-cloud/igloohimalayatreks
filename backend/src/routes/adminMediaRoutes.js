@@ -340,7 +340,7 @@ router.post(
       fs.mkdirSync(targetDir, { recursive: true });
       fs.writeFileSync(targetFile, buffer);
     } catch (fsErr) {
-      if (fsErr && (fsErr.code === 'EROFS' || fsErr.code === 'EACCES' || fsErr.code === 'EPERM')) {
+      if (fsErr && (fsErr.code === 'EROFS' || fsErr.code === 'EACCES' || fsErr.code === 'EPERM' || fsErr.code === 'ENOENT')) {
         return next(
           new AppError(
             503,

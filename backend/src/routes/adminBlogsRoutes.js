@@ -15,7 +15,7 @@ const { requireAuth, requirePermission } = require('../middleware/auth');
 const { requireCsrf } = require('../middleware/csrf');
 const { recordAuditLog } = require('../services/auditService');
 const { sanitizeRichHtml } = require('../utils/sanitize');
-const { publishBlogPostToStatic, rebuildSitemapXml } = require('../services/publishService');
+const { publishBlogPostToStatic, rebuildSitemapXml, removeStaticDirSafe } = require('../services/publishService');
 
 const router = express.Router();
 router.use(requireAuth);
@@ -435,10 +435,9 @@ router.delete(
     await prisma.blogPost.delete({ where: { id: existing.id } });
 
     const targetDir = path.join(ROOT_DIR, 'blog', existing.slug);
-    if (fs.existsSync(targetDir)) {
-      fs.rmSync(targetDir, { recursive: true, force: true });
+    if (removeStaticDirSafe(targetDir)) {
+      await rebuildSitemapXml().catch(() => {});
     }
-    await rebuildSitemapXml().catch(() => {});
 
     await recordAuditLog({
       userId: req.currentUser.id,

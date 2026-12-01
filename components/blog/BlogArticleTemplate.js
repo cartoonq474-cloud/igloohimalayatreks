@@ -3,7 +3,12 @@ const path = require('path');
 
 const ROOT = path.resolve(__dirname, '..', '..');
 const CANONICAL_PATH = path.join(ROOT, 'blog', 'everest-base-camp-vs-annapurna-circuit', 'index.html');
-const canonicalHtml = fs.readFileSync(CANONICAL_PATH, 'utf8');
+let canonicalHtml = '';
+try {
+  canonicalHtml = fs.readFileSync(CANONICAL_PATH, 'utf8');
+} catch (_err) {
+  canonicalHtml = '';
+}
 
 let blogSlugsSet = null;
 function getBlogSlugsSet() {

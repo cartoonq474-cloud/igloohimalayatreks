@@ -230,4 +230,104 @@ describe('Phase 4 Publishing Engine & AGENTS.md Quality Validator', () => {
     assert.ok(html.includes('class="faq-layout-container"'), 'Expected categorized FAQ section');
     assert.ok(html.includes('"@type": "FAQPage"'), 'Expected FAQPage JSON-LD schema');
   });
+
+  it('treats ENOENT, EROFS, EACCES, and EPERM as read-only filesystem errors', () => {
+    const { isReadOnlyFsError } = require('../src/services/publishService');
+    for (const code of ['ENOENT', 'EROFS', 'EACCES', 'EPERM']) {
+      assert.equal(isReadOnlyFsError({ code }), true, `Expected ${code} to be treated as read-only FS error`);
+    }
+    assert.equal(isReadOnlyFsError({ code: 'EINVAL' }), false);
+    assert.equal(isReadOnlyFsError(null), false);
+  });
+
+  it('resolves package listing placement by category and upserts/removes cards cleanly without tag mismatches', () => {
+    const {
+      resolvePackageListingPlacement,
+      upsertPackageCardInHtml,
+      removePackageCardFromHtml
+    } = require('../src/services/packageCatalogSync');
+
+    const trekPlacement = resolvePackageListingPlacement({
+      id: 9001,
+      slug: 'new-alpine-luxury-trek',
+      type: 'TREK',
+      title: 'New Alpine Luxury Trek',
+      durationDays: 11,
+      maxAltitudeM: 4200,
+      difficulty: 'MODERATE',
+      startingPriceUsd: 1650,
+      category: { slug: 'luxury-treks', name: 'Luxury Lodge & Heli Return Treks' },
+      destination: { regionKey: 'everest', name: 'Everest Region' }
+    });
+    assert.equal(trekPlacement.listingPage, 'trekking');
+    assert.equal(trekPlacement.filterCategory, 'luxury-heli');
+    assert.equal(trekPlacement.regionKey, 'everest');
+
+    const tourPlacement = resolvePackageListingPlacement({
+      id: 9002,
+      slug: 'pokhara-helicopter-tour',
+      type: 'TREK', // even if type was left as TREK, tour category routes it to /nepal-tour-packages
+      title: 'Pokhara Helicopter Tour',
+      durationDays: 1,
+      difficulty: 'EASY',
+      startingPriceUsd: 550,
+      category: { slug: 'helicopter-tours', name: 'Helicopter Tours' },
+      destination: { regionKey: 'annapurna', name: 'Annapurna Region' }
+    });
+    assert.equal(tourPlacement.listingPage, 'tour');
+    assert.equal(tourPlacement.filterCategory, 'heli');
+
+    const trekRaw = fs.readFileSync(path.join(ROOT_DIR, 'nepal-trekking-packages', 'index.html'), 'utf8');
+    const trekWithCard = upsertPackageCardInHtml(
+      trekRaw,
+      'trekking',
+      { id: 9001, slug: 'new-alpine-luxury-trek', title: 'New Alpine Luxury Trek', durationDays: 11, startingPriceUsd: 1650 },
+      trekPlacement,
+      '../'
+    );
+    assert.ok(trekWithCard.includes('data-slug="new-alpine-luxury-trek"'));
+    assert.equal(checkTagBalance(trekWithCard).length, 0);
+    const trekRemoved = removePackageCardFromHtml(trekWithCard, 'trekking', 'new-alpine-luxury-trek');
+    assert.ok(!trekRemoved.includes('data-slug="new-alpine-luxury-trek"'));
+    assert.equal(checkTagBalance(trekRemoved).length, 0);
+
+    const tourRaw = fs.readFileSync(path.join(ROOT_DIR, 'nepal-tour-packages', 'index.html'), 'utf8');
+    const tourWithCard = upsertPackageCardInHtml(
+      tourRaw,
+      'tour',
+      { id: 9002, slug: 'pokhara-helicopter-tour', title: 'Pokhara Helicopter Tour', durationDays: 1, startingPriceUsd: 550 },
+      tourPlacement,
+      '../'
+    );
+    assert.ok(tourWithCard.includes('data-slug="pokhara-helicopter-tour"'));
+    assert.equal(checkTagBalance(tourWithCard).length, 0);
+  });
+
+  it('always builds a multi-point elevation chart profile even when only 1 itinerary day is provided', () => {
+    const html = renderCanonicalPackageHtml({
+      id: 9999,
+      slug: 'single-day-alt-test',
+      trekKey: 'single-day-alt-test',
+      type: 'TOUR',
+      title: 'Pokhara Sunrise Test',
+      durationDays: 3,
+      maxAltitudeM: 1600,
+      startingPriceUsd: 395,
+      heroSummary: 'Three-day Pokhara sunrise cultural tour.',
+      highlightsJson: ['Sarangkot sunrise view'],
+      itineraryDays: [
+        { dayNumber: 1, title: 'Pokhara Arrival & Phewa Lake', altitudeM: 820, descriptionHtml: '<p>Arrival.</p>' }
+      ],
+      faqs: [{ category: 'GENERAL', question: 'Included?', answerHtml: '<p>Yes.</p>' }],
+      recommendations: [],
+      galleries: [],
+      seo: { metaTitle: 'Pokhara Sunrise Test — 3 Days', metaDescription: 'Test description.' }
+    }, {});
+
+    const match = html.match(/window\.__CMS_ALTITUDE_PROFILE__\s*=\s*(\{[\s\S]*?\});/);
+    assert.ok(match, 'Expected __CMS_ALTITUDE_PROFILE__ runtime script in rendered HTML');
+    const profile = JSON.parse(match[1]);
+    assert.ok(Array.isArray(profile.points) && profile.points.length >= 3, `Expected >= 3 points, got ${profile.points.length}`);
+    assert.equal(Math.max(...profile.points.map((p) => p.altitudeM)), 1600);
+  });
 });

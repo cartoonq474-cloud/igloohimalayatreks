@@ -1061,9 +1061,21 @@ export async function renderPackagesModule(container, { hasPerm }) {
                   <div class="form-field">
                     <label>Package Category</label>
                     <select id="pkg-cat">
-                      <option value="">None</option>
-                      ${state.options.categories.map((c) => `<option value="${c.id}" ${pkg && pkg.categoryId === c.id ? 'selected' : ''}>${escapeHtml(c.name)}</option>`).join('')}
+                      <option value="">None (Use Package Type)</option>
+                      <optgroup label="Trekking Categories (→ /nepal-trekking-packages)">
+                        ${state.options.categories
+                          .filter((c) => c.listingPage !== 'tour')
+                          .map((c) => `<option value="${c.id}" data-slug="${escapeHtml(c.slug)}" data-listing="trekking" ${pkg && pkg.categoryId === c.id ? 'selected' : ''}>${escapeHtml(c.name)}</option>`)
+                          .join('')}
+                      </optgroup>
+                      <optgroup label="Tour Categories (→ /nepal-tour-packages)">
+                        ${state.options.categories
+                          .filter((c) => c.listingPage === 'tour')
+                          .map((c) => `<option value="${c.id}" data-slug="${escapeHtml(c.slug)}" data-listing="tour" ${pkg && pkg.categoryId === c.id ? 'selected' : ''}>${escapeHtml(c.name)}</option>`)
+                          .join('')}
+                      </optgroup>
                     </select>
+                    <small id="pkg-listing-placement-hint" style="display:block; margin-top:4px; font-size:0.76rem; color:#0E3458; font-weight:600;"></small>
                   </div>
                   <div class="form-field">
                     <label>Status</label>
@@ -2407,8 +2419,49 @@ export async function renderPackagesModule(container, { hasPerm }) {
           ].map((sc, i) => renderSeasonCardHtml(sc, i)).join('');
         }
 
+        const altTableList = document.getElementById('pkg-alt-table-list');
+        if (altTableList && altTableList.children.length === 0) {
+          const dayCards = Array.from(document.querySelectorAll('#pkg-days-list [data-day-row]'));
+          const peakM = Math.max(0, curAlt || 0) || 2500;
+          const startM = Math.min(1400, peakM);
+          let altRows = [];
+          if (dayCards.length >= 2) {
+            altRows = dayCards.map((card, idx) => {
+              const dNum = card.querySelector('[data-k="dayNumber"]')?.value.trim() || String(idx + 1);
+              const rawTitle = card.querySelector('[data-k="title"]')?.value.trim() || '';
+              const cleanStop = rawTitle.replace(/^Day\s+\d+\s*[:–—-]*\s*/i, '').trim() || `Stage ${dNum}`;
+              const dAlt = Number(card.querySelector('[data-k="altitudeM"]')?.value || 0) || startM;
+              return { day: `Day ${dNum}`, stop: cleanStop, altitude: `${dAlt.toLocaleString()} m` };
+            });
+          } else {
+            const day1Card = dayCards[0];
+            const day1Stop = day1Card
+              ? (day1Card.querySelector('[data-k="title"]')?.value.trim().replace(/^Day\s+\d+\s*[:–—-]*\s*/i, '').trim() || 'Arrival & Orientation')
+              : 'Arrival & Orientation';
+            const day1Alt = (day1Card && Number(day1Card.querySelector('[data-k="altitudeM"]')?.value || 0)) || startM;
+            const midDay = curDays > 2 ? `Day ${Math.ceil(curDays / 2)}` : (curDays === 2 ? 'Day 2' : 'High Point');
+            const endDay = curDays > 1 ? `Day ${curDays}` : 'Finish';
+            altRows = [
+              { day: 'Day 1', stop: day1Stop, altitude: `${day1Alt.toLocaleString()} m` },
+              { day: midDay, stop: `${curTitle} High Point`, altitude: `${Math.max(day1Alt, peakM).toLocaleString()} m` },
+              { day: endDay, stop: 'Return / Departure', altitude: `${day1Alt.toLocaleString()} m` }
+            ];
+          }
+          altTableList.innerHTML = altRows.map((r) => renderAltTableRowHtml(r)).join('');
+        }
+
+        const hpList = document.getElementById('pkg-hp-list');
+        if (hpList && hpList.children.length === 0) {
+          const peakM = Math.max(0, curAlt || 0) || 2500;
+          hpList.innerHTML = [
+            { tag: 'Highlight Point', title: `${curTitle} High Point`, altitude: `${peakM.toLocaleString()} m`, desc: 'Highest scenic viewpoint or pass reached along the itinerary.', featureTag: 'Panoramic View' },
+            { tag: 'Pacing & Comfort', title: 'Gradual Elevation Gain', altitude: 'Steady Stages', desc: 'Balanced daily stage pacing for comfortable adaptation throughout the trip.', featureTag: 'Guided Support' }
+          ].map((hp, i) => renderHigherPlaceRowHtml(hp, i)).join('');
+        }
+
         if (!document.getElementById('pkg-rb-title')?.value.trim()) document.getElementById('pkg-rb-title').value = `Read Before You Book — ${curTitle}`;
         if (!document.getElementById('pkg-cta-title')?.value.trim()) document.getElementById('pkg-cta-title').value = `Book ${curTitle}`;
+        bodyEl.dispatchEvent(new CustomEvent('pkg:tab7-refresh'));
         refreshTabBadges();
         showToast('Populated Gold Standard default sections cleanly!', 'success');
       });
@@ -3137,6 +3190,16 @@ export async function renderPackagesModule(container, { hasPerm }) {
       const pathChip = document.getElementById('pkg-live-path-chip');
       if (pathChip) pathChip.textContent = `/${typeVal === 'TOUR' ? 'tour' : 'trek'}/${slugVal}/`;
 
+      const catSelect = document.getElementById('pkg-cat');
+      const selectedCatOpt = catSelect && catSelect.selectedOptions ? catSelect.selectedOptions[0] : null;
+      const catListing = selectedCatOpt ? selectedCatOpt.getAttribute('data-listing') : '';
+      const resolvedListing = catListing || (typeVal === 'TOUR' ? 'tour' : 'trekking');
+      const placementHint = document.getElementById('pkg-listing-placement-hint');
+      if (placementHint) {
+        const targetRoute = resolvedListing === 'tour' ? '/nepal-tour-packages' : '/nepal-trekking-packages';
+        placementHint.innerHTML = `Shows card on <span style="color:#1A96C8;">${targetRoute}</span> when Published`;
+      }
+
       const prevRibbon = document.getElementById('pkg-sb-prev-ribbon');
       if (prevRibbon) prevRibbon.textContent = badgeVal;
 
@@ -3204,10 +3267,30 @@ export async function renderPackagesModule(container, { hasPerm }) {
     syncSidebarTab();
     bodyEl.addEventListener('pkg:tab1-refresh', syncSidebarTab);
 
-    ['pkg-title', 'pkg-slug', 'pkg-type', 'pkg-days', 'pkg-price', 'pkg-sidebar-badge'].forEach((id) => {
+    ['pkg-title', 'pkg-slug', 'pkg-type', 'pkg-cat', 'pkg-days', 'pkg-price', 'pkg-sidebar-badge'].forEach((id) => {
       document.getElementById(id)?.addEventListener('input', syncSidebarTab);
       document.getElementById(id)?.addEventListener('change', syncSidebarTab);
     });
+    const catSelectEl = document.getElementById('pkg-cat');
+    const typeSelectEl = document.getElementById('pkg-type');
+    let typeManuallyChosen = Boolean(pkg);
+    if (typeSelectEl) {
+      typeSelectEl.addEventListener('change', () => { typeManuallyChosen = true; });
+    }
+    if (catSelectEl && typeSelectEl) {
+      catSelectEl.addEventListener('change', () => {
+        const opt = catSelectEl.selectedOptions && catSelectEl.selectedOptions[0];
+        const slug = opt ? opt.getAttribute('data-slug') : '';
+        const listing = opt ? opt.getAttribute('data-listing') : '';
+        if (!typeManuallyChosen && slug) {
+          if (listing === 'tour') typeSelectEl.value = 'TOUR';
+          else if (slug === 'peak-climbing') typeSelectEl.value = 'PEAK_CLIMB';
+          else typeSelectEl.value = 'TREK';
+          syncSidebarTab();
+          updateSeoPreview();
+        }
+      });
+    }
     document.getElementById('pkg-sidebar-tiers-list')?.addEventListener('input', syncSidebarTab);
     document.getElementById('pkg-sidebar-bullets-list')?.addEventListener('input', syncSidebarTab);
 
@@ -4354,16 +4437,50 @@ export async function renderPackagesModule(container, { hasPerm }) {
           })).filter((t) => t.title)
         };
 
-        const overnightRows = Array.from(bodyEl.querySelectorAll('[data-alt-row]')).map((el) => ({
+        const rawTitle = getVal('pkg-title').trim();
+        const daysRaw = Number(getVal('pkg-days'));
+        const daysCountForAlt = Number.isFinite(daysRaw) && daysRaw >= 1 ? Math.round(daysRaw) : 1;
+        const altRawForChart = getVal('pkg-alt').trim();
+        const maxAltForChart = altRawForChart !== '' && Number.isFinite(Number(altRawForChart)) ? Math.max(0, Math.round(Number(altRawForChart))) : 0;
+
+        let overnightRows = Array.from(bodyEl.querySelectorAll('[data-alt-row]')).map((el) => ({
           day: el.querySelector('[data-k="day"]').value.trim(),
           stop: el.querySelector('[data-k="stop"]').value.trim(),
           altitude: el.querySelector('[data-k="altitude"]').value.trim()
         })).filter((r) => r.day || r.stop);
 
+        if (overnightRows.length === 0 && itineraryPayload.length >= 2) {
+          const fallbackStartM = Math.min(1400, maxAltForChart || 1400);
+          overnightRows = itineraryPayload.map((d) => ({
+            day: `Day ${d.dayNumber}`,
+            stop: d.title.replace(/^Day\s+\d+\s*[:–—-]*\s*/i, '').trim() || `Stage ${d.dayNumber}`,
+            altitude: `${(d.altitudeM || fallbackStartM).toLocaleString()} m`
+          }));
+        } else if (overnightRows.length < 2) {
+          const firstRow = overnightRows[0] || (itineraryPayload[0] ? {
+            day: `Day ${itineraryPayload[0].dayNumber}`,
+            stop: itineraryPayload[0].title.replace(/^Day\s+\d+\s*[:–—-]*\s*/i, '').trim() || 'Arrival',
+            altitude: `${(itineraryPayload[0].altitudeM || Math.min(1400, maxAltForChart || 1400)).toLocaleString()} m`
+          } : {
+            day: 'Day 1',
+            stop: 'Arrival & Orientation',
+            altitude: `${Math.min(1400, maxAltForChart || 1400).toLocaleString()} m`
+          });
+          const startM = parseAltMeters(firstRow.altitude) || 1400;
+          const peakM = Math.max(startM, maxAltForChart || startM);
+          const midDay = daysCountForAlt > 2 ? `Day ${Math.ceil(daysCountForAlt / 2)}` : (daysCountForAlt === 2 ? 'Day 2' : 'High Point');
+          const endDay = daysCountForAlt > 1 ? `Day ${daysCountForAlt}` : 'Finish';
+          overnightRows = [
+            firstRow,
+            { day: midDay, stop: `${rawTitle || 'Route'} High Point`, altitude: `${peakM.toLocaleString()} m` },
+            { day: endDay, stop: 'Return / Departure', altitude: `${startM.toLocaleString()} m` }
+          ];
+        }
+
         const altitudePointsFromTable = overnightRows
           .map((r) => {
             const m = parseAltMeters(r.altitude);
-            return m ? { day: r.day || 'Stop', spot: r.stop || 'Camp', altitudeM: m, altitudeFt: Math.round(m * 3.28084) } : null;
+            return m ? { day: r.day || 'Stop', spot: String(r.stop || 'Camp').slice(0, 28), altitudeM: m, altitudeFt: Math.round(m * 3.28084) } : null;
           })
           .filter(Boolean);
 
@@ -4373,7 +4490,7 @@ export async function renderPackagesModule(container, { hasPerm }) {
           intro: getVal('pkg-alt-intro').trim() || null,
           lodgingNote: getVal('pkg-alt-note').trim() || null,
           overnightTable: overnightRows,
-          ...(altitudePointsFromTable.length > 0 ? { points: altitudePointsFromTable } : {}),
+          points: altitudePointsFromTable,
           higherPlaces: Array.from(bodyEl.querySelectorAll('[data-hp-row]')).map((el) => ({
             tag: el.querySelector('[data-k="tag"]').value.trim(),
             title: el.querySelector('[data-k="title"]').value.trim(),
@@ -4419,7 +4536,6 @@ export async function renderPackagesModule(container, { hasPerm }) {
         const routeMapUrlVal = getVal('pkg-map-url').trim();
         const overviewVal = overviewEditorHost ? getRichEditorHtml(overviewEditorHost).trim() : getVal('pkg-overview-html').trim();
 
-        const rawTitle = getVal('pkg-title').trim();
         const sanitizeSlug = (val) => String(val || '').toLowerCase().trim().replace(/[^a-z0-9-]+/g, '-').replace(/^-+|-+$/g, '');
         const sanitizeKey = (val) => String(val || '').toLowerCase().trim().replace(/[^a-z0-9_-]+/g, '-').replace(/^-+|-+$/g, '');
         const cleanSlug = sanitizeSlug(getVal('pkg-slug')) || sanitizeSlug(rawTitle);
@@ -4442,7 +4558,6 @@ export async function renderPackagesModule(container, { hasPerm }) {
         if (slugEl && slugEl.value.trim() !== cleanSlug) slugEl.value = cleanSlug;
         if (keyEl && keyEl.value.trim() !== cleanKey) keyEl.value = cleanKey;
 
-        const daysRaw = Number(getVal('pkg-days'));
         const altRawVal = getVal('pkg-alt').trim();
         const altNumVal = altRawVal === '' ? null : Number(altRawVal);
         const priceRaw = Number(getVal('pkg-price'));
@@ -4535,7 +4650,10 @@ export async function renderPackagesModule(container, { hasPerm }) {
         closePkgModal();
         await draw();
         if (result.publishedRoute) {
-          showToast(`Saved & synced live page ${result.publishedRoute}`, 'success', { href: result.publishedRoute, label: 'View Live Page ↗' });
+          const toastMsg = result.staticSynced === false
+            ? `Package saved & validated (${result.publishedRoute})`
+            : `Saved & synced live page ${result.publishedRoute}`;
+          showToast(toastMsg, 'success', { href: result.publishedRoute, label: 'View Live Page ↗' });
         } else if (result.publishWarning) {
           showToast(`Package saved, but HTML sync notice: ${result.publishWarning}`, 'error');
         } else {
@@ -4652,7 +4770,10 @@ export async function renderPackagesModule(container, { hasPerm }) {
         b.textContent = 'Publishing...';
         try {
           const res = await apiRequest(`/admin/publish/package/${b.getAttribute('data-id')}`, { method: 'POST' });
-          showToast(`Published ${res.route} successfully`, 'success', { href: res.route, label: 'View Page ↗' });
+          const msg = res.readOnlyFs
+            ? `HTML validated for ${res.route} (serverless mode: new packages render live from DB; run "npm run cms:start" locally to sync static HTML)`
+            : `Published ${res.route} successfully`;
+          showToast(msg, 'success', { href: res.route, label: 'View Page ↗' });
         } catch (err) {
           showToast(err.message, 'error');
         } finally {

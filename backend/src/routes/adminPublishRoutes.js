@@ -9,6 +9,7 @@ const { requireAuth, requirePermission } = require('../middleware/auth');
 const { requireCsrf } = require('../middleware/csrf');
 const { recordAuditLog } = require('../services/auditService');
 const {
+  isReadOnlyFsError,
   publishBlogPostToStatic,
   publishPackageToStatic,
   publishDestinationToStatic,
@@ -26,7 +27,7 @@ const idParamSchema = z.object({
 });
 
 function wrapPublishFsError(err) {
-  if (err && (err.code === 'EROFS' || err.code === 'EACCES' || err.code === 'EPERM')) {
+  if (isReadOnlyFsError(err)) {
     return new AppError(
       409,
       'READ_ONLY_FS',

@@ -110,7 +110,10 @@ export async function renderSeoModule(container, { hasPerm }) {
             smBtn.disabled = true;
             try {
               const res = await apiRequest('/admin/publish/sitemap', { method: 'POST' });
-              showToast(`Rebuilt sitemap.xml with ${res.count} URLs.`, 'success', { href: '/sitemap.xml', label: 'View Sitemap ↗' });
+              const msg = res.readOnlyFs
+                ? `Validated ${res.count} sitemap URLs (run "npm run cms:start" locally to write sitemap.xml)`
+                : `Rebuilt sitemap.xml with ${res.count} URLs.`;
+              showToast(msg, 'success', { href: '/sitemap.xml', label: 'View Sitemap ↗' });
             } catch (err) {
               showToast(err.message, 'error');
             } finally {
@@ -196,7 +199,10 @@ export async function renderSeoModule(container, { hasPerm }) {
             syncBtn.disabled = true;
             try {
               const res = await apiRequest('/admin/publish/redirects', { method: 'POST' });
-              showToast(`Synced _redirects with ${res.count} active rules.`, 'success');
+              const msg = res.readOnlyFs
+                ? `${res.count} active redirect rules are live in PostgreSQL (run "npm run cms:start" locally to write _redirects)`
+                : `Synced _redirects with ${res.count} active rules.`;
+              showToast(msg, 'success');
             } catch (err) {
               showToast(err.message, 'error');
             } finally {

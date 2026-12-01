@@ -136,11 +136,17 @@ const INITIAL_DESTINATIONS = [
 
 const INITIAL_CATEGORIES = [
   { slug: 'trekking', name: 'Trekking Packages', sortOrder: 1 },
-  { slug: 'peak-climbing', name: 'Peak Climbing Expeditions', sortOrder: 2 },
-  { slug: 'cultural-tours', name: 'Cultural & Heritage Tours', sortOrder: 3 },
-  { slug: 'helicopter-tours', name: 'Helicopter Tours', sortOrder: 4 },
-  { slug: 'luxury-treks', name: 'Luxury Lodge Treks', sortOrder: 5 },
-  { slug: 'restricted-area', name: 'Restricted Area Treks', sortOrder: 6 }
+  { slug: 'base-camp', name: 'Classic Base Camp Treks', sortOrder: 2 },
+  { slug: 'peak-climbing', name: 'Peak Climbing Expeditions', sortOrder: 3 },
+  { slug: 'circuits', name: 'High Passes & Circuits', sortOrder: 4 },
+  { slug: 'luxury-treks', name: 'Luxury Lodge & Heli Return Treks', sortOrder: 5 },
+  { slug: 'short-treks', name: 'Short & Scenic Treks', sortOrder: 6 },
+  { slug: 'restricted-area', name: 'Restricted Area Treks', sortOrder: 7 },
+  { slug: 'cultural-tours', name: 'Cultural & Heritage Tours', sortOrder: 8 },
+  { slug: 'nature-wildlife', name: 'Wildlife, Nature & Romance Tours', sortOrder: 9 },
+  { slug: 'helicopter-tours', name: 'Helicopter Tours', sortOrder: 10 },
+  { slug: 'overland-tours', name: '4WD Overland & Pilgrimage Tours', sortOrder: 11 },
+  { slug: 'day-hikes', name: 'Active Day Hikes & Cycling Tours', sortOrder: 12 }
 ];
 
 async function main() {
