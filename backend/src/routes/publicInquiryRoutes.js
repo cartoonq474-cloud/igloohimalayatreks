@@ -66,18 +66,18 @@ router.post(
       );
     }
 
-    let linkedPackage = null;
-    if (req.body.packageSlug) {
-      linkedPackage = await prisma.package.findUnique({
-        where: { slug: req.body.packageSlug },
-        select: { id: true, title: true }
-      });
-    }
-
-    const siteSetting = await prisma.siteSetting.findUnique({
-      where: { id: 1 },
-      select: { whatsappNumber: true }
-    });
+    const [linkedPackage, siteSetting] = await Promise.all([
+      req.body.packageSlug
+        ? prisma.package.findUnique({
+            where: { slug: req.body.packageSlug },
+            select: { id: true, title: true }
+          })
+        : Promise.resolve(null),
+      prisma.siteSetting.findUnique({
+        where: { id: 1 },
+        select: { whatsappNumber: true }
+      })
+    ]);
     const whatsappDigits = (siteSetting && siteSetting.whatsappNumber) || '9779860843980';
 
     const referenceCode = generateReferenceCode();

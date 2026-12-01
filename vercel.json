@@ -1,64 +1,78 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
-  "cleanUrls": true,
-  "trailingSlash": false,
-  "headers": [
-    {
-      "source": "/images/(.*)",
-      "headers": [
-        { "key": "Cache-Control", "value": "public, max-age=2592000, stale-while-revalidate=31536000" }
-      ]
-    },
-    {
-      "source": "/video/(.*)",
-      "headers": [
-        { "key": "Cache-Control", "value": "public, max-age=2592000, stale-while-revalidate=31536000" }
-      ]
-    },
-    {
-      "source": "/(js|data)/(.*)",
-      "headers": [
-        { "key": "Cache-Control", "value": "public, max-age=300, must-revalidate" }
-      ]
-    },
-    {
-      "source": "/admin/(js|css)/(.*)",
-      "headers": [
-        { "key": "Cache-Control", "value": "public, max-age=300, must-revalidate" }
-      ]
-    },
-    {
-      "source": "/(.*)\\.(css)",
-      "headers": [
-        { "key": "Cache-Control", "value": "public, max-age=2592000, stale-while-revalidate=31536000" }
-      ]
-    }
-  ],
   "functions": {
     "api/index.js": {
-      "includeFiles": "{backend/**,components/**,data/**,scripts/menu_generators.js,trek/everest-base-camp-trek/index.html,blog/everest-base-camp-vs-annapurna-circuit/index.html}"
+      "includeFiles": "{backend/**,components/**,data/**,scripts/menu_generators.js,*.html,*/index.html,trek/*/index.html,tour/*/index.html,blog/*/index.html}"
     }
   },
-  "rewrites": [
+  "routes": [
     {
-      "source": "/api/(.*)",
-      "destination": "/api/index"
+      "src": "/images/(.*)",
+      "headers": { "Cache-Control": "public, max-age=2592000, stale-while-revalidate=31536000" },
+      "continue": true
     },
     {
-      "source": "/backend/(.*)",
-      "destination": "/api/index"
+      "src": "/video/(.*)",
+      "headers": { "Cache-Control": "public, max-age=2592000, stale-while-revalidate=31536000" },
+      "continue": true
     },
     {
-      "source": "/trek/:slug([a-z0-9-]+)",
-      "destination": "/api/index"
+      "src": "/(js|data)/(.*)",
+      "headers": { "Cache-Control": "public, max-age=300, must-revalidate" },
+      "continue": true
     },
     {
-      "source": "/tour/:slug([a-z0-9-]+)",
-      "destination": "/api/index"
+      "src": "/admin/(js|css)/(.*)",
+      "headers": { "Cache-Control": "public, max-age=300, must-revalidate" },
+      "continue": true
     },
     {
-      "source": "/blog/:slug([a-z0-9-]+)",
-      "destination": "/api/index"
+      "src": "/(.*)\\.css",
+      "headers": { "Cache-Control": "public, max-age=2592000, stale-while-revalidate=31536000" },
+      "continue": true
+    },
+    {
+      "src": "/api/(.*)",
+      "dest": "/api/index"
+    },
+    {
+      "src": "/backend/(.*)",
+      "dest": "/api/index"
+    },
+    {
+      "src": "^/admin/?$",
+      "dest": "/admin/index.html"
+    },
+    {
+      "src": "^/$",
+      "dest": "/api/index"
+    },
+    {
+      "src": "^/sitemap\\.xml$",
+      "dest": "/api/index"
+    },
+    {
+      "src": "^/trek/([a-z0-9-]+)(/)?$",
+      "dest": "/api/index"
+    },
+    {
+      "src": "^/tour/([a-z0-9-]+)(/)?$",
+      "dest": "/api/index"
+    },
+    {
+      "src": "^/blog/([a-z0-9-]+)(/)?$",
+      "dest": "/api/index"
+    },
+    {
+      "src": "^/((?!admin(?:/|$)|api(?:/|$)|backend(?:/|$)|images(?:/|$)|video(?:/|$)|js(?:/|$)|data(?:/|$)|components(?:/|$)|scripts(?:/|$)|team(?:/|$)|trek(?:/|$)|tour(?:/|$))[a-z0-9-]+)(?:\\.html|/)?$",
+      "dest": "/api/index"
+    },
+    {
+      "src": "^/team/([a-z0-9-]+)$",
+      "dest": "/team/$1.html"
+    },
+    {
+      "handle": "filesystem"
     }
   ]
 }

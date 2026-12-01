@@ -964,6 +964,35 @@ export async function renderDestinationsModule(container, { hasPerm }) {
     };
     formEl.addEventListener('input', syncHeroPreview);
 
+    {
+      const nameInp = document.getElementById('dest-name');
+      const heroTitleInp = document.getElementById('dest-hero-title');
+      const seoTitleInp = document.getElementById('dest-seo-title');
+      const initialName = String(dest.name || '').trim();
+      const initialHeroTitle = String(hero.title || dest.name || '').trim();
+      const initialSeoTitle = seoTitleInp ? seoTitleInp.value.trim() : '';
+      let seoManual = false;
+      let heroTitleManual = false;
+      seoTitleInp?.addEventListener('input', () => { seoManual = true; });
+      heroTitleInp?.addEventListener('input', () => {
+        heroTitleManual = true;
+        const newHero = heroTitleInp.value.trim();
+        if (!seoManual && seoTitleInp && newHero && initialHeroTitle && initialSeoTitle.includes(initialHeroTitle)) {
+          seoTitleInp.value = initialSeoTitle.replace(initialHeroTitle, newHero);
+        }
+      });
+      nameInp?.addEventListener('input', () => {
+        const newName = nameInp.value.trim();
+        if (!heroTitleManual && heroTitleInp && newName && initialName === initialHeroTitle) {
+          heroTitleInp.value = newName;
+          syncHeroPreview();
+        }
+        if (!seoManual && seoTitleInp && newName && initialName && initialSeoTitle.includes(initialName)) {
+          seoTitleInp.value = initialSeoTitle.replace(initialName, newName);
+        }
+      });
+    }
+
     formEl.addEventListener('change', (e) => {
       const sel = e.target.closest('[data-dest-trek-card] select[data-k="badgeColor"]');
       if (sel) {
@@ -1305,7 +1334,7 @@ export async function renderDestinationsModule(container, { hasPerm }) {
           route = (pubRes && pubRes.route) || route;
         }
         closeModal();
-        showToast(route ? `Saved & synced live to ${route}` : 'Destination hub updated in database.', 'success');
+        showToast(route ? `Saved & synced live to ${route}` : 'Destination hub updated in database.', 'success', route ? { href: route, label: 'View Live ↗' } : null);
         draw();
       } catch (err) {
         errEl.textContent = err.message;

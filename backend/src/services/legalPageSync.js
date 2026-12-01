@@ -196,6 +196,7 @@ function syncLegalPageDom(rawHtml, page) {
   if (metaTitle) {
     $('title').first().text(metaTitle);
     $('meta[property="og:title"]').first().attr('content', metaTitle);
+    $('meta[name="twitter:title"]').first().attr('content', metaTitle);
   }
   if (metaDescription) {
     $('meta[name="description"]').first().attr('content', metaDescription);
@@ -215,6 +216,7 @@ function syncLegalPageDom(rawHtml, page) {
       pillEl.html(`${svg ? `${svg}\n          ` : ''}${escapeHtml(h.pill)}`);
     }
     if (h.title) sHero.find('h1.legal-hero-title').text(h.title);
+    else if (page && page.title) sHero.find('h1.legal-hero-title').text(page.title);
     if (h.desc) sHero.find('p.legal-hero-desc').text(h.desc);
     if (Array.isArray(h.trustCards)) {
       const existing = sHero.find('.legal-trust-strip > .legal-trust-card');

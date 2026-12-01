@@ -174,6 +174,7 @@ function syncEquipmentPageDom(rawHtml, page) {
   if (metaTitle) {
     $('title').first().text(metaTitle);
     $('meta[property="og:title"]').first().attr('content', metaTitle);
+    $('meta[name="twitter:title"]').first().attr('content', metaTitle);
   }
   if (metaDescription) {
     $('meta[name="description"]').first().attr('content', metaDescription);
@@ -189,6 +190,7 @@ function syncEquipmentPageDom(rawHtml, page) {
     const sHero = $('section.guide-hero-section');
     if (sec.hero.badge) sHero.find('.badge').first().text(sec.hero.badge);
     if (sec.hero.title) sHero.find('h1.guide-hero-title').text(sec.hero.title);
+    else if (page && page.title) sHero.find('h1.guide-hero-title').text(page.title);
     if (sec.hero.desc) sHero.find('p.guide-hero-desc').text(sec.hero.desc);
     if (Array.isArray(sec.hero.chips)) {
       const chipEls = sHero.find('.guide-hero-meta > span.guide-meta-chip');

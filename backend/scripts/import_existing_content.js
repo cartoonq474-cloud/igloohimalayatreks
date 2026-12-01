@@ -222,7 +222,11 @@ async function importPackages(destinationsByKey, altitudeProfiles, weatherProfil
       const htmlPath = path.join(baseDir, slug, 'index.html');
       if (!fs.existsSync(htmlPath)) continue;
 
-      const $ = cheerio.load(fs.readFileSync(htmlPath, 'utf8'));
+      const rawHtml = fs.readFileSync(htmlPath, 'utf8');
+      if (/<meta\s+http-equiv=["']refresh["']/i.test(rawHtml) || /<title>\s*Redirecting to/i.test(rawHtml)) {
+        continue;
+      }
+      const $ = cheerio.load(rawHtml);
       const wrapper = $('[data-trek-details-wrapper]').first();
       const rawTrekKey = wrapper.attr('data-trek-key') || slug;
       const trekKey = await (async () => {
@@ -519,7 +523,11 @@ async function importBlogs() {
       if (seenSlugs.has(slug)) continue;
       const htmlPath = path.join(blogDir, slug, 'index.html');
       if (!fs.existsSync(htmlPath)) continue;
-      const $ = cheerio.load(fs.readFileSync(htmlPath, 'utf8'));
+      const rawHtml = fs.readFileSync(htmlPath, 'utf8');
+      if (/<meta\s+http-equiv=["']refresh["']/i.test(rawHtml) || /<title>\s*Redirecting to/i.test(rawHtml)) {
+        continue;
+      }
+      const $ = cheerio.load(rawHtml);
       const title = $('title').text().trim() || slug;
       const h1 = $('h1').first().text().trim() || title;
       const desc = $('meta[name="description"]').attr('content') || null;

@@ -854,6 +854,7 @@ function createInquiryFormInstance({
         // LocalStorage fallback
       }
 
+      const originalBtnHtml = submitBtn ? submitBtn.innerHTML : '';
       if (submitBtn) {
         submitBtn.disabled = true;
         submitBtn.innerHTML = `
@@ -928,6 +929,10 @@ function createInquiryFormInstance({
           return;
         }
 
+        if (submitBtn) {
+          submitBtn.disabled = false;
+          if (originalBtnHtml) submitBtn.innerHTML = originalBtnHtml;
+        }
         const originalHTML = card.innerHTML;
 
         card.innerHTML = `
@@ -978,19 +983,33 @@ function createInquiryFormInstance({
         }
       };
 
-      const sendFormSubmitFallback = async (refCode = '') => {
+      const fetchWithTimeout = async (url, options = {}, timeoutMs = 5000) => {
+        const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+        const timerId = controller ? setTimeout(() => controller.abort(), timeoutMs) : null;
+        try {
+          return await fetch(url, {
+            ...options,
+            ...(controller ? { signal: controller.signal } : {})
+          });
+        } finally {
+          if (timerId) clearTimeout(timerId);
+        }
+      };
+
+      const sendFormSubmitFallback = async (refCode = '', timeoutMs = 3000) => {
         const payload = refCode
           ? { "Reference Code": refCode, ...emailPayload }
           : emailPayload;
         try {
-          const res = await fetch('https://formsubmit.co/ajax/igloohimalayatreks@gmail.com', {
+          const res = await fetchWithTimeout('https://formsubmit.co/ajax/igloohimalayatreks@gmail.com', {
             method: 'POST',
             headers: {
               'Content-Type': 'application/json',
               'Accept': 'application/json'
             },
+            keepalive: true,
             body: JSON.stringify(payload)
-          });
+          }, timeoutMs);
           const data = await res.json().catch(() => null);
           return Boolean(res.ok && data && (data.success === true || data.success === 'true'));
         } catch (_err) {
@@ -998,26 +1017,27 @@ function createInquiryFormInstance({
         }
       };
 
-      fetch('/api/v1/public/inquiries', {
+      fetchWithTimeout('/api/v1/public/inquiries', {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
           'Accept': 'application/json'
         },
         body: JSON.stringify(apiPayload)
-      })
+      }, 6000)
         .then(async (res) => {
           const data = await res.json().catch(() => null);
           if (!res.ok || !data || !data.success) {
             throw new Error('Backend API unavailable');
           }
           if (!data.data.emailSent) {
-            await sendFormSubmitFallback(data.data.referenceCode);
+            // Inquiry is already persisted in PostgreSQL; trigger email relay in background without blocking UI
+            sendFormSubmitFallback(data.data.referenceCode, 4000);
           }
           renderSuccess(data.data.referenceCode, data.data.whatsappUrl);
         })
         .catch(async () => {
-          await sendFormSubmitFallback();
+          await sendFormSubmitFallback('', 3000);
           renderSuccess('', '');
         });
     });

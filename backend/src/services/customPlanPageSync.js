@@ -147,6 +147,7 @@ function syncCustomPlanPageDom(rawHtml, page) {
   if (metaTitle) {
     $('title').first().text(metaTitle);
     $('meta[property="og:title"]').first().attr('content', metaTitle);
+    $('meta[name="twitter:title"]').first().attr('content', metaTitle);
   }
   if (metaDescription) {
     $('meta[name="description"]').first().attr('content', metaDescription);
@@ -162,6 +163,7 @@ function syncCustomPlanPageDom(rawHtml, page) {
     const sHero = $('section.custom-plan-hero-section');
     if (sec.hero.pill) sHero.find('.pill').first().text(sec.hero.pill);
     if (sec.hero.title) sHero.find('h1.custom-plan-hero-title').text(sec.hero.title);
+    else if (page && page.title) sHero.find('h1.custom-plan-hero-title').text(page.title);
     if (sec.hero.desc) sHero.find('p.custom-plan-hero-desc').text(sec.hero.desc);
   }
 

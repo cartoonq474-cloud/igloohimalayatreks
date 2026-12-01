@@ -197,13 +197,24 @@ router.post(
     });
 
     let publishedRoute = null;
+    let publishWarning = null;
+    let staticSynced = false;
     if (created.status === 'PUBLISHED' && req.currentUser.hasPermission('destinations:publish')) {
-      const pub = await publishDestinationToStatic(created.id).catch(() => null);
-      if (pub) publishedRoute = pub.route;
-      await rebuildSitemapXml().catch(() => {});
+      try {
+        const pub = await publishDestinationToStatic(created.id);
+        if (pub) {
+          publishedRoute = pub.route;
+          staticSynced = pub.staticSynced !== false;
+        }
+        if (staticSynced) {
+          await rebuildSitemapXml().catch(() => {});
+        }
+      } catch (err) {
+        publishWarning = err.message;
+      }
     }
 
-    return sendSuccess(res, { destination: created, publishedRoute }, 201);
+    return sendSuccess(res, { destination: created, publishedRoute, publishWarning, staticSynced }, 201);
   })
 );
 
@@ -273,12 +284,24 @@ router.patch(
     });
 
     let publishedRoute = null;
-    if (updated.status === 'PUBLISHED') {
-      const pub = await publishDestinationToStatic(updated.id).catch(() => null);
-      if (pub) publishedRoute = pub.route;
+    let publishWarning = null;
+    let staticSynced = false;
+    if (updated.status === 'PUBLISHED' && req.currentUser.hasPermission('destinations:publish')) {
+      try {
+        const pub = await publishDestinationToStatic(updated.id);
+        if (pub) {
+          publishedRoute = pub.route;
+          staticSynced = pub.staticSynced !== false;
+        }
+        if (staticSynced) {
+          await rebuildSitemapXml().catch(() => {});
+        }
+      } catch (err) {
+        publishWarning = err.message;
+      }
     }
 
-    return sendSuccess(res, { destination: updated, publishedRoute });
+    return sendSuccess(res, { destination: updated, publishedRoute, publishWarning, staticSynced });
   })
 );
 

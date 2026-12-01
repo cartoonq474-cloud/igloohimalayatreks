@@ -144,9 +144,11 @@ function syncHeroAndSeo($, pkg, fullDisplayTitle, metaTitle, metaDesc, canonical
   const h1 = $('h1.trek-hero-title, h1').first();
   if (h1.length) h1.text(fullDisplayTitle);
 
-  const seoDesc = pkg.seo && pkg.seo.metaDescription ? pkg.seo.metaDescription.trim() : '';
-  if (pkg.heroSummary && pkg.heroSummary.trim() !== seoDesc) {
-    const heroDesc = $('p[itemprop="description"], #ebc-short-desc').first();
+  if (pkg.heroSummary && pkg.heroSummary.trim()) {
+    let heroDesc = $('p[itemprop="description"], #ebc-short-desc').first();
+    if (!heroDesc.length && h1.length) {
+      heroDesc = h1.parent().find('p').first();
+    }
     if (heroDesc.length) {
       const anchor = heroDesc.find('a').first();
       if (anchor.length) {
@@ -284,9 +286,18 @@ function syncOverviewSection($, pkg) {
         directParas.first().before(wrappedHtml);
         directParas.remove();
       } else {
-        const heading = overview.find('h2').first();
-        if (heading.length) heading.after(wrappedHtml);
-        else overview.prepend(wrappedHtml);
+        // Many existing trek/tour pages wrap overview paragraphs inside a plain <div> right after the <h2>
+        const firstWrappedDiv = overview.children('div').filter((_i, el) => {
+          const $el = $(el);
+          return $el.children('p').length > 0 && !$el.find('.trek-expert-cta-card, .rich-highlights-grid').length && !$el.find('polyline[points="20 6 9 17 4 12"]').length;
+        }).first();
+        if (firstWrappedDiv.length) {
+          firstWrappedDiv.replaceWith(wrappedHtml);
+        } else {
+          const heading = overview.find('h2').first();
+          if (heading.length) heading.after(wrappedHtml);
+          else overview.prepend(wrappedHtml);
+        }
       }
     }
   }
@@ -417,13 +428,13 @@ function syncItinerarySection($, pkg) {
 }
 
 function syncIncludesExcludesSection($, pkg) {
-  const sec = $('#section-includes, #section-inclusions').first();
+  const sec = $('#section-includes, #section-inclusions, #section-cost').first();
   if (!sec.length) return;
 
   const syncList = (selector, items) => {
-    if (!Array.isArray(items) || items.length === 0) return;
+    if (!Array.isArray(items) || items.length === 0) return false;
     const existingCards = sec.find(selector);
-    if (!existingCards.length) return;
+    if (!existingCards.length) return false;
     const grid = existingCards.first().parent();
     const tmplHtml = $.html(existingCards.first());
 
@@ -441,14 +452,78 @@ function syncIncludesExcludesSection($, pkg) {
       }
       grid.append('\n' + $.html($c));
     });
+    return true;
   };
 
-  syncList('.inc-exc-card:not(.exclude-card)', pkg.inclusionsJson);
-  syncList('.inc-exc-card.exclude-card', pkg.exclusionsJson);
+  const didIncCard = syncList('.inc-exc-card:not(.exclude-card)', pkg.inclusionsJson);
+  const didExcCard = syncList('.inc-exc-card.exclude-card', pkg.exclusionsJson);
+
+  // Fallback for pages using inline styled grids beneath .inc-exc-section-title-wrapper (e.g. gokyo-lakes-trek)
+  if (!didIncCard || !didExcCard) {
+    const wrappers = sec.find('.inc-exc-section-title-wrapper');
+    const syncInlineGrid = (wrapper, items) => {
+      if (!wrapper || !wrapper.length || !Array.isArray(items) || items.length === 0) return false;
+      const grid = wrapper.next('div');
+      const firstItem = grid.children('div').first();
+      if (!grid.length || !firstItem.length) return false;
+      const tmplHtml = $.html(firstItem);
+      grid.empty();
+      items.forEach((entry) => {
+        const $box = cheerio.load(`<div class="_wrap">${tmplHtml}</div>`)('._wrap > div').first();
+        const bodyDiv = $box.children('div').last();
+        if (bodyDiv.length) {
+          if (typeof entry === 'string') {
+            bodyDiv.html(escapeHtml(entry));
+          } else {
+            const titleHtml = entry.title ? `<strong>${escapeHtml(entry.title)}:</strong> ` : '';
+            bodyDiv.html(`${titleHtml}${escapeHtml(entry.text || '')}`);
+          }
+        }
+        grid.append('\n' + $.html($box));
+      });
+      return true;
+    };
+
+    if (!didIncCard) {
+      const incWrap = wrappers.filter((_i, el) => !/not\s+included|excluded/i.test($(el).text())).first();
+      syncInlineGrid(incWrap, pkg.inclusionsJson);
+    }
+    if (!didExcCard) {
+      const excWrap = wrappers.filter((_i, el) => /not\s+included|excluded/i.test($(el).text())).first();
+      syncInlineGrid(excWrap, pkg.exclusionsJson);
+    }
+  }
+
+  // Fallback for 2-column <ul> list layout (e.g. mohare-danda-trek)
+  if (!sec.find('.inc-exc-card, .inc-exc-section-title-wrapper').length) {
+    const uls = sec.find('ul');
+    const syncUl = (ul, items) => {
+      if (!ul.length || !Array.isArray(items) || items.length === 0) return;
+      const firstLi = ul.children('li').first();
+      if (!firstLi.length) return;
+      const tmplHtml = $.html(firstLi);
+      ul.empty();
+      items.forEach((entry) => {
+        const $li = cheerio.load(`<ul>${tmplHtml}</ul>`)('li').first();
+        const iconSpan = $li.children('span').first();
+        const textHtml = typeof entry === 'string'
+          ? escapeHtml(entry)
+          : `${entry.title ? `<strong>${escapeHtml(entry.title)}:</strong> ` : ''}${escapeHtml(entry.text || '')}`;
+        if (iconSpan.length) {
+          $li.html(`${$.html(iconSpan)}\n    <span>${textHtml}</span>`);
+        } else {
+          $li.html(textHtml);
+        }
+        ul.append('\n' + $.html($li));
+      });
+    };
+    if (uls.eq(0).length) syncUl(uls.eq(0), pkg.inclusionsJson);
+    if (uls.eq(1).length) syncUl(uls.eq(1), pkg.exclusionsJson);
+  }
 }
 
 function syncDatesAndPricesSection($, pkg) {
-  const sec = $('#section-dates, #section-dates-prices').first();
+  const sec = $('#section-dates, #section-dates-prices, #section-cost').first();
   if (!sec.length) return;
 
   const gp = pkg.groupPricingJson;
@@ -837,6 +912,10 @@ function syncFaqsAndJsonLd($, pkg, fullDisplayTitle, metaDesc, priceNum, tagsMet
           }
           touched = true;
         }
+        if (node['@type'] === 'BreadcrumbList' && Array.isArray(node.itemListElement) && node.itemListElement.length >= 2) {
+          node.itemListElement[node.itemListElement.length - 1].name = pkg.title;
+          touched = true;
+        }
         if (node['@type'] === 'FAQPage' && Array.isArray(pkg.faqs) && pkg.faqs.length > 0) {
           node.mainEntity = pkg.faqs.map((f) => ({
             '@type': 'Question',
@@ -1103,13 +1182,7 @@ async function renderPublishedPackageHtmlBySlug(slug, routeFolder = 'trek') {
   return { pkg, html };
 }
 
-async function publishDestinationToStatic(destinationId) {
-  const dest = await prisma.destination.findUnique({
-    where: { id: destinationId },
-    include: { seo: true }
-  });
-  if (!dest) throw new AppError(404, 'DESTINATION_NOT_FOUND', 'Destination not found.');
-
+async function buildDestinationHtml(dest) {
   const targetDir = path.join(ROOT_DIR, dest.slug);
   const targetFile = path.join(targetDir, 'index.html');
   const scaffoldFile = path.join(ROOT_DIR, 'everest-region-treks', 'index.html');
@@ -1118,13 +1191,37 @@ async function publishDestinationToStatic(destinationId) {
 
   const rawHtml = fs.readFileSync(sourceFile, 'utf8');
   const syncedHtml = syncDestinationHtml(rawHtml, dest);
-  const tagMismatches = checkTagBalance(syncedHtml);
+  return { targetDir, targetFile, syncedHtml };
+}
+
+async function publishDestinationToStatic(destinationId) {
+  const dest = await prisma.destination.findUnique({
+    where: { id: destinationId },
+    include: { seo: true }
+  });
+  if (!dest) throw new AppError(404, 'DESTINATION_NOT_FOUND', 'Destination not found.');
+
+  const built = await buildDestinationHtml(dest);
+  if (!built) return null;
+
+  const tagMismatches = checkTagBalance(built.syncedHtml);
   if (tagMismatches.length > 0) {
     throw new AppError(422, 'PUBLISH_VALIDATION_FAILED', 'Destination HTML failed tag balance validation.', tagMismatches);
   }
 
-  const writeStatus = writeStaticFileSafe(targetFile, syncedHtml, targetDir);
-  return { slug: dest.slug, route: `/${dest.slug}/`, filePath: targetFile, ...writeStatus };
+  const writeStatus = writeStaticFileSafe(built.targetFile, built.syncedHtml, built.targetDir);
+  return { slug: dest.slug, route: `/${dest.slug}/`, filePath: built.targetFile, ...writeStatus };
+}
+
+async function renderPublishedDestinationHtmlBySlug(slug) {
+  const dest = await prisma.destination.findFirst({
+    where: { slug, status: 'PUBLISHED' },
+    include: { seo: true }
+  });
+  if (!dest) return null;
+  const built = await buildDestinationHtml(dest);
+  if (!built) return null;
+  return { dest, html: built.syncedHtml };
 }
 
 const PAGE_DOM_SYNCERS = {
@@ -1139,13 +1236,8 @@ const PAGE_DOM_SYNCERS = {
   'terms-and-conditions': { sync: syncTermsPageDom, isReady: (sec) => Boolean(sec && (sec.hero || sec.cards)), label: 'Terms & Conditions' }
 };
 
-async function publishPageToStatic(slug) {
-  const page = await prisma.page.findUnique({
-    where: { slug },
-    include: { seo: true }
-  });
-  if (!page) return null;
-
+function buildPageHtml(page) {
+  const slug = page.slug;
   const candidates = [
     slug === 'home' ? path.join(ROOT_DIR, 'index.html') : path.join(ROOT_DIR, slug, 'index.html'),
     path.join(ROOT_DIR, `${slug}.html`)
@@ -1161,27 +1253,61 @@ async function publishPageToStatic(slug) {
   const syncSpec = PAGE_DOM_SYNCERS[slug];
   if (syncSpec && page.sectionsJson && typeof page.sectionsJson === 'object' && syncSpec.isReady(page.sectionsJson)) {
     const synced = syncSpec.sync(rawHtml, page);
-    const tagMismatches = checkTagBalance(synced);
-    if (tagMismatches.length > 0) {
-      throw new AppError(422, 'PUBLISH_VALIDATION_FAILED', `${syncSpec.label} HTML failed tag balance validation.`, tagMismatches);
-    }
-    const writeStatus = writeStaticFileSafe(targetFile, synced);
-    return { slug: page.slug, route: resolvedRoute, ...writeStatus };
+    return { targetFile, resolvedRoute, html: synced, label: syncSpec.label, validateTags: true };
   }
 
   const $ = cheerio.load(rawHtml, { decodeEntities: false });
-  if (page.seo && page.seo.metaTitle) $('title').first().text(page.seo.metaTitle);
-  if (page.seo && page.seo.metaDescription) $('meta[name="description"]').first().attr('content', page.seo.metaDescription);
+  const metaTitle = (page.seo && page.seo.metaTitle) || page.title;
+  if (metaTitle) {
+    $('title').first().text(metaTitle);
+    $('meta[property="og:title"]').first().attr('content', metaTitle);
+    $('meta[name="twitter:title"]').first().attr('content', metaTitle);
+  }
+  if (page.seo && page.seo.metaDescription) {
+    $('meta[name="description"]').first().attr('content', page.seo.metaDescription);
+    $('meta[property="og:description"]').first().attr('content', page.seo.metaDescription);
+  }
   if (page.seo && page.seo.canonicalUrl) $('link[rel="canonical"]').first().attr('href', page.seo.canonicalUrl);
   if (page.title && slug !== 'home') {
     $('h1').first().text(page.title);
   }
 
-  const writeStatus = writeStaticFileSafe(targetFile, $.html());
-  return { slug: page.slug, route: slug === 'home' ? '/' : `/${slug}/`, ...writeStatus };
+  return { targetFile, resolvedRoute, html: $.html(), label: page.title || slug, validateTags: false };
 }
 
-async function rebuildSitemapXml() {
+async function publishPageToStatic(slug) {
+  const page = await prisma.page.findUnique({
+    where: { slug },
+    include: { seo: true }
+  });
+  if (!page) return null;
+
+  const built = buildPageHtml(page);
+  if (!built) return null;
+
+  if (built.validateTags) {
+    const tagMismatches = checkTagBalance(built.html);
+    if (tagMismatches.length > 0) {
+      throw new AppError(422, 'PUBLISH_VALIDATION_FAILED', `${built.label} HTML failed tag balance validation.`, tagMismatches);
+    }
+  }
+
+  const writeStatus = writeStaticFileSafe(built.targetFile, built.html);
+  return { slug: page.slug, route: built.resolvedRoute, ...writeStatus };
+}
+
+async function renderPublishedPageHtmlBySlug(slug) {
+  const page = await prisma.page.findFirst({
+    where: { slug, status: 'PUBLISHED' },
+    include: { seo: true }
+  });
+  if (!page) return null;
+  const built = buildPageHtml(page);
+  if (!built) return null;
+  return { page, html: built.html };
+}
+
+async function buildSitemapXmlContent() {
   const [packages, destinations, blogs, pages] = await Promise.all([
     prisma.package.findMany({ where: { status: 'PUBLISHED' }, select: { slug: true, type: true, updatedAt: true } }),
     prisma.destination.findMany({ where: { status: 'PUBLISHED' }, select: { slug: true, updatedAt: true } }),
@@ -1223,9 +1349,14 @@ async function rebuildSitemapXml() {
     ''
   ].join('\n');
 
+  return { count: entries.size, xml };
+}
+
+async function rebuildSitemapXml() {
+  const { count, xml } = await buildSitemapXmlContent();
   const outPath = path.join(ROOT_DIR, 'sitemap.xml');
   const writeStatus = writeStaticFileSafe(outPath, xml);
-  return { count: entries.size, filePath: outPath, ...writeStatus };
+  return { count, filePath: outPath, ...writeStatus };
 }
 
 async function syncRedirectsFile() {
@@ -1255,7 +1386,10 @@ module.exports = {
   publishPackageToStatic,
   renderPublishedPackageHtmlBySlug,
   publishDestinationToStatic,
+  renderPublishedDestinationHtmlBySlug,
   publishPageToStatic,
+  renderPublishedPageHtmlBySlug,
+  buildSitemapXmlContent,
   rebuildSitemapXml,
   syncRedirectsFile
 };

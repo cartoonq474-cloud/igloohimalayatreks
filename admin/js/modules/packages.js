@@ -2314,20 +2314,39 @@ export async function renderPackagesModule(container, { hasPerm }) {
       syncItineraryStats();
     };
 
-    // Auto-slugify and auto-trekKey when creating a new package
-    if (!pkg) {
+    // Auto-slugify and auto-trekKey when creating a new package, plus smart SEO title sync on title edits
+    {
       const titleInput = document.getElementById('pkg-title');
       const slugInput = document.getElementById('pkg-slug');
       const keyInput = document.getElementById('pkg-key');
-      let slugManual = false;
-      let keyManual = false;
+      const daysInput = document.getElementById('pkg-days');
+      const seoTitleInput = document.getElementById('pkg-seo-title');
+      let slugManual = Boolean(pkg);
+      let keyManual = Boolean(pkg);
+      let seoTitleManual = false;
+      const initialPkgTitle = pkg ? String(pkg.title || '').trim() : '';
+      const initialSeoTitle = seoTitleInput ? seoTitleInput.value.trim() : '';
+
       if (slugInput) slugInput.addEventListener('input', () => { slugManual = true; });
       if (keyInput) keyInput.addEventListener('input', () => { keyManual = true; });
+      if (seoTitleInput) seoTitleInput.addEventListener('input', () => { seoTitleManual = true; });
       if (titleInput) {
         titleInput.addEventListener('input', () => {
-          const autoSlug = titleInput.value.toLowerCase().trim().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
-          if (slugInput && !slugManual) slugInput.value = autoSlug;
-          if (keyInput && !keyManual) keyInput.value = autoSlug;
+          const newTitle = titleInput.value.trim();
+          const autoSlug = newTitle.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
+          if (!pkg) {
+            if (slugInput && !slugManual) slugInput.value = autoSlug;
+            if (keyInput && !keyManual) keyInput.value = autoSlug;
+          }
+          if (seoTitleInput && !seoTitleManual && newTitle) {
+            const daysVal = Number(daysInput?.value || (pkg && pkg.durationDays) || 1);
+            const daysLbl = `${daysVal} ${daysVal === 1 ? 'Day' : 'Days'}`;
+            if (initialPkgTitle && initialSeoTitle && initialSeoTitle.includes(initialPkgTitle)) {
+              seoTitleInput.value = initialSeoTitle.replace(initialPkgTitle, newTitle);
+            } else if (/^Redirecting to /i.test(initialSeoTitle)) {
+              seoTitleInput.value = `${newTitle} — ${daysLbl} — Igloo Himalaya Treks`;
+            }
+          }
         });
       }
     }

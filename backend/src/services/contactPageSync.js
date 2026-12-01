@@ -266,6 +266,7 @@ function syncContactPageDom(rawHtml, page) {
   if (metaTitle) {
     $('title').first().text(metaTitle);
     $('meta[property="og:title"]').first().attr('content', metaTitle);
+    $('meta[name="twitter:title"]').first().attr('content', metaTitle);
   }
   if (metaDescription) {
     $('meta[name="description"]').first().attr('content', metaDescription);
@@ -285,6 +286,7 @@ function syncContactPageDom(rawHtml, page) {
       badgeEl.html(`${svg ? `${svg}\n          ` : ''}${escapeHtml(sec.hero.badge)}`);
     }
     if (sec.hero.title) sHero.find('h1.contact-hero-title').text(sec.hero.title);
+    else if (page && page.title) sHero.find('h1.contact-hero-title').text(page.title);
     if (sec.hero.subtitle) sHero.find('p.contact-hero-subtitle').text(sec.hero.subtitle);
     if (Array.isArray(sec.hero.pills)) {
       const existingPills = sHero.find('.contact-hero-pills > a.contact-hero-pill');

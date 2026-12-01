@@ -152,6 +152,64 @@ describe('Phase 4 Publishing Engine & AGENTS.md Quality Validator', () => {
     const vEbc = validateTrekHtml(syncedEbc);
     assert.equal(vEbc.valid, true, `EBC sync errors: ${vEbc.errors.join('; ')}`);
     assert.ok(syncedEbc.includes('Weather &amp; Best Time Updated') || syncedEbc.includes('Weather & Best Time Updated'));
+
+    // Verify div-wrapped overview + hero summary without itemprop="description" (e.g. Manaslu Circuit)
+    const manasluRaw = fs.readFileSync(path.join(ROOT_DIR, 'trek', 'manaslu-circuit-trek', 'index.html'), 'utf8');
+    const syncedManaslu = syncExistingPackageDom(manasluRaw, {
+      slug: 'manaslu-circuit-trek',
+      trekKey: 'manaslu',
+      type: 'TREK',
+      title: 'Manaslu Circuit Updated',
+      durationDays: 14,
+      maxAltitudeM: 5106,
+      startingPriceUsd: 1190,
+      heroSummary: 'Updated Manaslu hero summary matching SEO.',
+      overviewHtml: '<p>Brand new Manaslu overview paragraph from CMS.</p>',
+      seo: { metaTitle: 'Manaslu Circuit Updated — 14 Days', metaDescription: 'Updated Manaslu hero summary matching SEO.' }
+    });
+    assert.equal(checkTagBalance(syncedManaslu).length, 0);
+    assert.ok(syncedManaslu.includes('Updated Manaslu hero summary matching SEO.'));
+    assert.ok(syncedManaslu.includes('Brand new Manaslu overview paragraph from CMS.'));
+    assert.ok(!syncedManaslu.includes('Our fourteen-day Manaslu Circuit Trek follows the Budhi Gandaki'), 'Old wrapped overview should be replaced');
+
+    // Verify inline-grid includes/excludes (e.g. Gokyo Lakes) and #section-cost includes/excludes (e.g. Three Passes)
+    const gokyoRaw = fs.readFileSync(path.join(ROOT_DIR, 'trek', 'gokyo-lakes-trek', 'index.html'), 'utf8');
+    const syncedGokyo = syncExistingPackageDom(gokyoRaw, {
+      slug: 'gokyo-lakes-trek',
+      trekKey: 'gokyo',
+      type: 'TREK',
+      title: 'Gokyo Lakes Trek',
+      durationDays: 12,
+      startingPriceUsd: 1120,
+      inclusionsJson: [{ title: 'Updated Gokyo Permit', text: 'Sagarmatha National Park permit included.' }],
+      exclusionsJson: [{ title: 'Updated Gokyo Drinks', text: 'Personal bottled beverages excluded.' }]
+    });
+    assert.equal(checkTagBalance(syncedGokyo).length, 0);
+    assert.ok(syncedGokyo.includes('Updated Gokyo Permit'));
+    assert.ok(syncedGokyo.includes('Updated Gokyo Drinks'));
+
+    const passesRaw = fs.readFileSync(path.join(ROOT_DIR, 'trek', 'everest-three-passes-trek', 'index.html'), 'utf8');
+    const syncedPasses = syncExistingPackageDom(passesRaw, {
+      slug: 'everest-three-passes-trek',
+      trekKey: 'three_passes',
+      type: 'TREK',
+      title: 'Everest Three Passes Trek',
+      durationDays: 21,
+      startingPriceUsd: 1650,
+      inclusionsJson: [{ title: 'Updated Three Passes Guide', text: 'Senior high-pass Sherpa guide.' }],
+      exclusionsJson: [{ title: 'Updated Three Passes Insurance', text: 'Emergency rescue insurance.' }]
+    });
+    assert.equal(checkTagBalance(syncedPasses).length, 0);
+    assert.ok(syncedPasses.includes('Updated Three Passes Guide'));
+    assert.ok(syncedPasses.includes('Updated Three Passes Insurance'));
+
+    // Verify extractOverview handles wrapped div overview on tour/upper-mustang-jeep-tour and trek/manaslu-circuit-trek
+    const cheerio = require('cheerio');
+    const { extractOverview } = require('../src/services/packageDomMapper');
+    const jeepOv = extractOverview(cheerio.load(fs.readFileSync(path.join(ROOT_DIR, 'tour', 'upper-mustang-jeep-tour', 'index.html'), 'utf8')));
+    assert.ok(jeepOv.overviewHtml && jeepOv.overviewHtml.includes('Upper Mustang Jeep Tour'), 'Expected Upper Mustang Jeep Tour overviewHtml to be extracted');
+    const manasluOv = extractOverview(cheerio.load(fs.readFileSync(path.join(ROOT_DIR, 'trek', 'manaslu-circuit-trek', 'index.html'), 'utf8')));
+    assert.ok(manasluOv.overviewHtml && manasluOv.overviewHtml.includes('Budhi Gandaki'), 'Expected Manaslu overviewHtml to be extracted');
   });
 
   it('extracts and syncs all 9 sections of /everest-region-treks with zero tag mismatches', () => {

@@ -507,6 +507,31 @@ document.addEventListener('DOMContentLoaded', () => {
           mutated = true;
           return;
         }
+        if (apiPkg) {
+          const nextTitle = String(apiPkg.title || '').trim();
+          const titleEl = card.querySelector('.trek-item-title');
+          if (nextTitle && titleEl && titleEl.textContent.trim() !== nextTitle) {
+            titleEl.textContent = nextTitle;
+            card.setAttribute('data-title', nextTitle.toLowerCase());
+            const imgEl = card.querySelector('img');
+            if (imgEl) imgEl.setAttribute('alt', nextTitle);
+            mutated = true;
+          }
+          const nextPriceNum = Math.round(Number(apiPkg.priceNum ?? apiPkg.startingPriceUsd ?? 0));
+          const priceEl = card.querySelector('.trek-price-value');
+          if (nextPriceNum > 0 && priceEl) {
+            const nextPriceTxt = `$${nextPriceNum.toLocaleString('en-US')}`;
+            if (priceEl.textContent.trim() !== nextPriceTxt) {
+              priceEl.textContent = nextPriceTxt;
+              card.setAttribute('data-price', String(nextPriceNum));
+              mutated = true;
+            }
+          }
+          const nextDays = Number(apiPkg.daysNum ?? apiPkg.durationDays ?? 0);
+          if (nextDays > 0) {
+            card.setAttribute('data-days', String(nextDays));
+          }
+        }
         existingBySlug.set(slug, card);
       });
 

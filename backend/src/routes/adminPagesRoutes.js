@@ -319,12 +319,24 @@ router.patch(
     });
 
     let publishedRoute = null;
+    let publishWarning = null;
+    let staticSynced = false;
     if (updated.status === 'PUBLISHED') {
-      const pub = await publishPageToStatic(updated.slug).catch(() => null);
-      if (pub) publishedRoute = pub.route;
+      try {
+        const pub = await publishPageToStatic(updated.slug);
+        if (pub) {
+          publishedRoute = pub.route;
+          staticSynced = pub.staticSynced !== false;
+        }
+        if (staticSynced) {
+          await rebuildSitemapXml().catch(() => {});
+        }
+      } catch (err) {
+        publishWarning = err.message;
+      }
     }
 
-    return sendSuccess(res, { page: updated, publishedRoute });
+    return sendSuccess(res, { page: updated, publishedRoute, publishWarning, staticSynced });
   })
 );
 

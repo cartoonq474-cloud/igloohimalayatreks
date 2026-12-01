@@ -394,11 +394,18 @@ function syncAboutPageDom(rawHtml, page) {
   const $ = cheerio.load(rawHtml, { decodeEntities: false });
   const sec = page && page.sectionsJson && typeof page.sectionsJson === 'object' ? page.sectionsJson : {};
 
-  if (page && page.seo) {
-    if (page.seo.metaTitle) $('title').first().text(page.seo.metaTitle);
-    if (page.seo.metaDescription) $('meta[name="description"]').first().attr('content', page.seo.metaDescription);
-    if (page.seo.canonicalUrl) $('link[rel="canonical"]').first().attr('href', page.seo.canonicalUrl);
+  const seo = (page && page.seo) || {};
+  const metaTitle = seo.metaTitle || (page && page.title);
+  if (metaTitle) {
+    $('title').first().text(metaTitle);
+    $('meta[property="og:title"]').first().attr('content', metaTitle);
+    $('meta[name="twitter:title"]').first().attr('content', metaTitle);
   }
+  if (seo.metaDescription) {
+    $('meta[name="description"]').first().attr('content', seo.metaDescription);
+    $('meta[property="og:description"]').first().attr('content', seo.metaDescription);
+  }
+  if (seo.canonicalUrl) $('link[rel="canonical"]').first().attr('href', seo.canonicalUrl);
 
   const secs = getMainSections($);
 

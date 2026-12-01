@@ -13,7 +13,13 @@ const { pgPool } = require('./db/prisma');
 const { notFoundHandler, errorHandler } = require('./middleware/errorHandler');
 const { redirectMiddleware } = require('./middleware/redirectMiddleware');
 const { sendPublicHtmlFile, sendPublicHtmlString } = require('./services/liveHtmlService');
-const { renderPublishedPackageHtmlBySlug, renderPublishedBlogHtmlBySlug } = require('./services/publishService');
+const {
+  renderPublishedPackageHtmlBySlug,
+  renderPublishedBlogHtmlBySlug,
+  renderPublishedDestinationHtmlBySlug,
+  renderPublishedPageHtmlBySlug,
+  buildSitemapXmlContent
+} = require('./services/publishService');
 
 const ROOT_DIR = path.resolve(__dirname, '..', '..');
 const ADMIN_DIR = path.join(ROOT_DIR, 'admin');
@@ -153,6 +159,58 @@ function createApp() {
         return res.status(404).send('Not Found');
       }
 
+      if (decodedPath === '/sitemap.xml') {
+        try {
+          const { xml } = await buildSitemapXmlContent();
+          res.setHeader('Content-Type', 'application/xml; charset=utf-8');
+          res.setHeader('Cache-Control', 'no-cache');
+          return res.status(200).send(xml);
+        } catch (_err) {
+          // fall back to static sitemap.xml if database is unavailable
+        }
+      }
+
+      // Live DB-driven SSR for CMS-managed pages so Dashboard edits reflect immediately in production
+      try {
+        if (decodedPath === '/' || decodedPath === '/index.html') {
+          const renderedHome = await renderPublishedPageHtmlBySlug('home');
+          if (renderedHome && renderedHome.html) {
+            return await sendPublicHtmlString(res, renderedHome.html);
+          }
+        }
+
+        const pkgMatch = decodedPath.match(/^\/(trek|tour)\/([a-z0-9-]+)\/?$/);
+        if (pkgMatch) {
+          const renderedPkg = await renderPublishedPackageHtmlBySlug(pkgMatch[2], pkgMatch[1]);
+          if (renderedPkg && renderedPkg.html) {
+            return await sendPublicHtmlString(res, renderedPkg.html);
+          }
+        }
+
+        const blogMatch = decodedPath.match(/^\/blog\/([a-z0-9-]+)\/?$/);
+        if (blogMatch) {
+          const renderedBlog = await renderPublishedBlogHtmlBySlug(blogMatch[1]);
+          if (renderedBlog && renderedBlog.html) {
+            return await sendPublicHtmlString(res, renderedBlog.html);
+          }
+        }
+
+        const rootSlugMatch = decodedPath.match(/^\/([a-z0-9-]+)(?:\.html|\/)?$/);
+        if (rootSlugMatch && rootSlugMatch[1] !== 'index') {
+          const slug = rootSlugMatch[1];
+          const renderedDest = await renderPublishedDestinationHtmlBySlug(slug);
+          if (renderedDest && renderedDest.html) {
+            return await sendPublicHtmlString(res, renderedDest.html);
+          }
+          const renderedPage = await renderPublishedPageHtmlBySlug(slug);
+          if (renderedPage && renderedPage.html) {
+            return await sendPublicHtmlString(res, renderedPage.html);
+          }
+        }
+      } catch (_ssrErr) {
+        // fall through to static HTML if dynamic SSR encounters an unexpected read error
+      }
+
       if (fs.existsSync(normalized) && fs.statSync(normalized).isFile()) {
         if (normalized.endsWith('.html')) {
           return await sendPublicHtmlFile(res, normalized);
@@ -168,23 +226,6 @@ function createApp() {
       const cleanHtml = normalized.replace(/[/\\]+$/, '') + '.html';
       if (fs.existsSync(cleanHtml) && fs.statSync(cleanHtml).isFile()) {
         return await sendPublicHtmlFile(res, cleanHtml);
-      }
-
-      // Dynamic SSR fallback for CMS-published packages & blogs (essential on read-only serverless deploys)
-      const pkgMatch = decodedPath.match(/^\/(trek|tour)\/([a-z0-9-]+)\/?$/);
-      if (pkgMatch) {
-        const rendered = await renderPublishedPackageHtmlBySlug(pkgMatch[2], pkgMatch[1]);
-        if (rendered && rendered.html) {
-          return await sendPublicHtmlString(res, rendered.html);
-        }
-      }
-
-      const blogMatch = decodedPath.match(/^\/blog\/([a-z0-9-]+)\/?$/);
-      if (blogMatch) {
-        const rendered = await renderPublishedBlogHtmlBySlug(blogMatch[1]);
-        if (rendered && rendered.html) {
-          return await sendPublicHtmlString(res, rendered.html);
-        }
       }
 
       return next();

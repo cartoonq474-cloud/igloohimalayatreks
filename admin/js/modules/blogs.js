@@ -524,21 +524,35 @@ export async function renderBlogsModule(container, { hasPerm }) {
 
     syncArticleHeaderPreview();
 
-    if (!post) {
+    {
       const h1Inp = document.getElementById('blog-h1');
       const slugInp = document.getElementById('blog-slug');
       const titleInp = document.getElementById('blog-title');
-      let slugManual = false;
+      const crumbInp = document.getElementById('blog-breadcrumb');
+      let slugManual = Boolean(post);
       let titleManual = false;
+      let crumbManual = false;
+      const initialH1 = post ? String(post.h1 || '').trim() : '';
+      const initialTitle = titleInp ? titleInp.value.trim() : '';
+      const initialCrumb = crumbInp ? crumbInp.value.trim() : '';
+
       slugInp?.addEventListener('input', () => { slugManual = true; });
       titleInp?.addEventListener('input', () => { titleManual = true; });
+      crumbInp?.addEventListener('input', () => { crumbManual = true; });
       h1Inp?.addEventListener('input', () => {
-        const val = h1Inp.value;
-        if (!slugManual && slugInp) {
-          slugInp.value = val.toLowerCase().trim().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
+        const val = h1Inp.value.trim();
+        if (!post && !slugManual && slugInp) {
+          slugInp.value = val.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
         }
         if (!titleManual && titleInp) {
-          titleInp.value = val ? `${val} — Igloo Himalaya Treks` : '';
+          if (!post) {
+            titleInp.value = val ? `${val} — Igloo Himalaya Treks` : '';
+          } else if (val && initialH1 && initialTitle && initialTitle.includes(initialH1)) {
+            titleInp.value = initialTitle.replace(initialH1, val);
+          }
+        }
+        if (post && !crumbManual && crumbInp && val && initialH1 && initialCrumb === initialH1) {
+          crumbInp.value = val;
         }
       });
     }

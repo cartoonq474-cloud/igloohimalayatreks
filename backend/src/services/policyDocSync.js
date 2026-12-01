@@ -66,6 +66,7 @@ function createPolicyDocSync({ htmlFileName, heroSelector, containerSelector, ca
     if (metaTitle) {
       $('title').first().text(metaTitle);
       $('meta[property="og:title"]').first().attr('content', metaTitle);
+      $('meta[name="twitter:title"]').first().attr('content', metaTitle);
     }
     if (metaDescription) {
       $('meta[name="description"]').first().attr('content', metaDescription);
@@ -80,8 +81,11 @@ function createPolicyDocSync({ htmlFileName, heroSelector, containerSelector, ca
       const sHero = $(heroSelector);
       const heroPs = sHero.find('p');
       if (sec.hero.title) sHero.find('h1').first().text(sec.hero.title);
+      else if (page && page.title) sHero.find('h1').first().text(page.title);
       if (sec.hero.subtitle) heroPs.eq(0).text(sec.hero.subtitle);
       if (sec.hero.lastUpdated) heroPs.eq(1).text(sec.hero.lastUpdated);
+    } else if (page && page.title) {
+      $(heroSelector).find('h1').first().text(page.title);
     }
 
     if (Array.isArray(sec.cards) && sec.cards.length) {

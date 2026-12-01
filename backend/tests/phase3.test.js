@@ -410,4 +410,101 @@ describe('Phase 3 CMS Content Modules: Packages, Destinations, Blogs, Pages, Rev
       }
     }
   });
+
+  it('serves live updated titles from PostgreSQL ahead of stale static HTML on packages, destinations, and CMS pages', async () => {
+    const envConfig = require('../src/config/env');
+    const prevIsVercel = envConfig.isVercel;
+    envConfig.isVercel = true;
+    const staleSlug = `stale-static-trek-${suffix}`;
+    const staleDir = path.join(ROOT_DIR, 'trek', staleSlug);
+    const staleFile = path.join(staleDir, 'index.html');
+    let pkgId = null;
+
+    // Also snapshot a CMS page title to restore after test
+    const origAbout = await prisma.page.findUnique({ where: { slug: 'about-us' }, include: { seo: true } });
+
+    try {
+      // Simulate a pre-existing committed static HTML file with an old title
+      fs.mkdirSync(staleDir, { recursive: true });
+      fs.writeFileSync(
+        staleFile,
+        '<!DOCTYPE html><html><head><title>Old Stale Static Title</title></head><body><h1>Old Stale Static Title</h1></body></html>',
+        'utf8'
+      );
+
+      const createRes = await adminAgent
+        .post('/api/v1/admin/packages')
+        .set('X-CSRF-Token', adminCsrf)
+        .send({
+          slug: staleSlug,
+          trekKey: `stale_static_${suffix}`,
+          type: 'TREK',
+          title: `Fresh Live DB Title ${suffix}`,
+          durationDays: 12,
+          maxAltitudeM: 4600,
+          startingPriceUsd: 1290,
+          status: 'PUBLISHED',
+          highlightsJson: ['Live DB SSR overrides stale static HTML'],
+          itineraryDays: [{ dayNumber: 1, title: 'Kathmandu', altitudeM: 1400, descriptionHtml: '<p>Day 1</p>' }],
+          faqs: [{ category: 'GENERAL', question: 'Live?', answerHtml: '<p>Yes.</p>', sortOrder: 0 }],
+          seo: { metaTitle: `Fresh Live DB Title ${suffix} — Igloo Himalaya Treks`, metaDescription: 'Fresh live DB meta description.' }
+        });
+      assert.equal(createRes.statusCode, 201);
+      pkgId = createRes.body.data.package.id;
+
+      // Verify GET /trek/:slug serves the live DB title instead of the stale static HTML file on disk
+      const liveRes = await request(app).get(`/trek/${staleSlug}/`);
+      assert.equal(liveRes.statusCode, 200);
+      assert.ok(liveRes.text.includes(`Fresh Live DB Title ${suffix}`), 'Expected live DB title in SSR HTML');
+      assert.ok(!liveRes.text.includes('Old Stale Static Title'), 'Should not serve stale static HTML title');
+
+      // Update package title via PATCH and confirm SSR reflects the new title immediately
+      const patchRes = await adminAgent
+        .patch(`/api/v1/admin/packages/${pkgId}`)
+        .set('X-CSRF-Token', adminCsrf)
+        .send({
+          title: `Renamed Live DB Title ${suffix}`,
+          seo: { metaTitle: `Renamed Live DB Title ${suffix} — Igloo Himalaya Treks` }
+        });
+      assert.equal(patchRes.statusCode, 200);
+
+      const liveRenamedRes = await request(app).get(`/trek/${staleSlug}`);
+      assert.equal(liveRenamedRes.statusCode, 200);
+      assert.ok(liveRenamedRes.text.includes(`Renamed Live DB Title ${suffix}`), 'Expected renamed DB title immediately');
+
+      // Verify CMS Page live SSR serves updated title in simulated Vercel mode without touching disk
+      if (origAbout && origAbout.status === 'PUBLISHED') {
+        const tempPageTitle = `About Igloo Live Test ${suffix}`;
+        await adminAgent
+          .patch('/api/v1/admin/pages/about-us')
+          .set('X-CSRF-Token', adminCsrf)
+          .send({
+            title: tempPageTitle,
+            sectionsJson: { ...(origAbout.sectionsJson || {}), hero: { ...((origAbout.sectionsJson && origAbout.sectionsJson.hero) || {}), title: tempPageTitle } },
+            seo: { metaTitle: tempPageTitle }
+          });
+        const aboutRes = await request(app).get('/about-us/');
+        assert.equal(aboutRes.statusCode, 200);
+        assert.ok(aboutRes.text.includes(tempPageTitle), 'Expected updated About Us title in live SSR HTML');
+      }
+    } finally {
+      envConfig.isVercel = prevIsVercel;
+      if (pkgId) {
+        await prisma.package.deleteMany({ where: { id: pkgId } });
+      }
+      if (origAbout) {
+        await prisma.page.update({
+          where: { slug: 'about-us' },
+          data: { title: origAbout.title, sectionsJson: origAbout.sectionsJson }
+        });
+        if (origAbout.seoId && origAbout.seo) {
+          await prisma.seoMeta.update({
+            where: { id: origAbout.seoId },
+            data: { metaTitle: origAbout.seo.metaTitle }
+          });
+        }
+      }
+      removeStaticDirSafe(staleDir);
+    }
+  });
 });

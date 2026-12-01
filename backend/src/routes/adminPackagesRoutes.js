@@ -16,6 +16,8 @@ const { requireCsrf } = require('../middleware/csrf');
 const { recordAuditLog } = require('../services/auditService');
 const { sanitizeRichHtml } = require('../utils/sanitize');
 const { publishPackageToStatic, rebuildSitemapXml, removeStaticDirSafe } = require('../services/publishService');
+const { extractOverview } = require('../services/packageDomMapper');
+const cheerio = require('cheerio');
 const {
   BASELINE_PACKAGE_CATEGORIES,
   resolveCategoryListingMeta,
@@ -434,6 +436,28 @@ router.get(
 
     if (!pkg) {
       return next(new AppError(404, 'PACKAGE_NOT_FOUND', 'Package not found.'));
+    }
+
+    if (!pkg.overviewHtml || !String(pkg.overviewHtml).trim()) {
+      const folder = pkg.type === 'TOUR' ? 'tour' : 'trek';
+      const candidatePaths = [
+        path.join(ROOT_DIR, folder, pkg.slug, 'index.html'),
+        path.join(ROOT_DIR, folder === 'tour' ? 'trek' : 'tour', pkg.slug, 'index.html')
+      ];
+      for (const filePath of candidatePaths) {
+        if (!fs.existsSync(filePath)) continue;
+        try {
+          const raw = fs.readFileSync(filePath, 'utf8');
+          if (/<meta\s+http-equiv=["']refresh["']/i.test(raw)) continue;
+          const extracted = extractOverview(cheerio.load(raw));
+          if (extracted && extracted.overviewHtml) {
+            pkg.overviewHtml = extracted.overviewHtml;
+            break;
+          }
+        } catch (_err) {
+          // ignore read error
+        }
+      }
     }
 
     return sendSuccess(res, { package: pkg });

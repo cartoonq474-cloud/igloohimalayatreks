@@ -142,14 +142,24 @@ function extractOverview($) {
     });
   }
 
-  // Narrative Paragraphs (either existing .rte-overview-content wrapper or direct <p> inside #section-overview)
+  // Narrative Paragraphs (either existing .rte-overview-content wrapper, direct <p>, or wrapped <div><p>)
   const rteWrap = overview.find('[data-rte-overview]').first();
   let overviewHtml = null;
   if (rteWrap.length) {
     overviewHtml = (rteWrap.html() || '').trim() || null;
   } else {
     const paragraphs = [];
-    overview.children('p').each((_i, p) => {
+    let pNodes = overview.children('p');
+    if (!pNodes.length) {
+      const wrappedDiv = overview.children('div').filter((_i, el) => {
+        const $el = $(el);
+        return $el.children('p').length > 0 && !$el.find('.trek-expert-cta-card, .rich-highlights-grid').length && !$el.find('polyline[points="20 6 9 17 4 12"]').length;
+      }).first();
+      if (wrappedDiv.length) {
+        pNodes = wrappedDiv.children('p');
+      }
+    }
+    pNodes.each((_i, p) => {
       const html = cleanText($(p).html());
       if (html && !/chat with us/i.test(html)) {
         paragraphs.push(`<p>${$(p).html().trim()}</p>`);

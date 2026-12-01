@@ -294,7 +294,23 @@ router.post(
       req
     });
 
-    return sendSuccess(res, { post: created }, 201);
+    let publishedRoute = null;
+    let publishWarning = null;
+    let staticSynced = false;
+    if (created.status === 'PUBLISHED' && req.currentUser.hasPermission('blogs:publish')) {
+      try {
+        const pub = await publishBlogPostToStatic(created.id);
+        publishedRoute = pub.route;
+        staticSynced = pub.staticSynced !== false;
+        if (staticSynced) {
+          await rebuildSitemapXml().catch(() => {});
+        }
+      } catch (err) {
+        publishWarning = err.message;
+      }
+    }
+
+    return sendSuccess(res, { post: created, publishedRoute, publishWarning, staticSynced }, 201);
   })
 );
 
@@ -374,12 +390,22 @@ router.patch(
     });
 
     let publishedRoute = null;
+    let publishWarning = null;
+    let staticSynced = false;
     if (updated.status === 'PUBLISHED' && req.currentUser.hasPermission('blogs:publish')) {
-      const pub = await publishBlogPostToStatic(updated.id).catch(() => null);
-      if (pub) publishedRoute = pub.route;
+      try {
+        const pub = await publishBlogPostToStatic(updated.id);
+        publishedRoute = pub.route;
+        staticSynced = pub.staticSynced !== false;
+        if (staticSynced) {
+          await rebuildSitemapXml().catch(() => {});
+        }
+      } catch (err) {
+        publishWarning = err.message;
+      }
     }
 
-    return sendSuccess(res, { post: updated, publishedRoute });
+    return sendSuccess(res, { post: updated, publishedRoute, publishWarning, staticSynced });
   })
 );
 
@@ -412,13 +438,19 @@ router.post(
     });
 
     let publishedRoute = null;
+    let staticSynced = false;
     if (nextStatus === 'PUBLISHED') {
       const pub = await publishBlogPostToStatic(updated.id).catch(() => null);
-      if (pub) publishedRoute = pub.route;
-      await rebuildSitemapXml().catch(() => {});
+      if (pub) {
+        publishedRoute = pub.route;
+        staticSynced = pub.staticSynced !== false;
+      }
+      if (staticSynced) {
+        await rebuildSitemapXml().catch(() => {});
+      }
     }
 
-    return sendSuccess(res, { post: updated, publishedRoute });
+    return sendSuccess(res, { post: updated, publishedRoute, staticSynced });
   })
 );
 

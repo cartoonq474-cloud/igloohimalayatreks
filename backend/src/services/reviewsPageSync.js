@@ -187,6 +187,7 @@ function syncReviewsPageDom(rawHtml, page) {
   if (metaTitle) {
     $('title').first().text(metaTitle);
     $('meta[property="og:title"]').first().attr('content', metaTitle);
+    $('meta[name="twitter:title"]').first().attr('content', metaTitle);
   }
   if (metaDescription) {
     $('meta[name="description"]').first().attr('content', metaDescription);
@@ -206,6 +207,7 @@ function syncReviewsPageDom(rawHtml, page) {
       pillEl.html(`${svg ? `${svg}\n            ` : ''}${escapeHtml(h.pill)}`);
     }
     if (h.title) sHero.find('h1.reviews-hero-title').text(h.title);
+    else if (page && page.title) sHero.find('h1.reviews-hero-title').text(page.title);
     if (h.desc) sHero.find('p.reviews-hero-desc').text(h.desc);
 
     const scMain = sHero.find('.scorecard-main-stat');

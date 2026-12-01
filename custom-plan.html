@@ -1660,16 +1660,22 @@
             const payload = refCode
               ? { "Reference Code": refCode, ...emailPayload }
               : emailPayload;
+            const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+            const timerId = controller ? setTimeout(() => controller.abort(), 4000) : null;
             try {
               const res = await fetch('https://formsubmit.co/ajax/igloohimalayatreks@gmail.com', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' },
-                body: JSON.stringify(payload)
+                keepalive: true,
+                body: JSON.stringify(payload),
+                ...(controller ? { signal: controller.signal } : {})
               });
               const data = await res.json().catch(() => null);
               return Boolean(res.ok && data && (data.success === true || data.success === 'true'));
             } catch (_err) {
               return false;
+            } finally {
+              if (timerId) clearTimeout(timerId);
             }
           };
 
