@@ -8,6 +8,8 @@ const ROOT_DIR = path.resolve(__dirname, '..', '..', '..');
 
 const TICKER_CHECK_SVG = `<span class="check-icon-green"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#1A96C8" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" style="display:inline-block; vertical-align:middle;"><polyline points="20 6 9 17 4 12" /></svg></span>`;
 const FAQ_BUBBLE_SVG = `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" /></svg>`;
+const STAR_SVG_ORANGE = `<svg width="15" height="15" viewBox="0 0 24 24" fill="#F6851F" style="display:inline-block; vertical-align:middle;"><use href="#icon-star" /></svg>`;
+const VERIFIED_CHECK_SVG = `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#1A96C8" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" style="display:inline-block; vertical-align:middle;"><polyline points="20 6 9 17 4 12" /></svg>`;
 
 function cleanText(str) {
   return String(str || '').replace(/\s+/g, ' ').trim();
@@ -26,7 +28,7 @@ function escapeHtml(str) {
 function sanitizeHref(href) {
   const s = String(href || '').trim();
   if (!s) return '#';
-  if (/^(https?:|mailto:|tel:|#|\/|\.\.\/|\.|javascript:)/i.test(s)) return s;
+  if (/^(https?:|mailto:|tel:|#|\/|\.\.\/|\.)/i.test(s)) return s;
   if (/^[a-z0-9_-]+(\/|[a-z0-9_.-]*\.html)?$/i.test(s)) return s;
   return '#';
 }
@@ -52,8 +54,173 @@ function replaceBgUrl(styleAttr, newUrl) {
   return `background-image: url('${cleanUrl}');`;
 }
 
+function textWithoutChildren($, $el) {
+  const clone = $el.clone();
+  clone.children().remove();
+  return cleanText(clone.text());
+}
+
 /**
- * Extracts all major sections of the flagship homepage (index.html).
+ * Shared extractor for the 4 homepage bestseller-style carousels:
+ * #best-selling-packages, #short-treks-packages, #peak-climbing, #tour-packages.
+ */
+function extractCarouselSection($, selector) {
+  const sec = $(selector);
+  const cards = [];
+  sec.find('.bestseller-carousel-track > a.bestseller-card').each((_i, a) => {
+    const $a = $(a);
+    const $img = $a.find('img.bestseller-img').first();
+    const oldPriceEl = $a.find('.bestseller-old-price').first();
+    cards.push({
+      href: $a.attr('href') || '#',
+      badgeText: cleanText($a.find('.bestseller-badge span').last().text()),
+      imageUrl: $img.attr('src') || '',
+      imageAlt: $img.attr('alt') || '',
+      ratingText: cleanText($a.find('.bestseller-rating-pill span').last().text()),
+      oldPrice: oldPriceEl.length ? cleanText(oldPriceEl.text()) : '',
+      price: cleanText($a.find('.bestseller-price-amount').first().text()),
+      priceSuffix: cleanText($a.find('.bestseller-price-pp').first().text() || 'PP'),
+      title: cleanText($a.find('.bestseller-card-title').first().text())
+    });
+  });
+  return {
+    title: cleanText(sec.find('h2.section-title').first().text()),
+    desc: cleanText(sec.find('p.section-desc').first().text()),
+    cards
+  };
+}
+
+/**
+ * Shared DOM syncer for the 4 homepage bestseller-style carousels.
+ * Clones the existing card structure so SVG icons, CSS classes, and layout remain 100% intact.
+ */
+function syncCarouselSection($, selector, data) {
+  if (!data || typeof data !== 'object') return;
+  const sec = $(selector);
+  if (!sec.length) return;
+
+  if (data.title) sec.find('h2.section-title').first().text(data.title);
+  if (data.desc) sec.find('p.section-desc').first().text(data.desc);
+
+  if (!Array.isArray(data.cards)) return;
+  const track = sec.find('.bestseller-carousel-track').first();
+  const existingCards = track.children('a.bestseller-card');
+  if (!track.length || !existingCards.length) return;
+
+  const tmplHtml = $.html(existingCards.first());
+  const validCards = data.cards.filter((c) => c && c.title);
+  if (!validCards.length) return;
+
+  track.empty();
+  validCards.forEach((c) => {
+    const $card = cheerio.load(`<div class="_wrap">${tmplHtml}</div>`, { decodeEntities: false })('a.bestseller-card').first();
+    $card.attr('href', sanitizeHref(c.href || '#'));
+    if (c.badgeText) {
+      const badgeSpans = $card.find('.bestseller-badge span');
+      if (badgeSpans.length) badgeSpans.last().text(c.badgeText);
+    }
+    const $img = $card.find('img.bestseller-img').first();
+    if ($img.length) {
+      if (c.imageUrl) $img.attr('src', normalizeRootMediaUrl(c.imageUrl));
+      $img.attr('alt', c.imageAlt || c.title || '');
+    }
+    if (c.ratingText) {
+      const ratingSpans = $card.find('.bestseller-rating-pill span');
+      if (ratingSpans.length) ratingSpans.last().text(c.ratingText);
+    }
+    const priceFromEl = $card.find('.bestseller-price-from').first();
+    if (priceFromEl.length) {
+      if (c.oldPrice && String(c.oldPrice).trim()) {
+        priceFromEl.html(`from <s class="bestseller-old-price">${escapeHtml(c.oldPrice)}</s>`);
+      } else {
+        priceFromEl.text('from');
+      }
+    }
+    if (c.price) $card.find('.bestseller-price-amount').first().text(c.price);
+    if (c.priceSuffix !== undefined) {
+      $card.find('.bestseller-price-pp').first().text(c.priceSuffix || 'PP');
+    }
+    $card.find('.bestseller-card-title').first().text(c.title);
+    track.append('\n              ' + $.html($card));
+  });
+}
+
+function extractVideoReviewCards($, container) {
+  const cards = [];
+  container.find('.video-reviews-ticker-track > .video-card').each((_i, el) => {
+    const $c = $(el);
+    if ($c.attr('aria-hidden') === 'true') return;
+    const ratingClone = $c.find('.badge-rating-green').first().clone();
+    ratingClone.find('svg').remove();
+    const nameEl = $c.find('.video-user-info h5').first();
+    cards.push({
+      videoSrc: $c.attr('data-video-src') || '',
+      videoTitle: $c.attr('data-video-title') || '',
+      videoSub: $c.attr('data-video-sub') || '',
+      thumbUrl: extractBgUrl($c.attr('style')) || $c.find('img.video-avatar').attr('src') || '',
+      rating: cleanText(ratingClone.text()) || '5.0',
+      country: cleanText($c.find('.badge-date-translucent').first().text()),
+      name: textWithoutChildren($, nameEl),
+      tripLabel: cleanText($c.find('.video-user-info span').last().text())
+    });
+  });
+  return cards;
+}
+
+function extractCustomerReviewCards($, container) {
+  const cards = [];
+  container.find('.customer-reviews-ticker-track > .customer-card').each((_i, el) => {
+    const $c = $(el);
+    if ($c.attr('aria-hidden') === 'true') return;
+    const ratingClone = $c.find('.badge-rating-green').first().clone();
+    ratingClone.find('svg').remove();
+    const footerCols = $c.find('.customer-card-footer > div');
+    const infoRows = footerCols.eq(1).children('div');
+    cards.push({
+      theme: $c.hasClass('customer-card-green') ? 'green' : 'brown',
+      rating: cleanText(ratingClone.text()) || '5.0',
+      dateLabel: cleanText($c.find('.customer-card-header > span').last().text()),
+      title: cleanText($c.find('.customer-card-body h4').first().text()),
+      quote: cleanText($c.find('.customer-card-body p').first().text()),
+      initials: cleanText(footerCols.eq(0).text()),
+      authorName: textWithoutChildren($, infoRows.eq(0)),
+      tripLabel: cleanText(infoRows.eq(1).text())
+    });
+  });
+  return cards;
+}
+
+function extractPlatformPanel($, panelEl) {
+  const $p = $(panelEl);
+  const ratingSpans = $p.find('.platform-summary-banner .platform-rating-info').children('span');
+  const ctaBtn = $p.find('.platform-summary-banner a').first();
+  const cards = [];
+  $p.find('.platform-reviews-ticker-track > .platform-review-card').each((_i, el) => {
+    const $c = $(el);
+    if ($c.attr('aria-hidden') === 'true') return;
+    const topBadge = $c.find('> div').first().find('> div').first().children('span').last();
+    const userInfo = $c.find('.platform-user-row > div').last().children('div');
+    cards.push({
+      platformBadge: cleanText(topBadge.text()) || 'TripAdvisor',
+      title: cleanText($c.find('h4').first().text()),
+      quote: cleanText($c.find('p').first().text()),
+      initials: cleanText($c.find('.avatar-initials').first().text()),
+      authorName: textWithoutChildren($, userInfo.eq(0)),
+      meta: cleanText(userInfo.eq(1).text())
+    });
+  });
+
+  return {
+    score: cleanText(ratingSpans.eq(1).text() || '5.0'),
+    summaryText: cleanText(ratingSpans.eq(2).text()),
+    ctaLabel: cleanText(ctaBtn.text()),
+    ctaHref: ctaBtn.attr('href') || '#',
+    cards
+  };
+}
+
+/**
+ * Extracts all current sections of the flagship homepage (index.html).
  */
 function extractHomePageSections(rawHtml) {
   const $ = cheerio.load(rawHtml, { decodeEntities: false });
@@ -67,6 +234,14 @@ function extractHomePageSections(rawHtml) {
   const h1Main = cleanText(h1Clone.text());
 
   const subP = $('#hero-subheading-p');
+  const proofAvatars = [];
+  sHero.find('.proof-cta-pill .avatar-stack img').each((_i, img) => {
+    proofAvatars.push({
+      src: $(img).attr('src') || '',
+      alt: $(img).attr('alt') || 'Trekker'
+    });
+  });
+
   const tickerItems = [];
   sHero.find('.hero-ticker-track > .hero-feature-item-light').each((_i, el) => {
     if ($(el).attr('aria-hidden') === 'true') return;
@@ -77,14 +252,20 @@ function extractHomePageSections(rawHtml) {
     });
   });
 
+  const desktopPreload = $('link[rel="preload"][as="image"][media*="min-width"]').first().attr('href');
+  const mobilePreload = $('link[rel="preload"][as="image"][media*="max-width"]').first().attr('href');
+  const videoEl = $('#hero-bg-video-1');
+
   // 2. Summit Milestones (#summit-milestones)
   const sMilestones = $('#summit-milestones');
   const milestoneCards = [];
   sMilestones.find('.milestones-grid > a.milestone-card').each((_i, a) => {
     const $a = $(a);
+    const $img = $a.find('img.milestone-img').first();
     milestoneCards.push({
       href: $a.attr('href') || '#',
-      imageUrl: $a.find('img.milestone-img').attr('src') || '',
+      imageUrl: $img.attr('src') || '',
+      imageAlt: $img.attr('alt') || '',
       altitude: cleanText($a.find('.milestone-alt-pill').text()),
       tag: cleanText($a.find('.milestone-tag').text()),
       title: cleanText($a.find('.milestone-title').text()),
@@ -92,94 +273,113 @@ function extractHomePageSections(rawHtml) {
     });
   });
 
-  // 3. Regions (#regions)
-  const sRegions = $('#regions');
-  const regionCards = [];
-  sRegions.find('.dest-regions-grid > .dest-package-card').each((_i, el) => {
-    const $c = $(el);
-    regionCards.push({
-      badge: cleanText($c.find('.dest-card-badge').text()),
-      title: cleanText($c.find('.dest-card-title').text()),
-      subregion: cleanText($c.find('.dest-card-subregion').text()),
-      summary: cleanText($c.find('.dest-hover-summary').text()),
-      imageUrl: $c.find('img.dest-card-img').attr('src') || '',
-      href: $c.find('a.btn-explore-dest').attr('href') || '#',
-      ctaLabel: cleanText($c.find('a.btn-explore-dest').text())
-    });
+  // 3-6. Package Carousels (Best Selling, Short Treks, Peak Climbing, Tour Packages)
+  const bestSelling = extractCarouselSection($, '#best-selling-packages');
+  const shortTreks = extractCarouselSection($, '#short-treks-packages');
+  const peakClimbing = extractCarouselSection($, '#peak-climbing');
+  const tourPackages = extractCarouselSection($, '#tour-packages');
+
+  // 7. Reviews Section (#reviews-section)
+  const sRev = $('#reviews-section');
+  const revCta = sRev.find('> .container > div:last-child a.btn').first();
+  const platSubtabs = {};
+  sRev.find('.platform-subtabs > .platform-subtab-btn').each((_i, btn) => {
+    const key = $(btn).attr('data-platform');
+    if (key) platSubtabs[key] = cleanText($(btn).text());
   });
+  const firstPlat = sRev.find('.platform-reviews-content[data-platform="all"]');
+  const firstPlatSpans = firstPlat.find('.platform-summary-banner .platform-rating-info').children('span');
 
-  // 4. Showcase Section Headers (Activity, Popular, Peak, Tours)
-  const sAct = $('#activity-packages');
-  const sPop = $('#popular-treks');
-  const sPeak = $('#peak-climbing');
-  const sTour = $('#tour-packages');
-
-  // 5. How It Works (#how-it-works)
+  // 8. How It Works (#how-it-works)
   const sHow = $('#how-it-works');
   const howSteps = [];
-  sHow.find('.how-works-cards-track > .how-step-card').each((_i, el) => {
+  sHow.find('.how-works-steps-list > button.how-step-item').each((_i, el) => {
     const $s = $(el);
     howSteps.push({
+      step: cleanText($s.attr('data-step') || String(_i + 1)),
+      pill: $s.attr('data-pill') || cleanText($s.find('.how-step-title').text()),
+      imageUrl: $s.attr('data-card-img') || '',
+      imageAlt: $s.attr('data-card-alt') || '',
+      fitMode: $s.attr('data-fit') || 'cover',
       badge: cleanText($s.find('.how-step-badge').text()),
       title: cleanText($s.find('.how-step-title').text()),
       desc: cleanText($s.find('.how-step-desc').text())
     });
   });
 
-  // 6. Reviews Header (#reviews-section)
-  const sRev = $('#reviews-section');
-  const platformSummary = sRev.find('.platform-summary-banner .platform-rating-info');
-  const ratingSpans = platformSummary.children('span');
-
-  // 7. Experience Gallery (#trekking-gallery)
-  const sGal = $('#trekking-gallery');
-  const galleryCards = [];
-  sGal.find('.trekking-gallery-track .gallery-card').each((_i, el) => {
-    const $c = $(el);
-    galleryCards.push({
-      imageUrl: extractBgUrl($c.attr('style')),
-      badge: cleanText($c.find('.gallery-card-badge').text()),
-      title: cleanText($c.find('.gallery-card-title').text()),
-      desc: cleanText($c.find('.gallery-card-desc').text())
-    });
-  });
-
-  // 8. Why Igloo Himalaya Treks (#trust-safety)
+  // 9. Why Igloo Himalaya Treks (#trust-safety)
   const sWhy = $('#trust-safety');
   const whyCards = [];
   sWhy.find('.why-igloo-card-grid > .why-igloo-card').each((_i, el) => {
     const $c = $(el);
     whyCards.push({
       title: cleanText($c.find('.why-igloo-card-title').text()),
-      desc: cleanText($c.find('.why-igloo-card-desc').text())
+      desc: cleanText($c.find('.why-igloo-card-desc').text()),
+      inquiryTitle: $c.attr('data-trek-title') || cleanText($c.find('.why-igloo-card-title').text())
     });
   });
 
-  // 9. Founder Message (#founder-message)
+  // 10. Founder Message (#founder-message)
   const sFnd = $('#founder-message');
   const founderParas = sFnd.find('.founder-right-col p.founder-letter-text');
 
-  // 10. Team Specialists (#team-specialists)
+  // 11. Resources (#resources-section: Webinars & Blogs Bento)
+  const sRes = $('#resources-section');
+  const resBtn = $('#resources-view-all-btn');
+  const webinars = [];
+  sRes.find('#resources-carousel-track > .resource-card').each((_i, el) => {
+    const $c = $(el);
+    const $thumb = $c.find('.resource-thumb-wrapper').first();
+    webinars.push({
+      videoSrc: $c.attr('data-video-src') || '',
+      videoTitle: $c.attr('data-video-title') || '',
+      videoSub: $c.attr('data-video-sub') || 'Igloo Himalaya Treks · YouTube',
+      thumbUrl: $thumb.attr('data-bg') || extractBgUrl($thumb.attr('style')) || '',
+      title: cleanText($c.find('.resource-card-title').first().text())
+    });
+  });
+  const featBlogEl = sRes.find('#resources-blogs-bento > a.blog-bento-featured').first();
+  const featBlogImg = featBlogEl.find('img.blog-bento-featured-img').first();
+  const featuredBlog = {
+    href: featBlogEl.attr('href') || '#',
+    imageUrl: featBlogImg.attr('src') || '',
+    imageAlt: featBlogImg.attr('alt') || '',
+    meta: cleanText(featBlogEl.find('.blog-bento-meta span').last().text()),
+    title: cleanText(featBlogEl.find('.blog-bento-featured-title').first().text())
+  };
+  const blogItems = [];
+  sRes.find('#resources-blogs-bento .blog-bento-list > a.blog-bento-item').each((_i, el) => {
+    const $b = $(el);
+    const $img = $b.find('img').first();
+    blogItems.push({
+      href: $b.attr('href') || '#',
+      imageUrl: $img.attr('src') || '',
+      imageAlt: $img.attr('alt') || '',
+      meta: cleanText($b.find('.blog-bento-meta span').last().text()),
+      title: cleanText($b.find('.blog-bento-item-title').first().text())
+    });
+  });
+
+  // 12. Team Specialists (#team-specialists)
   const sTeam = $('#team-specialists');
   const teamCards = [];
   sTeam.find('.team-cards-grid > .team-card').each((_i, el) => {
     const $c = $(el);
+    const mailHref = $c.find('.team-social-links a[href^="mailto:"]').first().attr('href') || '';
     teamCards.push({
-      imageUrl: extractBgUrl($c.attr('style')),
+      imageUrl: $c.attr('data-bg') || extractBgUrl($c.attr('style')) || '',
       bio: cleanText($c.find('.team-card-bio').text()),
       name: cleanText($c.find('.team-name-role h4').text()),
       role: cleanText($c.find('.team-name-role span').text()),
-      profileHref: $c.find('.team-social-links a').first().attr('href') || '#'
+      profileHref: $c.find('.team-social-links a').first().attr('href') || '#',
+      email: mailHref.replace(/^mailto:/i, ''),
+      linkedinHref: $c.find('.team-social-links a[title="LinkedIn"]').first().attr('href') || ''
     });
   });
   const sSup = sTeam.find('.team-support-pill-card');
+  const allTeamAnchor = sTeam.find('.container > div').filter((_i, el) => $(el).find('a[href="team.html"]').length > 0).find('a').first();
 
-  // 11. Resources & Newsletter
-  const sRes = $('#resources-section');
-  const resBtn = $('#resources-view-all-btn');
-  const sNews = $('#newsletter-cta');
-
-  // 12. Categorized FAQs (#faq)
+  // 13. Categorized FAQs (#faq)
   const sFaq = $('#faq');
   const faqTitleEl = sFaq.find('h2.faq-title-main').clone();
   const faqHighlight = cleanText(faqTitleEl.find('span').text());
@@ -199,8 +399,7 @@ function extractHomePageSections(rawHtml) {
     faqCategories.push({ key, label, items });
   });
 
-  // 13. Bottom Adventure CTA & Associated Logos
-  const sCta = $('section.cta-banner-section');
+  // 14. Associated Logos
   const sAssoc = $('section.associated-section');
   const assocLogos = [];
   sAssoc.find('.associated-grid > a.associated-card').each((_i, a) => {
@@ -216,59 +415,54 @@ function extractHomePageSections(rawHtml) {
 
   return {
     hero: {
-      posterUrl: $('#hero-bg-video-1').attr('poster') || 'images/hero-himalayas.webp',
+      posterUrl: videoEl.attr('poster') || desktopPreload || 'images/hero-himalayas.webp',
+      mobilePosterUrl: mobilePreload || 'images/hero-himalayas-mobile.webp',
+      videoUrl: videoEl.attr('data-video-src') || 'video/hero-himalayas-scenic.mp4',
+      ratingBrand: cleanText(sHero.find('.gr-brand-name').text() || 'Reviews'),
       ratingText: cleanText(sHero.find('.gr-rating-title strong').text() || '4.9'),
       pillHighlight: h1Pill,
       titleMain: h1Main,
       introText: cleanText(subP.children('span').first().text()),
       extraText: cleanText($('#hero-extra-text').text()),
       learnMoreLabel: cleanText($('#hero-btn-label').text() || 'Learn more'),
+      proofAvatars,
       trustedLabel: cleanText(sHero.find('.proof-cta-pill > span').first().text()),
       ctaButtonLabel: cleanText(sHero.find('.btn-cta-green').first().text()),
       tickerItems
     },
     milestones: {
-      pill: cleanText(sMilestones.find('.pill').first().text()),
       title: cleanText(sMilestones.find('h2.section-title').first().text()),
       desc: cleanText(sMilestones.find('p.section-desc').first().text()),
       cards: milestoneCards
     },
-    regions: {
-      pill: cleanText(sRegions.find('.pill').first().text()),
-      title: cleanText(sRegions.find('h2.section-title').first().text()),
-      desc: cleanText(sRegions.find('p.section-desc').first().text()),
-      cards: regionCards
-    },
-    showcases: {
-      activityTitleHtml: cleanText(sAct.find('h2.act-title-main').html()),
-      activitySubtitle: cleanText(sAct.find('p.act-subtitle-text').text()),
-      popularTitle: cleanText(sPop.find('h2.section-title').text()),
-      popularDesc: cleanText(sPop.find('p.section-desc').text()),
-      peakPill: cleanText(sPeak.find('.pill').first().text()),
-      peakTitleHtml: cleanText(sPeak.find('h2.section-title').html()),
-      peakDesc: cleanText(sPeak.find('p.section-desc').text()),
-      tourPill: cleanText(sTour.find('.pill').first().text()),
-      tourTitleHtml: cleanText(sTour.find('h2.section-title').html()),
-      tourDesc: cleanText(sTour.find('p.section-desc').text())
-    },
-    howItWorks: {
-      pill: cleanText(sHow.find('.how-works-subtitle-pill').text()),
-      titleHtml: cleanText(sHow.find('h2.how-works-title').html()),
-      desc: cleanText(sHow.find('p.how-works-desc').text()),
-      steps: howSteps
-    },
+    bestSelling,
+    shortTreks,
+    peakClimbing,
+    tourPackages,
     reviews: {
-      pill: cleanText(sRev.find('.pill').first().text()),
       title: cleanText(sRev.find('h2.section-title').first().text()),
       desc: cleanText(sRev.find('p.section-desc').first().text()),
-      platformScore: cleanText(ratingSpans.eq(1).text()),
-      platformCountText: cleanText(ratingSpans.eq(2).text())
+      platformScore: cleanText(firstPlatSpans.eq(1).text() || '5.0'),
+      platformCountText: cleanText(firstPlatSpans.eq(2).text()),
+      ctaLabel: cleanText(revCta.text()),
+      ctaHref: revCta.attr('href') || 'reviews.html',
+      videoReviews: extractVideoReviewCards($, sRev),
+      customerReviews: extractCustomerReviewCards($, sRev),
+      platformTabLabels: {
+        all: platSubtabs.all || 'All Verified (62)',
+        tripadvisor: platSubtabs.tripadvisor || 'TripAdvisor (37)',
+        google: platSubtabs.google || 'Google Reviews (25)'
+      },
+      platformPanels: {
+        all: extractPlatformPanel($, sRev.find('.platform-reviews-content[data-platform="all"]')),
+        tripadvisor: extractPlatformPanel($, sRev.find('.platform-reviews-content[data-platform="tripadvisor"]')),
+        google: extractPlatformPanel($, sRev.find('.platform-reviews-content[data-platform="google"]'))
+      }
     },
-    gallery: {
-      pill: cleanText(sGal.find('.pill').first().text()),
-      title: cleanText(sGal.find('h2.section-title').first().text()),
-      desc: cleanText(sGal.find('p.section-desc').first().text()),
-      cards: galleryCards
+    howItWorks: {
+      title: cleanText(sHow.find('h2.how-works-title').text()),
+      desc: cleanText(sHow.find('p.how-works-desc').text()),
+      steps: howSteps
     },
     whyUs: {
       title: cleanText(sWhy.find('h2.why-igloo-main-title').text()),
@@ -276,9 +470,9 @@ function extractHomePageSections(rawHtml) {
       cards: whyCards
     },
     founder: {
-      pill: cleanText(sFnd.find('.pill').first().text()),
       titleHtml: cleanText(sFnd.find('h2.section-title').html()),
       subDesc: cleanText(sFnd.find('.founder-left-col p.section-desc').text()),
+      profileHref: sFnd.find('.founder-profile-badge a').first().attr('href') || 'team/surya-lama.html',
       avatarUrl: sFnd.find('img.founder-avatar-img').attr('src') || '',
       name: cleanText(sFnd.find('.founder-signature-text').text()),
       role: cleanText(sFnd.find('.founder-role-title').text()),
@@ -289,48 +483,117 @@ function extractHomePageSections(rawHtml) {
       para2Html: cleanText(founderParas.eq(1).html()),
       closingQuote: cleanText(sFnd.find('.founder-letter-closing').text()),
       ctaLabel: cleanText(sFnd.find('.founder-right-col a span').first().text()),
-      ctaHref: sFnd.find('.founder-right-col a').first().attr('href') || ''
+      ctaHref: sFnd.find('.founder-right-col a').first().attr('href') || 'team/surya-lama.html'
+    },
+    resources: {
+      title: cleanText(sRes.find('h2.resources-title-main').text()),
+      webinarsTabLabel: cleanText(sRes.find('.res-tab-btn[data-res-cat="webinars"]').text() || 'Webinars'),
+      blogsTabLabel: cleanText(sRes.find('.res-tab-btn[data-res-cat="blogs"]').text() || 'Blogs'),
+      webinars,
+      featuredBlog,
+      blogItems,
+      viewAllLabel: cleanText(resBtn.find('span').first().text() || resBtn.text()),
+      viewAllHref: resBtn.attr('href') || 'blog/'
     },
     team: {
-      titleHtml: cleanText(sTeam.find('h2.team-title-main').html()),
+      title: cleanText(sTeam.find('h2.team-title-main').text()),
       subtitle: cleanText(sTeam.find('p.team-subtitle-text').text()),
       cards: teamCards,
-      allTeamLabel: cleanText(sTeam.find('a[href="team.html"] span').first().text()),
+      allTeamLabel: cleanText(allTeamAnchor.find('span').first().text() || allTeamAnchor.text()),
+      allTeamHref: allTeamAnchor.attr('href') || 'team.html',
+      supportProfileHref: sSup.find('.support-avatar-wrapper a').first().attr('href') || 'team/elise-yuan.html',
       supportAvatar: sSup.find('img.support-avatar-img').attr('src') || '',
       supportName: cleanText(sSup.find('.support-pill-left > div:last-child span').eq(0).text()),
       supportSubtitle: cleanText(sSup.find('.support-pill-left > div:last-child span').eq(1).text()),
       supportBtnLabel: cleanText(sSup.find('.btn-support-green').text())
     },
-    resources: {
-      badge: cleanText(sRes.find('.resources-badge-pill').text()),
-      titleHtml: cleanText(sRes.find('h2.resources-title-main').html()),
-      viewAllLabel: cleanText(resBtn.text()),
-      viewAllHref: resBtn.attr('href') || 'blog/'
-    },
-    newsletter: {
-      title: cleanText(sNews.find('h2.newsletter-title').text()),
-      desc: cleanText(sNews.find('p.newsletter-desc').text()),
-      placeholder: $('#newsletter-email-input').attr('placeholder') || 'Enter e-mail address',
-      buttonLabel: cleanText(sNews.find('.newsletter-btn').text()),
-      screenImageUrl: sNews.find('img.laptop-screen-img').attr('src') || ''
-    },
     faqs: {
-      titlePrefix: faqPrefix || 'Frequently Asked',
-      titleHighlight: faqHighlight || 'Questions',
+      titlePrefix: faqPrefix || 'Frequently Asked Questions',
+      titleHighlight: faqHighlight || '',
       subtitle: cleanText(sFaq.find('p.faq-subtitle-text').text()),
       categories: faqCategories
-    },
-    bottomCta: {
-      title: cleanText(sCta.find('.cta-banner-title').text()),
-      desc: cleanText(sCta.find('.cta-banner-desc').text()),
-      buttonLabel: cleanText(sCta.find('.btn-cta-pill-green span').first().text())
     },
     associated: {
       title: cleanText(sAssoc.find('h2.associated-title').text()),
       logos: assocLogos
     },
-    seoKeywords: $('meta[name="keywords"]').attr('content') || ''
+    seoKeywords: $('meta[name="keywords"]').attr('content') || '',
+    ogImageUrl: $('meta[property="og:image"]').attr('content') || ''
   };
+}
+
+function renderVideoReviewCardHtml(c, isDup) {
+  const thumb = normalizeRootMediaUrl(c.thumbUrl || 'images/video-thumb-review-1.webp');
+  return `
+                <div class="video-card play-video-trigger"${isDup ? ' aria-hidden="true"' : ''} data-video-src="${escapeHtml(sanitizeHref(c.videoSrc || ''))}"
+                  data-video-title="${escapeHtml(c.videoTitle || `${c.name}'s Experience`)}" data-video-sub="${escapeHtml(c.videoSub || c.tripLabel || '')}" style="background-image: url('${escapeHtml(thumb)}');">
+                  <div class="video-card-overlay">
+                    <div class="video-top-badges">
+                      <span class="badge-rating-green">${STAR_SVG_ORANGE} ${escapeHtml(c.rating || '5.0')}</span>
+                      <span class="badge-date-translucent">${escapeHtml(c.country || '')}</span>
+                    </div>
+                    <div class="play-button-center">▶</div>
+                    <div class="video-user-footer">
+                      <img loading="lazy" src="${escapeHtml(thumb)}" alt="${escapeHtml(c.name || 'Trekker')}"
+                        class="video-avatar" width="36" height="36" decoding="async">
+                      <div class="video-user-info">
+                        <h5>${escapeHtml(c.name || '')} <span style="color:#60A5FA;">${VERIFIED_CHECK_SVG}</span></h5>
+                        <span>${escapeHtml(c.tripLabel || '')}</span>
+                      </div>
+                    </div>
+                  </div>
+                </div>`;
+}
+
+function renderCustomerReviewCardHtml(c, idx, isDup) {
+  const themeClass = c.theme === 'green' || (c.theme !== 'brown' && idx % 2 === 1)
+    ? 'customer-card-green'
+    : 'customer-card-brown';
+  const initials = c.initials || String(c.authorName || 'IH').split(/\s+/).filter(Boolean).slice(0, 2).map((p) => p[0].toUpperCase()).join('');
+  return `
+                <div class="customer-card ${themeClass}"${isDup ? ' aria-hidden="true"' : ''}>
+                  <div class="customer-card-header">
+                    <span class="badge-rating-green">${STAR_SVG_ORANGE} ${escapeHtml(c.rating || '5.0')}</span>
+                    <span style="font-size:0.8rem; color:rgba(255,255,255,0.75);">${escapeHtml(c.dateLabel || '')}</span>
+                  </div>
+                  <div class="customer-card-body">
+                    <h4>${escapeHtml(c.title || '')}</h4>
+                    <p>${escapeHtml(c.quote || '')}</p>
+                  </div>
+                  <div class="customer-card-footer">
+                    <div style="width:38px; height:38px; border-radius:50%; background:rgba(255,255,255,0.18); border:1.5px solid rgba(255,255,255,0.35); color:#FFFFFF; font-weight:800; font-size:0.85rem; display:flex; align-items:center; justify-content:center; flex-shrink:0;">${escapeHtml(initials)}</div>
+                    <div>
+                      <div style="font-weight:700; font-size:0.9rem;">${escapeHtml(c.authorName || '')} <span style="color:#60A5FA;">${VERIFIED_CHECK_SVG}</span></div>
+                      <div style="font-size:0.75rem; color:rgba(255,255,255,0.75);">${escapeHtml(c.tripLabel || '')}</div>
+                    </div>
+                  </div>
+                </div>`;
+}
+
+function renderPlatformReviewCardHtml(c, isDup) {
+  const isGoogle = /google/i.test(c.platformBadge || '');
+  const badgeStyle = isGoogle
+    ? 'font-size:0.74rem; font-weight:700; color:#1D4ED8; background:#EFF6FF; padding:3px 9px; border-radius:9999px;'
+    : 'font-size:0.74rem; font-weight:700; color:#007948; background:#E8F5E9; padding:3px 9px; border-radius:9999px;';
+  const initials = c.initials || String(c.authorName || 'IH').split(/\s+/).filter(Boolean).slice(0, 2).map((p) => p[0].toUpperCase()).join('');
+  return `
+                  <div class="platform-review-card"${isDup ? ' aria-hidden="true"' : ''}>
+                    <div>
+                      <div style="display:flex; justify-content:space-between; align-items:center;">
+                        <div class="stars-gold">${STAR_SVG_ORANGE}${STAR_SVG_ORANGE}${STAR_SVG_ORANGE}${STAR_SVG_ORANGE}${STAR_SVG_ORANGE}</div>
+                        <span style="${badgeStyle}">${escapeHtml(c.platformBadge || 'TripAdvisor')}</span>
+                      </div>
+                      <h4>${escapeHtml(c.title || '')}</h4>
+                      <p>${escapeHtml(c.quote || '')}</p>
+                    </div>
+                    <div class="platform-user-row">
+                      <div class="avatar-initials">${escapeHtml(initials)}</div>
+                      <div>
+                        <div style="font-weight:700; font-size:0.9rem; color:var(--color-primary-navy);">${escapeHtml(c.authorName || '')} <span style="color:#1A96C8;">${VERIFIED_CHECK_SVG}</span></div>
+                        <div style="font-size:0.75rem; color:var(--color-neutral-600);">${escapeHtml(c.meta || '')}</div>
+                      </div>
+                    </div>
+                  </div>`;
 }
 
 /**
@@ -362,14 +625,44 @@ function syncHomePageDom(rawHtml, page) {
   if (sec.seoKeywords) {
     $('meta[name="keywords"]').first().attr('content', sec.seoKeywords);
   }
+  if (sec.ogImageUrl) {
+    const absOg = /^https?:\/\//i.test(sec.ogImageUrl)
+      ? sec.ogImageUrl
+      : `https://www.igloohimalayatreks.com/${normalizeRootMediaUrl(sec.ogImageUrl)}`;
+    $('meta[property="og:image"]').first().attr('content', absOg);
+    $('meta[name="twitter:image"]').first().attr('content', absOg);
+  }
 
   // 1. Hero & Ticker
   if (sec.hero) {
     const h = sec.hero;
     const sHero = $('section.hero-container-light');
-    if (h.posterUrl) {
-      $('#hero-bg-video-1').attr('poster', normalizeRootMediaUrl(h.posterUrl));
+    const desktopPoster = normalizeRootMediaUrl(h.posterUrl);
+    const mobilePoster = normalizeRootMediaUrl(h.mobilePosterUrl || h.posterUrl);
+
+    if (desktopPoster) {
+      $('#hero-bg-video-1').attr('poster', desktopPoster);
+      $('link[rel="preload"][as="image"][media*="min-width"]').first().attr('href', desktopPoster);
+      const critStyle = $('#critical-css');
+      if (critStyle.length) {
+        let css = critStyle.html() || '';
+        css = css.replace(/url\(['"]?images\/hero-himalayas\.webp['"]?\)/g, `url('${desktopPoster}')`);
+        critStyle.html(css);
+      }
     }
+    if (mobilePoster) {
+      $('link[rel="preload"][as="image"][media*="max-width"]').first().attr('href', mobilePoster);
+      const critStyle = $('#critical-css');
+      if (critStyle.length) {
+        let css = critStyle.html() || '';
+        css = css.replace(/url\(['"]?images\/hero-himalayas-mobile\.webp['"]?\)/g, `url('${mobilePoster}')`);
+        critStyle.html(css);
+      }
+    }
+    if (h.videoUrl) {
+      $('#hero-bg-video-1').attr('data-video-src', normalizeRootMediaUrl(h.videoUrl));
+    }
+    if (h.ratingBrand) sHero.find('.gr-brand-name').text(h.ratingBrand);
     if (h.ratingText) sHero.find('.gr-rating-title strong').text(h.ratingText);
     if (h.pillHighlight || h.titleMain) {
       sHero.find('h1.hero-title').html(
@@ -381,6 +674,18 @@ function syncHomePageDom(rawHtml, page) {
     if (h.learnMoreLabel) $('#hero-btn-label').text(h.learnMoreLabel);
     if (h.trustedLabel) sHero.find('.proof-cta-pill > span').first().text(h.trustedLabel);
     if (h.ctaButtonLabel) sHero.find('.btn-cta-green').first().text(h.ctaButtonLabel);
+
+    if (Array.isArray(h.proofAvatars) && h.proofAvatars.length) {
+      const avStack = sHero.find('.proof-cta-pill .avatar-stack').first();
+      if (avStack.length) {
+        avStack.html(
+          h.proofAvatars
+            .filter((av) => av && av.src)
+            .map((av) => `<img src="${escapeHtml(normalizeRootMediaUrl(av.src))}" alt="${escapeHtml(av.alt || 'Trekker')}" width="36" height="36" loading="lazy" decoding="async">`)
+            .join('\n                ')
+        );
+      }
+    }
 
     if (Array.isArray(h.tickerItems) && h.tickerItems.length) {
       const renderSet = (isDup) =>
@@ -396,124 +701,154 @@ function syncHomePageDom(rawHtml, page) {
     }
   }
 
-  // 2. Summit Milestones
+  // 2. Summit Milestones (template-based so cards can be added, edited, or removed)
   if (sec.milestones) {
     const m = sec.milestones;
     const sMil = $('#summit-milestones');
-    if (m.pill) sMil.find('.pill').first().text(m.pill);
     if (m.title) sMil.find('h2.section-title').first().text(m.title);
     if (m.desc) sMil.find('p.section-desc').first().text(m.desc);
-    if (Array.isArray(m.cards)) {
-      const existing = sMil.find('.milestones-grid > a.milestone-card');
-      m.cards.forEach((c, idx) => {
-        const $a = existing.eq(idx);
-        if (!$a.length) return;
-        if (c.href) $a.attr('href', sanitizeHref(c.href));
-        if (c.imageUrl) $a.find('img.milestone-img').attr('src', normalizeRootMediaUrl(c.imageUrl));
-        if (c.altitude) {
-          const svg = $.html($a.find('.milestone-alt-pill svg').first());
-          $a.find('.milestone-alt-pill').html(`${svg}\n                  ${escapeHtml(c.altitude)}`);
+    if (Array.isArray(m.cards) && m.cards.length) {
+      const grid = sMil.find('#milestones-carousel-track, .milestones-grid').first();
+      const firstCard = grid.children('a.milestone-card').first();
+      if (grid.length && firstCard.length) {
+        const tmplHtml = $.html(firstCard);
+        const validCards = m.cards.filter((c) => c && c.title);
+        if (validCards.length) {
+          grid.empty();
+          validCards.forEach((c) => {
+            const $a = cheerio.load(`<div class="_wrap">${tmplHtml}</div>`, { decodeEntities: false })('a.milestone-card').first();
+            if (c.href) $a.attr('href', sanitizeHref(c.href));
+            const $img = $a.find('img.milestone-img').first();
+            if (c.imageUrl) $img.attr('src', normalizeRootMediaUrl(c.imageUrl));
+            $img.attr('alt', c.imageAlt || c.title || '');
+            if (c.altitude) {
+              const svg = $.html($a.find('.milestone-alt-pill svg').first());
+              $a.find('.milestone-alt-pill').html(`${svg}\n                  ${escapeHtml(c.altitude)}`);
+            }
+            if (c.tag !== undefined) $a.find('.milestone-tag').text(c.tag || '');
+            $a.find('.milestone-title').text(c.title);
+            if (c.subtitle !== undefined) $a.find('.milestone-sub > span').first().text(c.subtitle || '');
+            grid.append('\n            ' + $.html($a));
+          });
         }
-        if (c.tag) $a.find('.milestone-tag').text(c.tag);
-        if (c.title) $a.find('.milestone-title').text(c.title);
-        if (c.subtitle) $a.find('.milestone-sub > span').first().text(c.subtitle);
-      });
+      }
     }
   }
 
-  // 3. Regions
-  if (sec.regions) {
-    const rg = sec.regions;
-    const sReg = $('#regions');
-    if (rg.pill) sReg.find('.pill').first().text(rg.pill);
-    if (rg.title) sReg.find('h2.section-title').first().text(rg.title);
-    if (rg.desc) sReg.find('p.section-desc').first().text(rg.desc);
-    if (Array.isArray(rg.cards)) {
-      const existing = sReg.find('.dest-regions-grid > .dest-package-card');
-      rg.cards.forEach((c, idx) => {
-        const $c = existing.eq(idx);
-        if (!$c.length) return;
-        if (c.badge) $c.find('.dest-card-badge').text(c.badge);
-        if (c.title) $c.find('.dest-card-title').text(c.title);
-        if (c.subregion) $c.find('.dest-card-subregion').text(c.subregion);
-        if (c.summary) $c.find('.dest-hover-summary').text(c.summary);
-        if (c.imageUrl) $c.find('img.dest-card-img').attr('src', normalizeRootMediaUrl(c.imageUrl));
-        if (c.href) $c.find('a.btn-explore-dest').attr('href', sanitizeHref(c.href));
-        if (c.ctaLabel) $c.find('a.btn-explore-dest').text(c.ctaLabel);
+  // 3-6. 4 Homepage Package Carousels
+  syncCarouselSection($, '#best-selling-packages', sec.bestSelling);
+  syncCarouselSection($, '#short-treks-packages', sec.shortTreks);
+  syncCarouselSection($, '#peak-climbing', sec.peakClimbing);
+  syncCarouselSection($, '#tour-packages', sec.tourPackages);
+
+  // 7. Reviews Section
+  if (sec.reviews) {
+    const rv = sec.reviews;
+    const sRev = $('#reviews-section');
+    if (rv.title) sRev.find('h2.section-title').first().text(rv.title);
+    if (rv.desc) sRev.find('p.section-desc').first().text(rv.desc);
+
+    const revCta = sRev.find('> .container > div:last-child a.btn').first();
+    if (revCta.length) {
+      if (rv.ctaLabel) revCta.text(rv.ctaLabel);
+      if (rv.ctaHref) revCta.attr('href', sanitizeHref(rv.ctaHref));
+    }
+
+    if (Array.isArray(rv.videoReviews) && rv.videoReviews.length) {
+      const validVids = rv.videoReviews.filter((v) => v && v.name);
+      if (validVids.length) {
+        const set1 = validVids.map((v) => renderVideoReviewCardHtml(v, false)).join('\n');
+        const set2 = validVids.map((v) => renderVideoReviewCardHtml(v, true)).join('\n');
+        sRev.find('#video-reviews .video-reviews-ticker-track').html(`${set1}\n${set2}`);
+      }
+    }
+
+    if (Array.isArray(rv.customerReviews) && rv.customerReviews.length) {
+      const validCust = rv.customerReviews.filter((c) => c && (c.authorName || c.title));
+      if (validCust.length) {
+        const set1 = validCust.map((c, idx) => renderCustomerReviewCardHtml(c, idx, false)).join('\n');
+        const set2 = validCust.map((c, idx) => renderCustomerReviewCardHtml(c, idx, true)).join('\n');
+        sRev.find('#customer-reviews .customer-reviews-ticker-track').html(`${set1}\n${set2}`);
+      }
+    }
+
+    if (rv.platformTabLabels && typeof rv.platformTabLabels === 'object') {
+      ['all', 'tripadvisor', 'google'].forEach((k) => {
+        const lbl = rv.platformTabLabels[k];
+        if (!lbl) return;
+        const btn = sRev.find(`.platform-subtab-btn[data-platform="${k}"]`).first();
+        if (btn.length) {
+          const svg = $.html(btn.find('svg').first());
+          btn.html(`${svg ? `${svg} ` : ''}${escapeHtml(lbl)}`);
+        }
       });
+    }
+
+    if (rv.platformPanels && typeof rv.platformPanels === 'object') {
+      ['all', 'tripadvisor', 'google'].forEach((k) => {
+        const panelData = rv.platformPanels[k];
+        if (!panelData) return;
+        const panelEl = sRev.find(`.platform-reviews-content[data-platform="${k}"]`).first();
+        if (!panelEl.length) return;
+        const spans = panelEl.find('.platform-summary-banner .platform-rating-info').children('span');
+        if (panelData.score) spans.eq(1).text(panelData.score);
+        if (panelData.summaryText) spans.eq(2).text(panelData.summaryText);
+        const cta = panelEl.find('.platform-summary-banner a').first();
+        if (cta.length) {
+          if (panelData.ctaLabel) cta.text(panelData.ctaLabel);
+          if (panelData.ctaHref) cta.attr('href', sanitizeHref(panelData.ctaHref));
+        }
+        if (Array.isArray(panelData.cards) && panelData.cards.length) {
+          const validCards = panelData.cards.filter((c) => c && (c.authorName || c.title));
+          if (validCards.length) {
+            const set1 = validCards.map((c) => renderPlatformReviewCardHtml(c, false)).join('\n');
+            const set2 = validCards.map((c) => renderPlatformReviewCardHtml(c, true)).join('\n');
+            panelEl.find('.platform-reviews-ticker-track').html(`${set1}\n${set2}`);
+          }
+        }
+      });
+    } else {
+      // Backwards compatibility if only platformScore / platformCountText were supplied
+      const platSpans = sRev.find('.platform-reviews-content[data-platform="all"] .platform-summary-banner .platform-rating-info').children('span');
+      if (rv.platformScore) platSpans.eq(1).text(rv.platformScore);
+      if (rv.platformCountText) platSpans.eq(2).text(rv.platformCountText);
     }
   }
 
-  // 4. Showcase Headers
-  if (sec.showcases) {
-    const sw = sec.showcases;
-    if (sw.activityTitleHtml) $('#activity-packages h2.act-title-main').html(sw.activityTitleHtml);
-    if (sw.activitySubtitle) $('#activity-packages p.act-subtitle-text').text(sw.activitySubtitle);
-    if (sw.popularTitle) $('#popular-treks h2.section-title').text(sw.popularTitle);
-    if (sw.popularDesc) $('#popular-treks p.section-desc').text(sw.popularDesc);
-    if (sw.peakPill) $('#peak-climbing .pill').first().text(sw.peakPill);
-    if (sw.peakTitleHtml) $('#peak-climbing h2.section-title').html(sw.peakTitleHtml);
-    if (sw.peakDesc) $('#peak-climbing p.section-desc').text(sw.peakDesc);
-    if (sw.tourPill) $('#tour-packages .pill').first().text(sw.tourPill);
-    if (sw.tourTitleHtml) $('#tour-packages h2.section-title').html(sw.tourTitleHtml);
-    if (sw.tourDesc) $('#tour-packages p.section-desc').text(sw.tourDesc);
-  }
-
-  // 5. How It Works
+  // 8. How It Works (#how-it-works)
   if (sec.howItWorks) {
     const hw = sec.howItWorks;
     const sHow = $('#how-it-works');
-    if (hw.pill) {
-      const svg = $.html(sHow.find('.how-works-subtitle-pill svg').first());
-      sHow.find('.how-works-subtitle-pill').html(`${svg}\n              ${escapeHtml(hw.pill)}`);
-    }
-    if (hw.titleHtml) sHow.find('h2.how-works-title').html(hw.titleHtml);
+    if (hw.title) sHow.find('h2.how-works-title').text(hw.title);
+    else if (hw.titleHtml) sHow.find('h2.how-works-title').html(hw.titleHtml);
     if (hw.desc) sHow.find('p.how-works-desc').text(hw.desc);
-    if (Array.isArray(hw.steps)) {
-      const existing = sHow.find('.how-works-cards-track > .how-step-card');
+
+    if (Array.isArray(hw.steps) && hw.steps.length) {
+      const existing = sHow.find('.how-works-steps-list > button.how-step-item');
       hw.steps.forEach((st, idx) => {
         const $s = existing.eq(idx);
         if (!$s.length) return;
+        if (st.pill) $s.attr('data-pill', st.pill);
+        if (st.imageUrl) $s.attr('data-card-img', normalizeRootMediaUrl(st.imageUrl));
+        if (st.imageAlt) $s.attr('data-card-alt', st.imageAlt);
+        if (st.fitMode === 'contain') $s.attr('data-fit', 'contain');
+        else $s.removeAttr('data-fit');
         if (st.badge) $s.find('.how-step-badge').text(st.badge);
         if (st.title) $s.find('.how-step-title').text(st.title);
         if (st.desc) $s.find('.how-step-desc').text(st.desc);
       });
+
+      const first = hw.steps[0];
+      if (first) {
+        if (first.imageUrl) $('#how-visual-photo-img').attr('src', normalizeRootMediaUrl(first.imageUrl));
+        if (first.imageAlt) $('#how-visual-photo-img').attr('alt', first.imageAlt);
+        if (first.pill || first.title) $('#how-visual-pill').text(first.pill || first.title);
+        sHow.find('.how-visual-photo-wrap').toggleClass('is-ui-preview', first.fitMode === 'contain');
+      }
     }
   }
 
-  // 6. Reviews Header
-  if (sec.reviews) {
-    const rv = sec.reviews;
-    const sRev = $('#reviews-section');
-    if (rv.pill) sRev.find('.pill').first().text(rv.pill);
-    if (rv.title) sRev.find('h2.section-title').first().text(rv.title);
-    if (rv.desc) sRev.find('p.section-desc').first().text(rv.desc);
-    const platSpans = sRev.find('.platform-summary-banner .platform-rating-info').children('span');
-    if (rv.platformScore) platSpans.eq(1).text(rv.platformScore);
-    if (rv.platformCountText) platSpans.eq(2).text(rv.platformCountText);
-  }
-
-  // 7. Gallery
-  if (sec.gallery) {
-    const gl = sec.gallery;
-    const sGal = $('#trekking-gallery');
-    if (gl.pill) sGal.find('.pill').first().text(gl.pill);
-    if (gl.title) sGal.find('h2.section-title').first().text(gl.title);
-    if (gl.desc) sGal.find('p.section-desc').first().text(gl.desc);
-    if (Array.isArray(gl.cards)) {
-      const existing = sGal.find('.trekking-gallery-track .gallery-card');
-      gl.cards.forEach((c, idx) => {
-        const $c = existing.eq(idx);
-        if (!$c.length) return;
-        if (c.imageUrl) $c.attr('style', replaceBgUrl($c.attr('style'), c.imageUrl));
-        if (c.badge) $c.find('.gallery-card-badge').text(c.badge);
-        if (c.title) $c.find('.gallery-card-title').text(c.title);
-        if (c.desc) $c.find('.gallery-card-desc').text(c.desc);
-      });
-    }
-  }
-
-  // 8. Why Igloo
+  // 9. Why Igloo Himalaya Treks (#trust-safety)
   if (sec.whyUs) {
     const wu = sec.whyUs;
     const sWhy = $('#trust-safety');
@@ -526,17 +861,18 @@ function syncHomePageDom(rawHtml, page) {
         if (!$c.length) return;
         if (c.title) $c.find('.why-igloo-card-title').text(c.title);
         if (c.desc) $c.find('.why-igloo-card-desc').text(c.desc);
+        if (c.inquiryTitle || c.title) $c.attr('data-trek-title', c.inquiryTitle || c.title);
       });
     }
   }
 
-  // 9. Founder Message
+  // 10. Founder Message (#founder-message)
   if (sec.founder) {
     const fn = sec.founder;
     const sFnd = $('#founder-message');
-    if (fn.pill) sFnd.find('.pill').first().text(fn.pill);
     if (fn.titleHtml) sFnd.find('h2.section-title').html(fn.titleHtml);
     if (fn.subDesc) sFnd.find('.founder-left-col p.section-desc').text(fn.subDesc);
+    if (fn.profileHref) sFnd.find('.founder-profile-badge a').first().attr('href', sanitizeHref(fn.profileHref));
     if (fn.avatarUrl) sFnd.find('img.founder-avatar-img').attr('src', normalizeRootMediaUrl(fn.avatarUrl));
     if (fn.name) sFnd.find('.founder-signature-text').text(fn.name);
     if (fn.role) sFnd.find('.founder-role-title').text(fn.role);
@@ -551,26 +887,133 @@ function syncHomePageDom(rawHtml, page) {
     if (fn.ctaHref) sFnd.find('.founder-right-col a').first().attr('href', sanitizeHref(fn.ctaHref));
   }
 
-  // 10. Team Specialists & Support Pill
+  // 11. Resources (#resources-section)
+  if (sec.resources) {
+    const rs = sec.resources;
+    const sRes = $('#resources-section');
+    if (rs.title) sRes.find('h2.resources-title-main').text(rs.title);
+    else if (rs.titleHtml) sRes.find('h2.resources-title-main').html(rs.titleHtml);
+    if (rs.webinarsTabLabel) sRes.find('.res-tab-btn[data-res-cat="webinars"]').text(rs.webinarsTabLabel);
+    if (rs.blogsTabLabel) sRes.find('.res-tab-btn[data-res-cat="blogs"]').text(rs.blogsTabLabel);
+
+    if (Array.isArray(rs.webinars) && rs.webinars.length) {
+      const track = sRes.find('#resources-carousel-track').first();
+      const firstCard = track.children('.resource-card').first();
+      if (track.length && firstCard.length) {
+        const tmplHtml = $.html(firstCard);
+        const validWebs = rs.webinars.filter((w) => w && w.title);
+        if (validWebs.length) {
+          track.empty();
+          validWebs.forEach((w) => {
+            const $w = cheerio.load(`<div class="_wrap">${tmplHtml}</div>`, { decodeEntities: false })('.resource-card').first();
+            $w.attr('data-video-src', sanitizeHref(w.videoSrc || ''));
+            $w.attr('data-video-title', w.videoTitle || w.title || '');
+            $w.attr('data-video-sub', w.videoSub || 'Igloo Himalaya Treks · YouTube');
+            const $thumb = $w.find('.resource-thumb-wrapper').first();
+            if ($thumb.length && w.thumbUrl) {
+              $thumb.attr('data-bg', normalizeRootMediaUrl(w.thumbUrl));
+              $thumb.removeAttr('style');
+            }
+            $w.find('.resource-card-title').first().text(w.title);
+            track.append('\n            ' + $.html($w));
+          });
+        }
+      }
+    }
+
+    if (rs.featuredBlog && typeof rs.featuredBlog === 'object') {
+      const fb = rs.featuredBlog;
+      const featEl = sRes.find('#resources-blogs-bento > a.blog-bento-featured').first();
+      if (featEl.length) {
+        if (fb.href) featEl.attr('href', sanitizeHref(fb.href));
+        const $img = featEl.find('img.blog-bento-featured-img').first();
+        if ($img.length) {
+          if (fb.imageUrl) $img.attr('src', normalizeRootMediaUrl(fb.imageUrl));
+          $img.attr('alt', fb.imageAlt || fb.title || '');
+        }
+        if (fb.meta) featEl.find('.blog-bento-meta span').last().text(fb.meta);
+        if (fb.title) featEl.find('.blog-bento-featured-title').first().text(fb.title);
+      }
+    }
+
+    if (Array.isArray(rs.blogItems) && rs.blogItems.length) {
+      const listEl = sRes.find('#resources-blogs-bento .blog-bento-list').first();
+      const firstItem = listEl.children('a.blog-bento-item').first();
+      if (listEl.length && firstItem.length) {
+        const tmplHtml = $.html(firstItem);
+        const validBlogs = rs.blogItems.filter((b) => b && b.title);
+        if (validBlogs.length) {
+          listEl.empty();
+          validBlogs.forEach((b) => {
+            const $b = cheerio.load(`<div class="_wrap">${tmplHtml}</div>`, { decodeEntities: false })('a.blog-bento-item').first();
+            $b.attr('href', sanitizeHref(b.href || '#'));
+            const $img = $b.find('img').first();
+            if ($img.length) {
+              if (b.imageUrl) $img.attr('src', normalizeRootMediaUrl(b.imageUrl));
+              $img.attr('alt', b.imageAlt || b.title || '');
+            }
+            if (b.meta) $b.find('.blog-bento-meta span').last().text(b.meta);
+            $b.find('.blog-bento-item-title').first().text(b.title);
+            listEl.append('\n              ' + $.html($b));
+          });
+        }
+      }
+    }
+
+    if (rs.viewAllHref) $('#resources-view-all-btn').attr('href', sanitizeHref(rs.viewAllHref));
+    if (rs.viewAllLabel) {
+      const spanEl = $('#resources-view-all-btn span').first();
+      if (spanEl.length) {
+        spanEl.text(rs.viewAllLabel);
+      } else {
+        const svg = $.html($('#resources-view-all-btn svg').first());
+        $('#resources-view-all-btn').html(`<span>${escapeHtml(rs.viewAllLabel)}</span>${svg ? ` ${svg}` : ''}`);
+      }
+    }
+  }
+
+  // 12. Team Specialists & Support Pill (#team-specialists)
   if (sec.team) {
     const tm = sec.team;
     const sTeam = $('#team-specialists');
-    if (tm.titleHtml) sTeam.find('h2.team-title-main').html(tm.titleHtml);
+    if (tm.title) sTeam.find('h2.team-title-main').text(tm.title);
+    else if (tm.titleHtml) sTeam.find('h2.team-title-main').html(tm.titleHtml);
     if (tm.subtitle) sTeam.find('p.team-subtitle-text').text(tm.subtitle);
-    if (Array.isArray(tm.cards)) {
-      const existing = sTeam.find('.team-cards-grid > .team-card');
-      tm.cards.forEach((c, idx) => {
-        const $c = existing.eq(idx);
-        if (!$c.length) return;
-        if (c.imageUrl) $c.attr('style', replaceBgUrl($c.attr('style'), c.imageUrl));
-        if (c.bio) $c.find('.team-card-bio').text(c.bio);
-        if (c.name) $c.find('.team-name-role h4').text(c.name);
-        if (c.role) $c.find('.team-name-role span').text(c.role);
-        if (c.profileHref) $c.find('.team-social-links a').first().attr('href', sanitizeHref(c.profileHref));
-      });
+
+    if (Array.isArray(tm.cards) && tm.cards.length) {
+      const grid = sTeam.find('.team-cards-grid').first();
+      const firstCard = grid.children('.team-card').first();
+      if (grid.length && firstCard.length) {
+        const tmplHtml = $.html(firstCard);
+        const validTeam = tm.cards.filter((c) => c && c.name);
+        if (validTeam.length) {
+          grid.empty();
+          validTeam.forEach((c) => {
+            const $c = cheerio.load(`<div class="_wrap">${tmplHtml}</div>`, { decodeEntities: false })('.team-card').first();
+            if (c.imageUrl) {
+              $c.attr('data-bg', normalizeRootMediaUrl(c.imageUrl));
+              $c.removeAttr('style');
+            }
+            if (c.bio !== undefined) $c.find('.team-card-bio').text(c.bio || '');
+            $c.find('.team-name-role h4').text(c.name);
+            if (c.role !== undefined) $c.find('.team-name-role span').text(c.role || '');
+            if (c.profileHref) $c.find('.team-social-links a').first().attr('href', sanitizeHref(c.profileHref));
+            if (c.email) $c.find('.team-social-links a[href^="mailto:"]').first().attr('href', `mailto:${c.email.trim()}`);
+            if (c.linkedinHref) $c.find('.team-social-links a[title="LinkedIn"]').first().attr('href', sanitizeHref(c.linkedinHref));
+            grid.append('\n            ' + $.html($c));
+          });
+        }
+      }
     }
-    if (tm.allTeamLabel) sTeam.find('a[href="team.html"] span').first().text(tm.allTeamLabel);
+
+    const allTeamAnchor = sTeam.find('.container > div').filter((_i, el) => $(el).find('a[href="team.html"], a[href*="team"]').length > 0 && !$(el).hasClass('team-cards-grid') && !$(el).hasClass('team-support-banner-wrapper')).find('a').first();
+    if (allTeamAnchor.length) {
+      if (tm.allTeamLabel) allTeamAnchor.find('span').first().text(tm.allTeamLabel);
+      if (tm.allTeamHref) allTeamAnchor.attr('href', sanitizeHref(tm.allTeamHref));
+    }
+
     const sSup = sTeam.find('.team-support-pill-card');
+    if (tm.supportProfileHref) sSup.find('.support-avatar-wrapper a').first().attr('href', sanitizeHref(tm.supportProfileHref));
     if (tm.supportAvatar) sSup.find('img.support-avatar-img').attr('src', normalizeRootMediaUrl(tm.supportAvatar));
     const supSpans = sSup.find('.support-pill-left > div:last-child span');
     if (tm.supportName) supSpans.eq(0).text(tm.supportName);
@@ -578,35 +1021,13 @@ function syncHomePageDom(rawHtml, page) {
     if (tm.supportBtnLabel) sSup.find('.btn-support-green').text(tm.supportBtnLabel);
   }
 
-  // 11. Resources & Newsletter
-  if (sec.resources) {
-    const rs = sec.resources;
-    const sRes = $('#resources-section');
-    if (rs.badge) sRes.find('.resources-badge-pill').text(rs.badge);
-    if (rs.titleHtml) sRes.find('h2.resources-title-main').html(rs.titleHtml);
-    if (rs.viewAllHref) $('#resources-view-all-btn').attr('href', sanitizeHref(rs.viewAllHref));
-    if (rs.viewAllLabel) {
-      const svg = $.html($('#resources-view-all-btn svg').first());
-      $('#resources-view-all-btn').html(`${escapeHtml(rs.viewAllLabel)}${svg ? ` ${svg}` : ''}`);
-    }
-  }
-  if (sec.newsletter) {
-    const nw = sec.newsletter;
-    const sNews = $('#newsletter-cta');
-    if (nw.title) sNews.find('h2.newsletter-title').text(nw.title);
-    if (nw.desc) sNews.find('p.newsletter-desc').text(nw.desc);
-    if (nw.placeholder) $('#newsletter-email-input').attr('placeholder', nw.placeholder);
-    if (nw.buttonLabel) sNews.find('.newsletter-btn').text(nw.buttonLabel);
-    if (nw.screenImageUrl) sNews.find('img.laptop-screen-img').attr('src', normalizeRootMediaUrl(nw.screenImageUrl));
-  }
-
-  // 12. Categorized FAQs (#faq)
+  // 13. Categorized FAQs (#faq)
   if (sec.faqs) {
     const sFaq = $('#faq');
     if (sec.faqs.titlePrefix || sec.faqs.titleHighlight) {
-      sFaq.find('h2.faq-title-main').html(
-        `${escapeHtml(sec.faqs.titlePrefix || 'Frequently Asked')} <span>${escapeHtml(sec.faqs.titleHighlight || 'Questions')}</span>`
-      );
+      const prefix = escapeHtml(sec.faqs.titlePrefix || 'Frequently Asked Questions');
+      const hl = sec.faqs.titleHighlight ? ` <span>${escapeHtml(sec.faqs.titleHighlight)}</span>` : '';
+      sFaq.find('h2.faq-title-main').html(`${prefix}${hl}`);
     }
     if (sec.faqs.subtitle) sFaq.find('p.faq-subtitle-text').text(sec.faqs.subtitle);
     if (Array.isArray(sec.faqs.categories) && sec.faqs.categories.length) {
@@ -647,28 +1068,30 @@ function syncHomePageDom(rawHtml, page) {
     }
   }
 
-  // 13. Bottom CTA & Associated Logos
-  if (sec.bottomCta) {
-    const bc = sec.bottomCta;
-    const sCta = $('section.cta-banner-section');
-    if (bc.title) sCta.find('.cta-banner-title').text(bc.title);
-    if (bc.desc) sCta.find('.cta-banner-desc').text(bc.desc);
-    if (bc.buttonLabel) sCta.find('.btn-cta-pill-green span').first().text(bc.buttonLabel);
-  }
+  // 14. Associated Logos (template-based so partners can be added, edited, or removed)
   if (sec.associated) {
     const as = sec.associated;
     const sAssoc = $('section.associated-section');
     if (as.title) sAssoc.find('h2.associated-title').text(as.title);
-    if (Array.isArray(as.logos)) {
-      const existing = sAssoc.find('.associated-grid > a.associated-card');
-      as.logos.forEach((lg, idx) => {
-        const $a = existing.eq(idx);
-        if (!$a.length) return;
-        if (lg.title) $a.attr('title', lg.title);
-        if (lg.href) $a.attr('href', sanitizeHref(lg.href));
-        if (lg.imageUrl) $a.find('img').attr('src', normalizeRootMediaUrl(lg.imageUrl));
-        if (lg.alt) $a.find('img').attr('alt', lg.alt);
-      });
+    if (Array.isArray(as.logos) && as.logos.length) {
+      const grid = sAssoc.find('.associated-grid').first();
+      const firstLogo = grid.children('a.associated-card').first();
+      if (grid.length && firstLogo.length) {
+        const tmplHtml = $.html(firstLogo);
+        const validLogos = as.logos.filter((lg) => lg && lg.imageUrl);
+        if (validLogos.length) {
+          grid.empty();
+          validLogos.forEach((lg) => {
+            const $a = cheerio.load(`<div class="_wrap">${tmplHtml}</div>`, { decodeEntities: false })('a.associated-card').first();
+            if (lg.title) $a.attr('title', lg.title);
+            if (lg.href) $a.attr('href', sanitizeHref(lg.href));
+            const $img = $a.find('img').first();
+            $img.attr('src', normalizeRootMediaUrl(lg.imageUrl));
+            $img.attr('alt', lg.alt || lg.title || '');
+            grid.append('\n            ' + $.html($a));
+          });
+        }
+      }
     }
   }
 

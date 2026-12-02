@@ -16,13 +16,15 @@
 
     if (!video1 || !video2) return;
 
+    const customVideo = video1.getAttribute('data-video-src');
     const rawPlaylist = [
-      'video/hero-himalayas-scenic.mp4'
+      (customVideo && customVideo.trim()) || 'video/hero-himalayas-scenic.mp4'
     ];
 
     const playlist = rawPlaylist.map(p => {
+      if (/^https?:\/\//i.test(p)) return p;
       if (window.location.protocol.startsWith('http')) {
-        return window.location.origin + '/' + p;
+        return window.location.origin + '/' + p.replace(/^\/+/, '');
       }
       return p;
     });

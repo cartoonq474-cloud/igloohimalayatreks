@@ -516,7 +516,9 @@ document.addEventListener('DOMContentLoaded', () => {
 
   // Shared Phase 2 modal close
   document.getElementById('close-phase2-modal').addEventListener('click', () => {
-    document.getElementById('phase2-modal').classList.add('hidden');
+    const modal = document.getElementById('phase2-modal');
+    modal.classList.add('hidden');
+    modal.querySelector('.modal-panel')?.classList.remove('modal-panel-xl');
   });
 
   // Change password modal events

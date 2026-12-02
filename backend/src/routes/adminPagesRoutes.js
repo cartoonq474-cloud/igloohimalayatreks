@@ -29,7 +29,18 @@ const PAGE_HYDRATORS = {
     loadDefaults: () => require('../services/equipmentPageSync').loadEquipmentDefaultsFromHtml()
   },
   'home': {
-    isHydrated: (sec) => Boolean(sec.hero && sec.milestones && sec.whyUs && sec.faqs),
+    isHydrated: (sec) => Boolean(
+      sec.hero &&
+      sec.milestones &&
+      sec.bestSelling &&
+      sec.shortTreks &&
+      sec.peakClimbing &&
+      sec.tourPackages &&
+      sec.howItWorks && Array.isArray(sec.howItWorks.steps) && sec.howItWorks.steps.length > 0 &&
+      sec.resources && Array.isArray(sec.resources.webinars) &&
+      sec.whyUs &&
+      sec.faqs
+    ),
     loadDefaults: () => require('../services/homePageSync').loadHomeDefaultsFromHtml()
   },
   'legal-documents': {
@@ -72,9 +83,17 @@ function hydratePageSections(page) {
     }
   }
   if (!extracted) return page;
+  const merged = { ...extracted, ...sec };
+  if (
+    page.slug === 'home' &&
+    extracted.howItWorks &&
+    (!merged.howItWorks || !Array.isArray(merged.howItWorks.steps) || merged.howItWorks.steps.length === 0)
+  ) {
+    merged.howItWorks = extracted.howItWorks;
+  }
   return {
     ...page,
-    sectionsJson: { ...extracted, ...sec }
+    sectionsJson: merged
   };
 }
 

@@ -75,7 +75,9 @@ describe('Phase 5 Performance Optimizations & Regression Guardrails', () => {
 
     const detailRes = await adminAgent.get('/api/v1/admin/pages/home');
     assert.equal(detailRes.statusCode, 200);
-    assert.ok(detailRes.body.data.page.sectionsJson && detailRes.body.data.page.sectionsJson.hero);
+    const homeSec = detailRes.body.data.page.sectionsJson;
+    assert.ok(homeSec && homeSec.hero && homeSec.bestSelling && homeSec.shortTreks && homeSec.resources);
+    assert.equal(homeSec.howItWorks.steps.length, 5);
   });
 
   it('invalidates auth cache immediately on user deactivation and role permission updates', async () => {

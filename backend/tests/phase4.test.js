@@ -451,4 +451,68 @@ describe('Phase 4 Publishing Engine & AGENTS.md Quality Validator', () => {
     assert.ok(Array.isArray(healedEbcCost.sectionsJson) && healedEbcCost.sectionsJson.length >= 10);
     assert.ok(Array.isArray(healedEbcCost.faqJson) && healedEbcCost.faqJson.length >= 4);
   });
+
+  it('extracts and syncs all current index.html homepage sections with zero tag mismatches', () => {
+    const { extractHomePageSections, syncHomePageDom } = require('../src/services/homePageSync');
+    const rawHome = fs.readFileSync(path.join(ROOT_DIR, 'index.html'), 'utf8');
+    const sec = extractHomePageSections(rawHome);
+
+    assert.ok(sec.hero && sec.hero.titleMain.includes('Authentic'));
+    assert.equal(sec.hero.tickerItems.length, 6);
+    assert.equal(sec.hero.proofAvatars.length, 4);
+    assert.equal(sec.milestones.cards.length, 5);
+    assert.equal(sec.bestSelling.cards.length, 6);
+    assert.equal(sec.shortTreks.cards.length, 8);
+    assert.equal(sec.peakClimbing.cards.length, 8);
+    assert.equal(sec.tourPackages.cards.length, 8);
+    assert.equal(sec.reviews.videoReviews.length, 8);
+    assert.equal(sec.reviews.customerReviews.length, 6);
+    assert.equal(sec.howItWorks.steps.length, 5);
+    assert.equal(sec.whyUs.cards.length, 8);
+    assert.equal(sec.resources.webinars.length, 6);
+    assert.ok(sec.resources.featuredBlog && sec.resources.featuredBlog.title);
+    assert.equal(sec.resources.blogItems.length, 3);
+    assert.equal(sec.team.cards.length, 5);
+    assert.ok(sec.team.cards[0].imageUrl.includes('surya-lama.webp'));
+    assert.equal(sec.faqs.categories.length, 4);
+    assert.equal(sec.associated.logos.length, 8);
+
+    const updated = {
+      ...sec,
+      bestSelling: {
+        ...sec.bestSelling,
+        title: 'Best Selling Packages Updated',
+        cards: [{ ...sec.bestSelling.cards[0], title: 'Everest Base Camp Updated - 14 Days', price: 'US$ 1499' }]
+      },
+      howItWorks: {
+        ...sec.howItWorks,
+        steps: [
+          { ...sec.howItWorks.steps[0], title: 'Pick Your Himalayan Route', pill: 'Pick Your Route' },
+          ...sec.howItWorks.steps.slice(1)
+        ]
+      },
+      team: {
+        ...sec.team,
+        cards: [
+          { ...sec.team.cards[0], imageUrl: 'images/surya-lama-updated.webp' },
+          ...sec.team.cards.slice(1)
+        ]
+      }
+    };
+
+    const synced = syncHomePageDom(rawHome, {
+      slug: 'home',
+      title: 'Igloo Himalaya Treks',
+      sectionsJson: updated,
+      seo: { metaTitle: 'Igloo Himalaya Treks — Updated Home Test', metaDescription: 'Updated home meta desc.' }
+    });
+
+    assert.equal(checkTagBalance(synced).length, 0);
+    assert.ok(synced.includes('Best Selling Packages Updated'));
+    assert.ok(synced.includes('Everest Base Camp Updated - 14 Days'));
+    assert.ok(synced.includes('US$ 1499'));
+    assert.ok(synced.includes('Pick Your Himalayan Route'));
+    assert.ok(synced.includes('data-bg="images/surya-lama-updated.webp"'));
+    assert.ok(synced.includes('Igloo Himalaya Treks — Updated Home Test'));
+  });
 });
