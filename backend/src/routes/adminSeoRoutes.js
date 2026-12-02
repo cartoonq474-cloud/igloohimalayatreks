@@ -10,18 +10,165 @@ const { requireAuth, requirePermission } = require('../middleware/auth');
 const { requireCsrf } = require('../middleware/csrf');
 const { recordAuditLog } = require('../services/auditService');
 const { invalidateRedirectCache } = require('../middleware/redirectMiddleware');
-const {
-  publishPackageToStatic,
-  publishDestinationToStatic,
-  publishBlogPostToStatic,
-  publishPageToStatic
-} = require('../services/publishService');
 
 const router = express.Router();
 router.use(requireAuth);
 
+const LINKED_SEO_WHERE = {
+  OR: [
+    { packages: { some: {} } },
+    { destinations: { some: {} } },
+    { blogPosts: { some: {} } },
+    { pages: { some: {} } }
+  ]
+};
+
+const SEO_ENTITY_INCLUDE = {
+  ogImageMedia: { select: { id: true, secureUrl: true } },
+  packages: { select: { id: true, slug: true, title: true, type: true, status: true } },
+  destinations: { select: { id: true, slug: true, name: true, status: true } },
+  blogPosts: { select: { id: true, slug: true, title: true, status: true } },
+  pages: { select: { id: true, slug: true, title: true, status: true } }
+};
+
+function resolveLinkedEntity(row) {
+  if (Array.isArray(row.packages) && row.packages[0]) {
+    const p = row.packages[0];
+    const prefix = p.type === 'TOUR' ? 'tour' : 'trek';
+    return {
+      entityTitle: p.title,
+      entitySlug: p.slug,
+      entityStatus: p.status,
+      liveUrl: `/${prefix}/${p.slug}/`
+    };
+  }
+  if (Array.isArray(row.destinations) && row.destinations[0]) {
+    const d = row.destinations[0];
+    return {
+      entityTitle: d.name,
+      entitySlug: d.slug,
+      entityStatus: d.status,
+      liveUrl: `/${d.slug}/`
+    };
+  }
+  if (Array.isArray(row.blogPosts) && row.blogPosts[0]) {
+    const b = row.blogPosts[0];
+    return {
+      entityTitle: b.title,
+      entitySlug: b.slug,
+      entityStatus: b.status,
+      liveUrl: `/blog/${b.slug}/`
+    };
+  }
+  if (Array.isArray(row.pages) && row.pages[0]) {
+    const pg = row.pages[0];
+    return {
+      entityTitle: pg.title,
+      entitySlug: pg.slug,
+      entityStatus: pg.status,
+      liveUrl: pg.slug === 'home' ? '/' : `/${pg.slug}/`
+    };
+  }
+  return {
+    entityTitle: null,
+    entitySlug: null,
+    entityStatus: 'ORPHAN',
+    liveUrl: null
+  };
+}
+
+function normalizeRedirectFromPath(raw) {
+  const trimmed = String(raw || '').trim();
+  if (!trimmed) return '';
+  return trimmed.startsWith('/') ? trimmed : `/${trimmed}`;
+}
+
+function normalizeComparablePath(raw) {
+  const s = String(raw || '').trim();
+  if (!s) return '';
+  const withSlash = s.startsWith('/') ? s : `/${s}`;
+  return withSlash.replace(/\/+$/, '') || '/';
+}
+
+async function validateRedirectPaths(fromPath, toPath, excludeId = null) {
+  const cleanFrom = normalizeRedirectFromPath(fromPath);
+  const cleanTo = String(toPath || '').trim();
+
+  if (!cleanFrom || /\s/.test(cleanFrom)) {
+    throw new AppError(400, 'VALIDATION_ERROR', 'From path must be a valid URL path without spaces.');
+  }
+  if (!cleanTo || /\s/.test(cleanTo) || (!cleanTo.startsWith('/') && !/^https?:\/\//i.test(cleanTo))) {
+    throw new AppError(400, 'VALIDATION_ERROR', 'To path must start with "/" or "https://" and contain no spaces.');
+  }
+
+  const cmpFrom = normalizeComparablePath(cleanFrom);
+  const cmpTo = /^https?:\/\//i.test(cleanTo) ? '' : normalizeComparablePath(cleanTo);
+
+  if (cmpTo && cmpFrom === cmpTo) {
+    throw new AppError(400, 'VALIDATION_ERROR', 'Redirect source and destination paths cannot be the same (self-loop).');
+  }
+
+  let chainWarning = null;
+  if (cmpTo) {
+    const toWithSlash = cmpTo === '/' ? '/' : `${cmpTo}/`;
+    const fromWithSlash = cmpFrom === '/' ? '/' : `${cmpFrom}/`;
+    const related = await prisma.redirectRule.findMany({
+      where: {
+        isActive: true,
+        ...(excludeId ? { id: { not: excludeId } } : {}),
+        OR: [
+          { fromPath: { in: [cmpTo, toWithSlash] } },
+          { toPath: { in: [cmpFrom, fromWithSlash] } }
+        ]
+      },
+      select: { id: true, fromPath: true, toPath: true }
+    });
+
+    for (const rule of related) {
+      const ruleCmpFrom = normalizeComparablePath(rule.fromPath);
+      const ruleCmpTo = /^https?:\/\//i.test(rule.toPath) ? '' : normalizeComparablePath(rule.toPath);
+      if (ruleCmpFrom === cmpTo && ruleCmpTo === cmpFrom) {
+        throw new AppError(
+          400,
+          'REDIRECT_LOOP',
+          `Redirect loop detected: "${rule.fromPath}" already redirects to "${rule.toPath}".`
+        );
+      }
+      if (ruleCmpFrom === cmpTo) {
+        chainWarning = `Redirect chain detected: "${cleanTo}" already redirects to "${rule.toPath}". Consider pointing directly to "${rule.toPath}".`;
+      }
+    }
+  }
+
+  return { cleanFrom, cleanTo, chainWarning };
+}
+
 const idParamSchema = z.object({
   id: z.coerce.number().int().positive()
+});
+
+const listSeoQuerySchema = z.object({
+  entityType: z.enum(['Package', 'Destination', 'BlogPost', 'Page']).optional(),
+  q: z.string().trim().max(150).optional(),
+  includeOrphans: z.enum(['true', 'false']).optional().default('false'),
+  page: z.coerce.number().int().positive().optional().default(1),
+  limit: z.coerce.number().int().min(1).max(100).optional().default(25)
+});
+
+const auditQuerySchema = z.object({
+  entityType: z.enum(['Package', 'Destination', 'BlogPost', 'Page']).optional(),
+  severity: z.enum(['critical', 'warning']).optional(),
+  q: z.string().trim().max(150).optional(),
+  page: z.coerce.number().int().positive().optional().default(1),
+  limit: z.coerce.number().int().min(1).max(100).optional().default(50)
+});
+
+const listRedirectsQuerySchema = z.object({
+  q: z.string().trim().max(200).optional(),
+  statusCode: z.enum(['301', '302']).optional(),
+  isActive: z.enum(['true', 'false']).optional(),
+  page: z.coerce.number().int().positive().optional().default(1),
+  limit: z.coerce.number().int().min(1).max(250).optional().default(50)
 });
 
 const updateSeoSchema = z.object({
@@ -46,80 +193,228 @@ const redirectSchema = z.object({
   note: z.string().trim().max(255).optional().nullable()
 });
 
+const updateRedirectSchema = redirectSchema.partial();
+
 router.get(
   '/',
   requirePermission('seo:read'),
+  validate({ query: listSeoQuerySchema }),
   asyncHandler(async (req, res) => {
-    const entityType = req.query.entityType ? String(req.query.entityType) : undefined;
-    const q = req.query.q ? String(req.query.q).trim() : undefined;
-    const where = {};
-    if (entityType) where.entityType = entityType;
-    if (q) {
-      where.OR = [
-        { metaTitle: { contains: q, mode: 'insensitive' } },
-        { canonicalUrl: { contains: q, mode: 'insensitive' } }
-      ];
+    const andClauses = [];
+    if (req.query.includeOrphans !== 'true') {
+      andClauses.push(LINKED_SEO_WHERE);
+    }
+    if (req.query.entityType) {
+      andClauses.push({ entityType: req.query.entityType });
+    }
+    if (req.query.q) {
+      const q = req.query.q;
+      andClauses.push({
+        OR: [
+          { metaTitle: { contains: q, mode: 'insensitive' } },
+          { metaDescription: { contains: q, mode: 'insensitive' } },
+          { canonicalUrl: { contains: q, mode: 'insensitive' } },
+          { packages: { some: { OR: [{ title: { contains: q, mode: 'insensitive' } }, { slug: { contains: q, mode: 'insensitive' } }] } } },
+          { destinations: { some: { OR: [{ name: { contains: q, mode: 'insensitive' } }, { slug: { contains: q, mode: 'insensitive' } }] } } },
+          { blogPosts: { some: { OR: [{ title: { contains: q, mode: 'insensitive' } }, { slug: { contains: q, mode: 'insensitive' } }] } } },
+          { pages: { some: { OR: [{ title: { contains: q, mode: 'insensitive' } }, { slug: { contains: q, mode: 'insensitive' } }] } } }
+        ]
+      });
     }
 
-    const records = await prisma.seoMeta.findMany({
-      where,
-      take: 100,
-      orderBy: { updatedAt: 'desc' },
-      include: {
-        ogImageMedia: { select: { id: true, secureUrl: true } },
-        packages: { select: { id: true, slug: true, title: true } },
-        destinations: { select: { id: true, slug: true, name: true } },
-        blogPosts: { select: { id: true, slug: true, title: true } },
-        pages: { select: { id: true, slug: true, title: true } }
-      }
-    });
+    const where = andClauses.length > 0 ? { AND: andClauses } : {};
+    const skip = (req.query.page - 1) * req.query.limit;
 
-    return sendSuccess(res, { records });
+    const [rawRecords, total, orphanCount] = await Promise.all([
+      prisma.seoMeta.findMany({
+        where,
+        skip,
+        take: req.query.limit,
+        orderBy: { updatedAt: 'desc' },
+        include: SEO_ENTITY_INCLUDE
+      }),
+      prisma.seoMeta.count({ where }),
+      prisma.seoMeta.count({ where: { NOT: LINKED_SEO_WHERE } })
+    ]);
+
+    const records = rawRecords.map((r) => ({
+      ...r,
+      ...resolveLinkedEntity(r)
+    }));
+
+    return sendSuccess(
+      res,
+      { records, orphanCount },
+      200,
+      {
+        page: req.query.page,
+        limit: req.query.limit,
+        total,
+        totalPages: Math.max(1, Math.ceil(total / req.query.limit))
+      }
+    );
   })
 );
 
 router.get(
   '/audit',
   requirePermission('seo:read'),
-  asyncHandler(async (_req, res) => {
-    const allSeo = await prisma.seoMeta.findMany();
+  validate({ query: auditQuerySchema }),
+  asyncHandler(async (req, res) => {
+    const [linkedSeo, orphanCount, missingCounts] = await Promise.all([
+      prisma.seoMeta.findMany({
+        where: LINKED_SEO_WHERE,
+        orderBy: { updatedAt: 'desc' },
+        include: SEO_ENTITY_INCLUDE
+      }),
+      prisma.seoMeta.count({ where: { NOT: LINKED_SEO_WHERE } }),
+      Promise.all([
+        prisma.package.count({ where: { seoId: null, status: 'PUBLISHED' } }),
+        prisma.destination.count({ where: { seoId: null, status: 'PUBLISHED' } }),
+        prisma.blogPost.count({ where: { seoId: null, status: 'PUBLISHED' } }),
+        prisma.page.count({ where: { seoId: null, status: 'PUBLISHED' } })
+      ])
+    ]);
+
+    const missingSeoCount = missingCounts.reduce((acc, n) => acc + n, 0);
+
+    const enriched = linkedSeo.map((row) => ({
+      row,
+      linked: resolveLinkedEntity(row)
+    }));
+
     const titleCounts = new Map();
-    for (const row of allSeo) {
+    const descCounts = new Map();
+    for (const { row, linked } of enriched) {
+      if (linked.entityStatus !== 'PUBLISHED') continue;
       const t = (row.metaTitle || '').trim().toLowerCase();
       if (t) titleCounts.set(t, (titleCounts.get(t) || 0) + 1);
+      const d = (row.metaDescription || '').trim().toLowerCase();
+      if (d && d.length >= 20) descCounts.set(d, (descCounts.get(d) || 0) + 1);
     }
 
-    const issues = [];
-    for (const row of allSeo) {
-      const rowIssues = [];
-      if (!row.metaDescription || row.metaDescription.trim().length < 50) {
-        rowIssues.push('Missing or short meta description (<50 chars)');
+    const summary = {
+      criticalCount: 0,
+      warningCount: 0,
+      missingSeoCount,
+      duplicateTitles: 0,
+      missingDescriptions: 0
+    };
+
+    const allIssues = [];
+    for (const { row, linked } of enriched) {
+      const problems = [];
+      let hasCritical = false;
+
+      const title = (row.metaTitle || '').trim();
+      const desc = (row.metaDescription || '').trim();
+      const canon = (row.canonicalUrl || '').trim();
+      const robots = (row.robotsDirective || 'index,follow').trim();
+
+      if (!desc) {
+        problems.push('Missing meta description');
+        summary.missingDescriptions++;
+        hasCritical = true;
+      } else if (desc.length < 50) {
+        problems.push(`Short meta description (${desc.length} chars < 50)`);
+      } else if (desc.length > 160) {
+        problems.push(`Long meta description (${desc.length} chars > 160)`);
       }
-      if (row.metaTitle && row.metaTitle.length > 65) {
-        rowIssues.push(`Meta title length ${row.metaTitle.length} chars (>65)`);
+
+      if (!title || title.length < 25) {
+        problems.push(`Short meta title (${title.length} chars < 25)`);
+      } else if (title.length > 65) {
+        problems.push(`Long meta title (${title.length} chars > 65)`);
       }
-      if (!row.canonicalUrl) {
-        rowIssues.push('Missing canonical URL');
+
+      if (!canon) {
+        problems.push('Missing canonical URL');
+        hasCritical = true;
+      } else if (!/^https:\/\/.+/i.test(canon)) {
+        problems.push('Canonical URL should be absolute HTTPS');
+        hasCritical = true;
       }
-      if (row.metaTitle && titleCounts.get(row.metaTitle.trim().toLowerCase()) > 1) {
-        rowIssues.push('Duplicate meta title');
+
+      if (linked.entityStatus === 'PUBLISHED' && /noindex/i.test(robots)) {
+        problems.push('Published page is set to noindex');
+        hasCritical = true;
       }
-      if (rowIssues.length > 0) {
-        issues.push({
+
+      if (linked.entityStatus === 'PUBLISHED') {
+        if (title && titleCounts.get(title.toLowerCase()) > 1) {
+          problems.push('Duplicate meta title');
+          summary.duplicateTitles++;
+        }
+        if (desc && descCounts.get(desc.toLowerCase()) > 1) {
+          problems.push('Duplicate meta description');
+        }
+      }
+
+      if (problems.length > 0) {
+        const severity = hasCritical ? 'critical' : 'warning';
+        if (hasCritical) summary.criticalCount++;
+        else summary.warningCount++;
+
+        allIssues.push({
           id: row.id,
           entityType: row.entityType,
+          entityTitle: linked.entityTitle,
+          entitySlug: linked.entitySlug,
+          entityStatus: linked.entityStatus,
+          liveUrl: linked.liveUrl,
           metaTitle: row.metaTitle,
+          metaDescription: row.metaDescription,
           canonicalUrl: row.canonicalUrl,
-          problems: rowIssues
+          robotsDirective: row.robotsDirective,
+          schemaType: row.schemaType,
+          keywords: row.keywords,
+          ogTitle: row.ogTitle,
+          ogDescription: row.ogDescription,
+          severity,
+          problems
         });
       }
     }
 
-    return sendSuccess(res, {
-      totalRecords: allSeo.length,
-      issueCount: issues.length,
-      issues: issues.slice(0, 100)
-    });
+    let filtered = allIssues;
+    if (req.query.entityType) {
+      filtered = filtered.filter((iss) => iss.entityType === req.query.entityType);
+    }
+    if (req.query.severity) {
+      filtered = filtered.filter((iss) => iss.severity === req.query.severity);
+    }
+    if (req.query.q) {
+      const needle = req.query.q.toLowerCase();
+      filtered = filtered.filter((iss) =>
+        (iss.metaTitle || '').toLowerCase().includes(needle) ||
+        (iss.entityTitle || '').toLowerCase().includes(needle) ||
+        (iss.entitySlug || '').toLowerCase().includes(needle) ||
+        (iss.canonicalUrl || '').toLowerCase().includes(needle)
+      );
+    }
+
+    const skip = (req.query.page - 1) * req.query.limit;
+    const pagedIssues = filtered.slice(skip, skip + req.query.limit);
+
+    return sendSuccess(
+      res,
+      {
+        totalRecords: linkedSeo.length,
+        orphanCount,
+        missingSeoCount,
+        issueCount: filtered.length,
+        totalIssueCount: allIssues.length,
+        summary,
+        issues: pagedIssues
+      },
+      200,
+      {
+        page: req.query.page,
+        limit: req.query.limit,
+        total: filtered.length,
+        totalPages: Math.max(1, Math.ceil(filtered.length / req.query.limit))
+      }
+    );
   })
 );
 
@@ -134,28 +429,69 @@ router.patch(
       return next(new AppError(404, 'SEO_NOT_FOUND', 'SEO metadata record not found.'));
     }
 
+    const data = { ...req.body };
+    if (data.canonicalUrl === '') data.canonicalUrl = null;
+    if (data.metaDescription === '') data.metaDescription = null;
+    if (data.keywords === '') data.keywords = null;
+    if (data.ogTitle === '') data.ogTitle = null;
+    if (data.ogDescription === '') data.ogDescription = null;
+    if (data.schemaType === '') data.schemaType = null;
+
     const updated = await prisma.seoMeta.update({
       where: { id: existing.id },
-      data: req.body,
+      data,
       include: {
-        packages: { select: { id: true, status: true } },
-        destinations: { select: { id: true, status: true } },
-        blogPosts: { select: { id: true, status: true } },
-        pages: { select: { slug: true, status: true } }
+        ogImageMedia: { select: { id: true, secureUrl: true } },
+        packages: { select: { id: true, slug: true, title: true, type: true, status: true } },
+        destinations: { select: { id: true, slug: true, name: true, status: true } },
+        blogPosts: { select: { id: true, slug: true, title: true, status: true } },
+        pages: { select: { id: true, slug: true, title: true, status: true } }
       }
     });
 
-    for (const p of updated.packages) {
-      if (p.status === 'PUBLISHED') await publishPackageToStatic(p.id).catch(() => {});
-    }
-    for (const d of updated.destinations) {
-      if (d.status === 'PUBLISHED') await publishDestinationToStatic(d.id).catch(() => {});
-    }
-    for (const b of updated.blogPosts) {
-      if (b.status === 'PUBLISHED') await publishBlogPostToStatic(b.id).catch(() => {});
-    }
-    for (const pg of updated.pages) {
-      if (pg.status === 'PUBLISHED') await publishPageToStatic(pg.slug).catch(() => {});
+    const hasPublishedTargets =
+      updated.packages.some((p) => p.status === 'PUBLISHED') ||
+      updated.destinations.some((d) => d.status === 'PUBLISHED') ||
+      updated.blogPosts.some((b) => b.status === 'PUBLISHED') ||
+      updated.pages.some((pg) => pg.status === 'PUBLISHED');
+
+    let staticSynced = false;
+    const warnings = [];
+
+    if (hasPublishedTargets) {
+      const {
+        isReadOnlyFsError,
+        publishPackageToStatic,
+        publishDestinationToStatic,
+        publishBlogPostToStatic,
+        publishPageToStatic
+      } = require('../services/publishService');
+
+      const tryPublish = async (fn) => {
+        try {
+          const pub = await fn();
+          if (pub && pub.staticSynced !== false && !pub.readOnlyFs) {
+            staticSynced = true;
+          }
+        } catch (err) {
+          if (!isReadOnlyFsError(err)) {
+            warnings.push(err.message);
+          }
+        }
+      };
+
+      for (const p of updated.packages) {
+        if (p.status === 'PUBLISHED') await tryPublish(() => publishPackageToStatic(p.id));
+      }
+      for (const d of updated.destinations) {
+        if (d.status === 'PUBLISHED') await tryPublish(() => publishDestinationToStatic(d.id));
+      }
+      for (const b of updated.blogPosts) {
+        if (b.status === 'PUBLISHED') await tryPublish(() => publishBlogPostToStatic(b.id));
+      }
+      for (const pg of updated.pages) {
+        if (pg.status === 'PUBLISHED') await tryPublish(() => publishPageToStatic(pg.slug));
+      }
     }
 
     await recordAuditLog({
@@ -167,7 +503,11 @@ router.patch(
       req
     });
 
-    return sendSuccess(res, { seo: updated });
+    return sendSuccess(res, {
+      seo: { ...updated, ...resolveLinkedEntity(updated) },
+      staticSynced,
+      publishWarning: warnings.length > 0 ? warnings.join('; ') : null
+    });
   })
 );
 
@@ -175,12 +515,42 @@ router.patch(
 router.get(
   '/redirects',
   requirePermission('seo:read'),
-  asyncHandler(async (_req, res) => {
-    const redirects = await prisma.redirectRule.findMany({
-      orderBy: { id: 'desc' },
-      take: 250
-    });
-    return sendSuccess(res, { redirects });
+  validate({ query: listRedirectsQuerySchema }),
+  asyncHandler(async (req, res) => {
+    const where = {};
+    if (req.query.statusCode) where.statusCode = Number(req.query.statusCode);
+    if (req.query.isActive) where.isActive = req.query.isActive === 'true';
+    if (req.query.q) {
+      const q = req.query.q;
+      where.OR = [
+        { fromPath: { contains: q, mode: 'insensitive' } },
+        { toPath: { contains: q, mode: 'insensitive' } },
+        { note: { contains: q, mode: 'insensitive' } }
+      ];
+    }
+
+    const skip = (req.query.page - 1) * req.query.limit;
+    const [redirects, total] = await Promise.all([
+      prisma.redirectRule.findMany({
+        where,
+        orderBy: { id: 'desc' },
+        skip,
+        take: req.query.limit
+      }),
+      prisma.redirectRule.count({ where })
+    ]);
+
+    return sendSuccess(
+      res,
+      { redirects },
+      200,
+      {
+        page: req.query.page,
+        limit: req.query.limit,
+        total,
+        totalPages: Math.max(1, Math.ceil(total / req.query.limit))
+      }
+    );
   })
 );
 
@@ -190,7 +560,17 @@ router.post(
   requirePermission('seo:write'),
   validate({ body: redirectSchema }),
   asyncHandler(async (req, res) => {
-    const rule = await prisma.redirectRule.create({ data: req.body });
+    const { cleanFrom, cleanTo, chainWarning } = await validateRedirectPaths(req.body.fromPath, req.body.toPath);
+
+    const rule = await prisma.redirectRule.create({
+      data: {
+        fromPath: cleanFrom,
+        toPath: cleanTo,
+        statusCode: req.body.statusCode,
+        isActive: req.body.isActive,
+        note: req.body.note || null
+      }
+    });
     invalidateRedirectCache();
     await recordAuditLog({
       userId: req.currentUser.id,
@@ -200,7 +580,45 @@ router.post(
       summary: `Added ${rule.statusCode} redirect ${rule.fromPath} -> ${rule.toPath}`,
       req
     });
-    return sendSuccess(res, { redirect: rule }, 201);
+    return sendSuccess(res, { redirect: rule, chainWarning }, 201);
+  })
+);
+
+router.patch(
+  '/redirects/:id',
+  requireCsrf,
+  requirePermission('seo:write'),
+  validate({ params: idParamSchema, body: updateRedirectSchema }),
+  asyncHandler(async (req, res, next) => {
+    const existing = await prisma.redirectRule.findUnique({ where: { id: req.params.id } });
+    if (!existing) {
+      return next(new AppError(404, 'REDIRECT_NOT_FOUND', 'Redirect rule not found.'));
+    }
+
+    const nextFrom = req.body.fromPath !== undefined ? req.body.fromPath : existing.fromPath;
+    const nextTo = req.body.toPath !== undefined ? req.body.toPath : existing.toPath;
+    const { cleanFrom, cleanTo, chainWarning } = await validateRedirectPaths(nextFrom, nextTo, existing.id);
+
+    const updated = await prisma.redirectRule.update({
+      where: { id: existing.id },
+      data: {
+        ...(req.body.fromPath !== undefined ? { fromPath: cleanFrom } : {}),
+        ...(req.body.toPath !== undefined ? { toPath: cleanTo } : {}),
+        ...(req.body.statusCode !== undefined ? { statusCode: req.body.statusCode } : {}),
+        ...(req.body.isActive !== undefined ? { isActive: req.body.isActive } : {}),
+        ...(req.body.note !== undefined ? { note: req.body.note || null } : {})
+      }
+    });
+    invalidateRedirectCache();
+    await recordAuditLog({
+      userId: req.currentUser.id,
+      action: 'UPDATE',
+      entityType: 'RedirectRule',
+      entityId: updated.id,
+      summary: `Updated ${updated.statusCode} redirect ${updated.fromPath} -> ${updated.toPath}`,
+      req
+    });
+    return sendSuccess(res, { redirect: updated, chainWarning });
   })
 );
 
