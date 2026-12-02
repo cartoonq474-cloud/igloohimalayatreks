@@ -438,7 +438,146 @@ async function importPackages(destinationsByKey, altitudeProfiles, weatherProfil
   console.log(`Imported/synced ${count} trek & tour packages.`);
 }
 
-async function importBlogs() {
+function computeBlogWordCount(lead, quickAnswerJson, sectionsJson, faqJson) {
+  const parts = [String(lead || '').replace(/<[^>]+>/g, ' ')];
+  if (quickAnswerJson && typeof quickAnswerJson === 'object') {
+    parts.push(quickAnswerJson.title || '');
+    parts.push(String(quickAnswerJson.content || quickAnswerJson.contentHtml || '').replace(/<[^>]+>/g, ' '));
+  }
+  if (Array.isArray(sectionsJson)) {
+    for (const sec of sectionsJson) {
+      parts.push(sec.h2 || '');
+      parts.push(String(sec.content || '').replace(/<[^>]+>/g, ' '));
+    }
+  }
+  if (Array.isArray(faqJson)) {
+    for (const faq of faqJson) {
+      parts.push(faq.q || faq.question || '');
+      parts.push(String(faq.a || faq.answer || faq.answerHtml || '').replace(/<[^>]+>/g, ' '));
+    }
+  }
+  return parts.join(' ').trim().split(/\s+/).filter(Boolean).length;
+}
+
+function splitBlogCategory(rawLabel) {
+  const cleanLabel = String(rawLabel || 'Trekking Guides')
+    .replace(/\s*Continue Reading\s*$/i, '')
+    .trim();
+  const parts = cleanLabel.split('·').map((p) => p.trim()).filter(Boolean);
+  const catName = parts[0] || 'Trekking Guides';
+  const subCategory = parts.length > 1 ? parts.slice(1).join(' · ') : null;
+  const catSlug = catName.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'trekking-guides';
+  return { catName, catSlug, subCategory };
+}
+
+function extractBlogArticleFromHtml(rawHtml, slug) {
+  const $ = cheerio.load(rawHtml);
+  const title = $('title').text().trim() || slug;
+  const h1 = $('h1').first().text().trim() || title;
+  const breadcrumbTitle = $('.blog-breadcrumb-current').first().text().trim() || h1;
+  const desc = $('meta[name="description"]').attr('content') || null;
+  const canonical = $('link[rel="canonical"]').attr('href') || `https://www.igloohimalayatreks.com/blog/${slug}`;
+
+  const categoryRaw = $('.article-category-badge').first().text().trim();
+  const { catName, catSlug, subCategory } = splitBlogCategory(categoryRaw);
+
+  const leadEl = $('.article-lead-description').first();
+  const lead = (leadEl.length ? (leadEl.html() || leadEl.text()) : '') .trim() || desc || '';
+
+  const heroEl = $('.article-hero-media').first();
+  const heroImgRaw = heroEl.attr('src') ? mapper.normalizeLocalPath(heroEl.attr('src')) : null;
+  const heroAlt = heroEl.attr('alt') || h1;
+  const heroCaption = ($('.article-hero-caption span').first().text() || $('.article-hero-caption').first().text() || '').trim() || null;
+
+  const qaTitle = $('#quick-answer-title').first().text().trim();
+  const qaBody = ($('.quick-answer-body').first().html() || '').trim();
+  const qaCta = $('.quick-answer-cta-text').first().text().trim();
+  const quickAnswerJson = (qaTitle || qaBody || qaCta)
+    ? {
+        title: qaTitle || 'Quick Summary & Essential Takeaways',
+        content: qaBody,
+        ctaText: qaCta
+      }
+    : null;
+
+  const faqJson = [];
+  const sectionsJson = [];
+  $('article.article-content-column > section.article-section').each((idx, sec) => {
+    const secEl = $(sec);
+    const id = secEl.attr('id') || `section-${idx + 1}`;
+    const h2 = secEl.find('h2').first().text().trim();
+    const faqContainer = secEl.find('.faq-layout-container');
+    if (faqContainer.length > 0) {
+      faqContainer.find('.faq-category-content').each((_pIdx, panel) => {
+        const panelEl = $(panel);
+        const catId = (panelEl.attr('id') || '').replace(/^faq-cat-/, '') || 'general';
+        panelEl.find('.faq-item').each((_fIdx, item) => {
+          const itemEl = $(item);
+          const q = (itemEl.find('.faq-item-question span').first().text() || itemEl.find('.faq-item-question').first().text() || '').trim();
+          const a = (itemEl.find('.faq-item-answer').first().html() || '').trim();
+          if (q && a) {
+            faqJson.push({ category: catId, q, a });
+          }
+        });
+      });
+      if (faqJson.length > 0) {
+        sectionsJson.push({ id, h2, content: '' });
+        return;
+      }
+    }
+
+    const clone = secEl.clone();
+    clone.find('h2').first().remove();
+    const content = (clone.html() || '').trim();
+    sectionsJson.push({ id, h2, content });
+  });
+
+  const tocJson = sectionsJson
+    .filter((s) => s.h2)
+    .map((s, i) => ({ id: s.id, title: s.h2, order: i + 1 }));
+
+  let readingMinutes = null;
+  $('.article-meta-item').each((_i, el) => {
+    const txt = $(el).text();
+    const m = txt.match(/(\d+)\s*min\s*read/i);
+    if (m) readingMinutes = parseInt(m[1], 10);
+  });
+
+  const publishedAttr = $('.article-meta-item time').first().attr('datetime');
+  const parsedPubDate = publishedAttr ? new Date(publishedAttr) : null;
+  const publishedAt = parsedPubDate && !Number.isNaN(parsedPubDate.getTime()) ? parsedPubDate : new Date();
+
+  const wordCount = computeBlogWordCount(lead, quickAnswerJson, sectionsJson, faqJson);
+  if (!readingMinutes || readingMinutes < 1) {
+    readingMinutes = Math.max(1, Math.ceil(wordCount / 220));
+  }
+
+  return {
+    slug,
+    title,
+    h1,
+    breadcrumbTitle,
+    catName,
+    catSlug,
+    subCategory,
+    desc,
+    canonical,
+    lead,
+    heroImgRaw,
+    heroAlt,
+    heroCaption,
+    quickAnswerJson,
+    tocJson,
+    sectionsJson,
+    faqJson,
+    readingMinutes,
+    wordCount,
+    publishedAt
+  };
+}
+
+async function importBlogs(options = {}) {
+  const forceStandaloneSync = Boolean(options.forceStandaloneSync);
   const defaultAuthor = await prisma.authorProfile.upsert({
     where: { slug: 'surya-lama' },
     update: {},
@@ -458,8 +597,7 @@ async function importBlogs() {
     const slug = art.slug.replace(/^\//, '').replace(/\/+$/, '');
     seenSlugs.add(slug);
 
-    const catName = (art.category || 'Trekking Guides').split('·')[0].trim();
-    const catSlug = catName.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'trekking-guides';
+    const { catName, catSlug, subCategory } = splitBlogCategory(art.category);
     const category = await prisma.blogCategory.upsert({
       where: { slug: catSlug },
       update: {},
@@ -481,19 +619,43 @@ async function importBlogs() {
       seoId = seo.id;
     }
 
+    const faqs = Array.isArray(art.faqs) ? art.faqs : (Array.isArray(art.faq) ? art.faq : []);
+    const quickAnswerJson = (art.quickAnswerTitle || art.quickAnswerContent || art.quickAnswerCtaText)
+      ? {
+          title: art.quickAnswerTitle || 'Quick Summary & Essential Takeaways',
+          content: art.quickAnswerContent || '',
+          ctaText: art.quickAnswerCtaText || ''
+        }
+      : undefined;
+    const sectionsJson = Array.isArray(art.sections) ? art.sections : undefined;
+    const tocJson = Array.isArray(sectionsJson)
+      ? sectionsJson.filter((s) => s && s.h2).map((s, i) => ({ id: s.id, title: s.h2, order: i + 1 }))
+      : undefined;
+    const heroMedia = art.heroImg ? await resolveOrCreateMedia(art.heroImg, art.heroAlt || art.h1 || art.title) : null;
+    const wordCount = computeBlogWordCount(art.lead, quickAnswerJson, sectionsJson, faqs);
+    const readingMinutes = parseNumberFromText(art.readingTime) || Math.max(1, Math.ceil(wordCount / 220));
+    const parsedPubDate = art.publishedDateAttr ? new Date(art.publishedDateAttr) : null;
+    const publishedAt = parsedPubDate && !Number.isNaN(parsedPubDate.getTime()) ? parsedPubDate : new Date();
+
     await prisma.blogPost.upsert({
       where: { slug },
       update: {
         title: art.title,
         h1: art.h1 || art.title,
         breadcrumbTitle: art.breadcrumbTitle || null,
+        subCategory,
         excerpt: art.desc || null,
         lead: art.lead || null,
-        sectionsJson: art.sections || undefined,
-        faqJson: art.faq || undefined,
-        readingMinutes: parseNumberFromText(art.readingTime) || 10,
+        quickAnswerJson,
+        tocJson,
+        sectionsJson,
+        faqJson: faqs.length ? faqs : undefined,
+        wordCount,
+        readingMinutes,
         categoryId: category.id,
         authorId: defaultAuthor.id,
+        heroMediaId: heroMedia ? heroMedia.id : undefined,
+        heroCaption: art.heroCaption || null,
         seoId,
         status: 'PUBLISHED'
       },
@@ -502,21 +664,27 @@ async function importBlogs() {
         title: art.title,
         h1: art.h1 || art.title,
         breadcrumbTitle: art.breadcrumbTitle || null,
+        subCategory,
         excerpt: art.desc || null,
         lead: art.lead || null,
-        sectionsJson: art.sections || undefined,
-        faqJson: art.faq || undefined,
-        readingMinutes: parseNumberFromText(art.readingTime) || 10,
+        quickAnswerJson,
+        tocJson,
+        sectionsJson,
+        faqJson: faqs.length ? faqs : undefined,
+        wordCount,
+        readingMinutes,
         categoryId: category.id,
         authorId: defaultAuthor.id,
+        heroMediaId: heroMedia ? heroMedia.id : null,
+        heroCaption: art.heroCaption || null,
         seoId,
         status: 'PUBLISHED',
-        publishedAt: new Date()
+        publishedAt
       }
     });
   }
 
-  // Also index any standalone /blog/<slug>/index.html directories not in articles.js
+  // Also index & hydrate any standalone /blog/<slug>/index.html directories not in articles.js
   const blogDir = path.join(ROOT_DIR, 'blog');
   if (fs.existsSync(blogDir)) {
     for (const slug of fs.readdirSync(blogDir)) {
@@ -525,35 +693,77 @@ async function importBlogs() {
       if (!fs.existsSync(htmlPath)) continue;
       const rawHtml = fs.readFileSync(htmlPath, 'utf8');
       if (/<meta\s+http-equiv=["']refresh["']/i.test(rawHtml) || /<title>\s*Redirecting to/i.test(rawHtml)) {
+        // Ensure stale redirect stubs are never kept as PUBLISHED BlogPost records
+        const staleRedirect = await prisma.blogPost.findUnique({ where: { slug } });
+        if (staleRedirect) {
+          await prisma.blogPost.delete({ where: { id: staleRedirect.id } });
+          if (staleRedirect.seoId) {
+            const shared = await prisma.blogPost.count({ where: { seoId: staleRedirect.seoId } });
+            if (shared === 0) {
+              await prisma.seoMeta.delete({ where: { id: staleRedirect.seoId } }).catch(() => {});
+            }
+          }
+        }
         continue;
       }
-      const $ = cheerio.load(rawHtml);
-      const title = $('title').text().trim() || slug;
-      const h1 = $('h1').first().text().trim() || title;
-      const desc = $('meta[name="description"]').attr('content') || null;
-      const canonical = $('link[rel="canonical"]').attr('href') || `https://www.igloohimalayatreks.com/blog/${slug}`;
 
+      const parsed = extractBlogArticleFromHtml(rawHtml, slug);
+      const category = await prisma.blogCategory.upsert({
+        where: { slug: parsed.catSlug },
+        update: {},
+        create: { slug: parsed.catSlug, name: parsed.catName }
+      });
+
+      const heroMedia = parsed.heroImgRaw ? await resolveOrCreateMedia(parsed.heroImgRaw, parsed.heroAlt) : null;
       const existing = await prisma.blogPost.findUnique({ where: { slug } });
       let seoId = existing ? existing.seoId : null;
       if (!seoId) {
         const seo = await prisma.seoMeta.create({
-          data: { entityType: 'BlogPost', metaTitle: title, metaDescription: desc, canonicalUrl: canonical, schemaType: 'Article' }
+          data: {
+            entityType: 'BlogPost',
+            metaTitle: parsed.title,
+            metaDescription: parsed.desc,
+            canonicalUrl: parsed.canonical,
+            schemaType: 'Article'
+          }
         });
         seoId = seo.id;
       }
 
+      const needsHydration = !existing
+        || forceStandaloneSync
+        || !Array.isArray(existing.sectionsJson)
+        || existing.sectionsJson.length === 0
+        || !existing.wordCount;
+
+      const contentFields = {
+        breadcrumbTitle: parsed.breadcrumbTitle,
+        subCategory: parsed.subCategory,
+        excerpt: existing && existing.excerpt ? existing.excerpt : parsed.desc,
+        lead: parsed.lead || null,
+        quickAnswerJson: parsed.quickAnswerJson || undefined,
+        tocJson: parsed.tocJson.length ? parsed.tocJson : undefined,
+        sectionsJson: parsed.sectionsJson.length ? parsed.sectionsJson : undefined,
+        faqJson: parsed.faqJson.length ? parsed.faqJson : undefined,
+        readingMinutes: parsed.readingMinutes,
+        wordCount: parsed.wordCount,
+        categoryId: category.id,
+        heroMediaId: heroMedia ? heroMedia.id : undefined,
+        heroCaption: parsed.heroCaption,
+        seoId
+      };
+
       await prisma.blogPost.upsert({
         where: { slug },
-        update: {},
+        update: needsHydration ? contentFields : { seoId },
         create: {
           slug,
-          title,
-          h1,
-          excerpt: desc,
+          title: parsed.title,
+          h1: parsed.h1,
           authorId: defaultAuthor.id,
-          seoId,
           status: 'PUBLISHED',
-          publishedAt: new Date()
+          publishedAt: parsed.publishedAt,
+          ...contentFields
         }
       });
       seenSlugs.add(slug);
@@ -682,11 +892,19 @@ async function main() {
   console.log('Website content ingestion complete.');
 }
 
-main()
-  .catch((err) => {
-    console.error('Content import failed:', err);
-    process.exitCode = 1;
-  })
-  .finally(async () => {
-    await prisma.$disconnect();
-  });
+if (require.main === module) {
+  main()
+    .catch((err) => {
+      console.error('Content import failed:', err);
+      process.exitCode = 1;
+    })
+    .finally(async () => {
+      await prisma.$disconnect();
+    });
+}
+
+module.exports = {
+  importBlogs,
+  extractBlogArticleFromHtml,
+  warmMediaCache
+};

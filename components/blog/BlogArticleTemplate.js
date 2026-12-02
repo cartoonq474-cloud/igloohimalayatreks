@@ -256,8 +256,10 @@ function renderBlogArticle(article, relPath = '../../', prevArticle = null, next
   const updatedDateAttr = article.updatedDateAttr || '2026-10-05';
 
   // Hero image
-  const heroImg = article.heroImg.startsWith('http') ? article.heroImg : `${relPath}${article.heroImg.replace(/^\/+/, '')}`;
-  const heroImgAbsolute = article.heroImg.startsWith('http') ? article.heroImg : `https://igloohimalayatreks.com/${article.heroImg.replace(/^\/+/, '')}`;
+  const rawHeroImg = String(article.heroImg || 'images/hero-himalayas.webp').trim();
+  const cleanHeroPath = rawHeroImg.replace(/^(\.\.\/)+/, '').replace(/^\.\//, '').replace(/^\/+/, '');
+  const heroImg = /^https?:\/\//i.test(rawHeroImg) ? rawHeroImg : `${relPath}${cleanHeroPath}`;
+  const heroImgAbsolute = /^https?:\/\//i.test(rawHeroImg) ? rawHeroImg : `https://igloohimalayatreks.com/${cleanHeroPath}`;
   const heroAlt = article.heroAlt || article.h1;
   const heroCaption = article.heroCaption || `Editorial guide to ${breadcrumbTitle} in the Nepal Himalayas.`;
 
@@ -340,9 +342,9 @@ function renderBlogArticle(article, relPath = '../../', prevArticle = null, next
       return `<img${newAttrs}>`;
     });
     if (relPath === '../../') {
-      content = content.replace(/\.\.\/(images|trek|tour|blog|team|js|index\.css|index\.html|blogs\.html|about-us|contact-us|nepal-)/g, '../../$1');
+      content = content.replace(/(?<!\.\.\/)\.\.\/(images|trek|tour|blog|team|js|index\.css|index\.html|blogs\.html|about-us|contact-us|nepal-)/g, '../../$1');
       const slugs = getBlogSlugsSet();
-      content = content.replace(/\.\.\/([a-z0-9\-]+)\/([#"'>\s])/g, (match, targetSlug, suffix) => {
+      content = content.replace(/(?<!\.\.\/)\.\.\/([a-z0-9\-]+)\/([#"'>\s])/g, (match, targetSlug, suffix) => {
         if (slugs.has(targetSlug)) {
           return `../../blog/${targetSlug}/${suffix}`;
         }

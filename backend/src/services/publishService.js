@@ -1016,11 +1016,15 @@ async function buildBlogHtml(post) {
   const authorAvatar = post.author && post.author.avatarMedia
     ? (post.author.avatarMedia.legacyLocalPath || post.author.avatarMedia.secureUrl)
     : 'images/surya-lama.webp';
+  const qaObj = post.quickAnswerJson && typeof post.quickAnswerJson === 'object' && !Array.isArray(post.quickAnswerJson)
+    ? post.quickAnswerJson
+    : null;
   const articleObj = {
     slug: post.slug,
     title: (post.seo && post.seo.metaTitle) || post.title,
     h1: post.h1,
     breadcrumbTitle: post.breadcrumbTitle || post.h1,
+    canonicalUrl: (post.seo && post.seo.canonicalUrl) || undefined,
     category: categoryLabel,
     authorName: (post.author && post.author.name) || 'Surya Lama',
     authorTitle: (post.author && post.author.roleTitle) || 'Founder & Managing Director · 20+ Years Guiding',
@@ -1028,6 +1032,9 @@ async function buildBlogHtml(post) {
     authorUrl: post.author && post.author.slug ? `team/${post.author.slug}.html` : 'team/surya-lama.html',
     desc: (post.seo && post.seo.metaDescription) || post.excerpt || '',
     lead: post.lead || post.excerpt || '',
+    quickAnswerTitle: (qaObj && qaObj.title) || undefined,
+    quickAnswerContent: (qaObj && (qaObj.content || qaObj.contentHtml)) || undefined,
+    quickAnswerCtaText: (qaObj && qaObj.ctaText) || undefined,
     readingTime: `${post.readingMinutes} min read`,
     publishedDateText: (post.publishedAt || new Date()).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' }),
     publishedDateAttr: (post.publishedAt || new Date()).toISOString().split('T')[0],
@@ -1077,6 +1084,9 @@ async function renderPublishedBlogHtmlBySlug(slug) {
     include: BLOG_FULL_INCLUDE
   });
   if (!post) return null;
+  if (String(post.title || '').startsWith('Redirecting to')) {
+    return null;
+  }
   const html = await buildBlogHtml(post);
   return { post, html };
 }

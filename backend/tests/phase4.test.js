@@ -388,4 +388,37 @@ describe('Phase 4 Publishing Engine & AGENTS.md Quality Validator', () => {
     assert.ok(Array.isArray(profile.points) && profile.points.length >= 3, `Expected >= 3 points, got ${profile.points.length}`);
     assert.equal(Math.max(...profile.points.map((p) => p.altitudeM)), 1600);
   });
+
+  it('extracts standalone blog HTML sections, FAQs, and quick answers without mangling relative image paths', () => {
+    const { extractBlogArticleFromHtml } = require('../scripts/import_existing_content');
+    const { renderBlogArticle } = require('../../components/blog/BlogArticleTemplate');
+    const sampleHtml = fs.readFileSync(path.join(ROOT_DIR, 'blog', 'everest-base-camp-trek-cost', 'index.html'), 'utf8');
+    const parsed = extractBlogArticleFromHtml(sampleHtml, 'everest-base-camp-trek-cost');
+
+    assert.ok(parsed.sectionsJson.length >= 10, `Expected >= 10 sections, got ${parsed.sectionsJson.length}`);
+    assert.ok(parsed.faqJson.length >= 4, `Expected >= 4 extracted FAQs, got ${parsed.faqJson.length}`);
+    assert.ok(parsed.quickAnswerJson && parsed.quickAnswerJson.content.length > 50);
+    assert.ok(parsed.wordCount > 1000);
+
+    const rerendered = renderBlogArticle({
+      slug: parsed.slug,
+      title: parsed.title,
+      h1: parsed.h1,
+      breadcrumbTitle: parsed.breadcrumbTitle,
+      category: parsed.catName,
+      desc: parsed.desc || '',
+      lead: parsed.lead,
+      quickAnswerTitle: parsed.quickAnswerJson.title,
+      quickAnswerContent: parsed.quickAnswerJson.content,
+      quickAnswerCtaText: parsed.quickAnswerJson.ctaText,
+      heroImg: parsed.heroImgRaw || 'images/everest-base-camp-trek-cost.webp',
+      heroAlt: parsed.heroAlt,
+      heroCaption: parsed.heroCaption || '',
+      sections: parsed.sectionsJson,
+      faqs: parsed.faqJson
+    }, '../../');
+
+    assert.ok(!rerendered.includes('../../../images/'), 'Did not expect ../../../images/ path mangling');
+    assert.equal(checkTagBalance(rerendered).length, 0);
+  });
 });
