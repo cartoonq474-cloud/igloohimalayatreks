@@ -871,10 +871,10 @@ function renderBlogArticle(article, relPath = '../../', prevArticle = null, next
   </button>
 
   <!-- Scripts -->
-  <script type="module" src="${relPath}js/inquiry-modal.js"></script>
+  <script type="module" src="${relPath}js/inquiry-modal.js?v=20261202"></script>
   <script defer src="${relPath}js/header-scroll.js"></script>
   <script defer src="${relPath}js/blog-article.js?v=7"></script>
-  <script defer src="${relPath}js/footer-interactions.js"></script>
+  <script defer src="${relPath}js/footer-interactions.js?v=20261202"></script>
 </body>
 </html>`;
 }

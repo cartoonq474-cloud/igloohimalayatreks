@@ -8,6 +8,12 @@ const env = require('../config/env');
 
 const ROOT_DIR = path.resolve(__dirname, '..', '..', '..');
 const READ_ONLY_FS_CODES = new Set(['EROFS', 'EACCES', 'EPERM', 'ENOENT']);
+const TRANSIENT_FS_LOCK_CODES = new Set(['UNKNOWN', 'EBUSY', 'EPERM', 'EACCES']);
+const SLEEP_WAIT_ARRAY = new Int32Array(new SharedArrayBuffer(4));
+
+function sleepMsSync(ms) {
+  Atomics.wait(SLEEP_WAIT_ARRAY, 0, 0, ms);
+}
 
 const BASELINE_PACKAGE_CATEGORIES = [
   { slug: 'trekking', name: 'Trekking Packages', sortOrder: 1, listingPage: 'trekking', filterCategory: null },
@@ -479,14 +485,13 @@ function writeListingFileSafe(filePath, html) {
   if (mismatches.length > 0) {
     throw new Error(`Listing HTML failed tag balance validation for ${path.basename(filePath)}: ${mismatches.join(', ')}`);
   }
-  for (let attempt = 0; attempt < 4; attempt++) {
+  for (let attempt = 0; attempt < 12; attempt++) {
     try {
       fs.writeFileSync(filePath, html, 'utf8');
       return true;
     } catch (err) {
-      if (err && (err.code === 'UNKNOWN' || err.code === 'EBUSY') && attempt < 3) {
-        const until = Date.now() + 25 * (attempt + 1);
-        while (Date.now() < until) { /* brief wait for Windows file handle release */ }
+      if (err && TRANSIENT_FS_LOCK_CODES.has(err.code) && attempt < 11) {
+        sleepMsSync(Math.min(50 * (attempt + 1), 250));
         continue;
       }
       if (err && READ_ONLY_FS_CODES.has(err.code)) return false;

@@ -2289,11 +2289,11 @@ function renderCanonicalPackageHtml(pkg, siteSetting) {
   </script>
   <script type="module" src="${prefix}js/altitude-visualizer.js?v=4"></script>
   <script type="module" src="${prefix}js/weather-visualizer.js"></script>
-  <script type="module" src="${prefix}js/inquiry-modal.js"></script>
+  <script type="module" src="${prefix}js/inquiry-modal.js?v=20261202"></script>
   <script defer src="${prefix}js/itinerary-pdf.js"></script>
   <script defer src="${prefix}js/trek-details.js?v=12"></script>
   <script defer src="${prefix}js/header-scroll.js?v=37"></script>
-  <script defer src="${prefix}js/footer-interactions.js"></script>
+  <script defer src="${prefix}js/footer-interactions.js?v=20261202"></script>
 </body>
 </html>`;
 }
