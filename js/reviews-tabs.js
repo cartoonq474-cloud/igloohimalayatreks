@@ -147,22 +147,122 @@ document.addEventListener('DOMContentLoaded', () => {
         title: "Manaslu Circuit vs Annapurna Circuit: Comprehensive Route Breakdown and Permit Guide",
         img: "images/gallery-1-6.webp"
       }
-    ],
-    checklists: [
-      {
-        title: "Ultimate High-Altitude Gear & Packing Checklist for Everest Base Camp (Printable PDF)",
-        img: "images/gallery-1-7.webp"
-      },
-      {
-        title: "First-Aid Kit & Altitude Sickness Prevention Checklist for Himalayan Remote Expeditions",
-        img: "images/gallery-2-1.webp"
-      },
-      {
-        title: "Kathmandu Rental Guide: What Sleeping Bags & Down Jackets to Rent in Thamel",
-        img: "images/gallery-2-2.webp"
-      }
     ]
   };
+
+  // Resources Carousel Scroll & Arrow Navigation
+  const resourcesTrack = document.getElementById('resources-carousel-track');
+  const resourcesPrevBtn = document.getElementById('resources-prev-btn');
+  const resourcesNextBtn = document.getElementById('resources-next-btn');
+
+  const getResourcesScrollStep = () => {
+    if (!resourcesTrack) return 360;
+    const cards = Array.from(resourcesTrack.querySelectorAll('.resource-card'));
+    const visibleCard = cards.find((c) => window.getComputedStyle(c).display !== 'none');
+    if (!visibleCard) return resourcesTrack.clientWidth;
+    const style = window.getComputedStyle(resourcesTrack);
+    const gap = parseFloat(style.columnGap || style.gap) || 28;
+    return visibleCard.offsetWidth + gap;
+  };
+
+  const updateResourcesArrowState = () => {
+    if (!resourcesTrack) return;
+    const maxScroll = Math.max(0, resourcesTrack.scrollWidth - resourcesTrack.clientWidth);
+    const hasOverflow = maxScroll > 4;
+    const atStart = resourcesTrack.scrollLeft <= 8;
+    const atEnd = !hasOverflow || resourcesTrack.scrollLeft >= maxScroll - 8;
+
+    if (resourcesPrevBtn) {
+      resourcesPrevBtn.classList.toggle('is-disabled', atStart);
+      resourcesPrevBtn.setAttribute('aria-disabled', atStart ? 'true' : 'false');
+      resourcesPrevBtn.disabled = atStart;
+    }
+    if (resourcesNextBtn) {
+      resourcesNextBtn.classList.toggle('is-disabled', atEnd);
+      resourcesNextBtn.setAttribute('aria-disabled', atEnd ? 'true' : 'false');
+      resourcesNextBtn.disabled = atEnd;
+    }
+  };
+
+  if (resourcesTrack) {
+    if (resourcesPrevBtn) {
+      resourcesPrevBtn.addEventListener('click', (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        if (resourcesPrevBtn.classList.contains('is-disabled')) return;
+        const step = getResourcesScrollStep();
+        if (resourcesTrack.scrollLeft - step <= 12) {
+          resourcesTrack.scrollTo({ left: 0, behavior: 'smooth' });
+        } else {
+          resourcesTrack.scrollBy({ left: -step, behavior: 'smooth' });
+        }
+      });
+    }
+
+    if (resourcesNextBtn) {
+      resourcesNextBtn.addEventListener('click', (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        if (resourcesNextBtn.classList.contains('is-disabled')) return;
+        resourcesTrack.scrollBy({ left: getResourcesScrollStep(), behavior: 'smooth' });
+      });
+    }
+
+    let resIsDown = false;
+    let resHasDragged = false;
+    let resStartX = 0;
+    let resStartScrollLeft = 0;
+
+    resourcesTrack.addEventListener('mousedown', (e) => {
+      if (e.button !== 0) return;
+      resIsDown = true;
+      resHasDragged = false;
+      resStartX = e.clientX;
+      resStartScrollLeft = resourcesTrack.scrollLeft;
+      resourcesTrack.classList.add('dragging');
+    });
+
+    window.addEventListener('mouseup', () => {
+      if (!resIsDown) return;
+      resIsDown = false;
+      resourcesTrack.classList.remove('dragging');
+      setTimeout(() => {
+        resHasDragged = false;
+      }, 50);
+    });
+
+    resourcesTrack.addEventListener('mousemove', (e) => {
+      if (!resIsDown) return;
+      const x = e.clientX;
+      if (Math.abs(x - resStartX) > 5) {
+        resHasDragged = true;
+      }
+      if (!resHasDragged) return;
+      e.preventDefault();
+      const walk = (x - resStartX) * 1.3;
+      resourcesTrack.scrollLeft = resStartScrollLeft - walk;
+    });
+
+    resourcesTrack.addEventListener('click', (e) => {
+      if (resHasDragged) {
+        e.preventDefault();
+        e.stopPropagation();
+      }
+    }, true);
+
+    resourcesTrack.addEventListener('scroll', updateResourcesArrowState, { passive: true });
+    window.addEventListener('resize', updateResourcesArrowState);
+    window.addEventListener('load', updateResourcesArrowState);
+    if (typeof ResizeObserver !== 'undefined') {
+      const ro = new ResizeObserver(updateResourcesArrowState);
+      ro.observe(resourcesTrack);
+    }
+    requestAnimationFrame(updateResourcesArrowState);
+    updateResourcesArrowState();
+  }
+
+  const resourcesWrapper = document.getElementById('resources-carousel-wrapper');
+  const blogsBento = document.getElementById('resources-blogs-bento');
 
   resTabBtns.forEach(btn => {
     btn.addEventListener('click', () => {
@@ -170,17 +270,15 @@ document.addEventListener('DOMContentLoaded', () => {
       resTabBtns.forEach(b => b.classList.remove('active'));
       btn.classList.add('active');
 
-      const grid = document.querySelector('.resources-grid');
-      if (grid) {
-        const existingCards = grid.querySelectorAll('.resource-card[data-res-type]');
-        if (existingCards.length > 0) {
-          existingCards.forEach(card => {
-            if (card.getAttribute('data-res-type') === catKey) {
-              card.style.display = 'flex';
-            } else {
-              card.style.display = 'none';
-            }
-          });
+      if (catKey === 'blogs') {
+        if (resourcesWrapper) resourcesWrapper.classList.add('is-hidden');
+        if (blogsBento) blogsBento.classList.add('active');
+      } else {
+        if (blogsBento) blogsBento.classList.remove('active');
+        if (resourcesWrapper) resourcesWrapper.classList.remove('is-hidden');
+        if (resourcesTrack) {
+          resourcesTrack.scrollLeft = 0;
+          requestAnimationFrame(updateResourcesArrowState);
         }
       }
 
@@ -192,11 +290,6 @@ document.addEventListener('DOMContentLoaded', () => {
           ctaBtn.className = 'btn btn-secondary';
           ctaBtn.removeAttribute('data-trek-title');
           ctaBtn.innerHTML = `<span>Explore All 76 Himalayan Trekking Guides</span> <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#1A96C8" stroke-width="2.5"><path d="M5 12h14M12 5l7 7-7 7"/></svg>`;
-        } else if (catKey === 'checklists') {
-          ctaBtn.href = 'equipment-checklist';
-          ctaBtn.className = 'btn btn-secondary';
-          ctaBtn.removeAttribute('data-trek-title');
-          ctaBtn.innerHTML = `<span>View Complete Equipment & Packing Checklist</span> <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#1A96C8" stroke-width="2.5"><path d="M5 12h14M12 5l7 7-7 7"/></svg>`;
         } else {
           ctaBtn.href = '#inquiry-modal';
           ctaBtn.className = 'btn btn-secondary open-inquiry-btn';

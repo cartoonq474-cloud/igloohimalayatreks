@@ -1,6 +1,6 @@
 /**
  * Interactive Carousel Slider for Best Tour Packages in Nepal Section
- * Displays 4 full cards per frame on desktop, 2 on tablet, 1 on mobile.
+ * Displays 3 full cards per frame on desktop, 2 on tablet, 1 on mobile.
  */
 
 document.addEventListener('DOMContentLoaded', () => {

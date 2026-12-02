@@ -8,9 +8,9 @@
   function loadChatbotScript() {
     if (window.__iglooChatbotLoaded) return;
     window.__iglooChatbotLoaded = true;
-    var chatbotSrc = 'js/chatbot.js?v=1';
+    var chatbotSrc = 'js/chatbot.js?v=5';
     if (currentScript && currentScript.src) {
-      chatbotSrc = currentScript.src.replace(/footer-interactions\.js(?:\?.*)?$/i, 'chatbot.js?v=1');
+      chatbotSrc = currentScript.src.replace(/footer-interactions\.js(?:\?.*)?$/i, 'chatbot.js?v=5');
     }
     var s = document.createElement('script');
     s.defer = true;

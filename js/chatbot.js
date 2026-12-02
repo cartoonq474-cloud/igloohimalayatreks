@@ -1,6 +1,6 @@
 /**
  * Igloo Himalaya Treks — Client-Side Trail Assistant Chatbot
- * Pure browser-side (no backend required). Positioned at bottom-left corner.
+ * Pure browser-side (no backend required). Positioned at bottom-right corner.
  */
 (function () {
   'use strict';
@@ -385,15 +385,21 @@
     var style = document.createElement('style');
     style.id = 'igloo-chatbot-style';
     style.textContent = [
-      '.igloo-bot-root{position:fixed;left:24px;bottom:24px;z-index:990;font-family:var(--font-body,"Inter",-apple-system,BlinkMacSystemFont,sans-serif);color:#1E293B;}',
-      '.igloo-bot-launcher{display:inline-flex;align-items:center;gap:10px;padding:11px 18px 11px 14px;border:1.5px solid rgba(255,255,255,0.22);border-radius:9999px;background:linear-gradient(135deg,#0A2540 0%,#0E3458 60%,#164B7C 100%);color:#FFFFFF;box-shadow:0 12px 30px rgba(10,37,64,0.28);cursor:pointer;font-family:var(--font-heading,"Outfit",sans-serif);font-size:0.9rem;font-weight:700;letter-spacing:0.01em;transition:transform 0.2s ease,box-shadow 0.2s ease,background 0.2s ease;position:relative;}',
+      '.igloo-bot-root{position:fixed;right:24px;bottom:24px;left:auto;z-index:990;display:flex;flex-direction:column;align-items:flex-end;gap:10px;font-family:var(--font-body,"Inter",-apple-system,BlinkMacSystemFont,sans-serif);color:#1E293B;}',
+      '.igloo-bot-wa-btn{display:flex;align-items:center;justify-content:center;width:52px;height:52px;padding:0;margin:0;line-height:0;flex-shrink:0;border:none;border-radius:50%;background:#25D366;color:#FFFFFF;text-decoration:none;box-shadow:0 6px 18px rgba(37,211,102,0.36);cursor:pointer;transition:transform 0.2s ease,box-shadow 0.2s ease,background 0.2s ease,opacity 0.2s ease,visibility 0.2s ease;position:relative;}',
+      '.igloo-bot-wa-btn:hover{transform:translateY(-2px) scale(1.04);background:#20BD5A;box-shadow:0 10px 24px rgba(37,211,102,0.46);color:#FFFFFF;}',
+      '.igloo-bot-wa-btn:focus-visible{outline:3px solid #25D366;outline-offset:2px;}',
+      '.igloo-bot-wa-icon{width:31px;height:31px;line-height:0;display:flex;align-items:center;justify-content:center;flex-shrink:0;}',
+      '.igloo-bot-wa-icon svg{width:31px;height:31px;display:block;}',
+      '.igloo-bot-root.chat-open .igloo-bot-wa-btn{opacity:0;visibility:hidden;pointer-events:none;transform:translateY(6px);}',
+      '.igloo-bot-launcher{display:inline-flex;align-items:center;justify-content:center;gap:10px;padding:11px 18px 11px 14px;border:1.5px solid rgba(255,255,255,0.22);border-radius:9999px;background:linear-gradient(135deg,#0A2540 0%,#0E3458 60%,#164B7C 100%);color:#FFFFFF;box-shadow:0 12px 30px rgba(10,37,64,0.28);cursor:pointer;font-family:var(--font-heading,"Outfit",sans-serif);font-size:0.9rem;font-weight:700;letter-spacing:0.01em;transition:transform 0.2s ease,box-shadow 0.2s ease,background 0.2s ease;position:relative;}',
       '.igloo-bot-launcher:hover{transform:translateY(-2px);box-shadow:0 16px 36px rgba(10,37,64,0.36);}',
       '.igloo-bot-launcher:focus-visible{outline:3px solid #F6851F;outline-offset:2px;}',
       '.igloo-bot-launcher-icon{width:28px;height:28px;border-radius:50%;background:linear-gradient(135deg,#F6851F,#F9AF6D);display:inline-flex;align-items:center;justify-content:center;flex-shrink:0;position:relative;}',
       '.igloo-bot-status-dot{position:absolute;top:-1px;right:-1px;width:9px;height:9px;border-radius:50%;background:#22C55E;border:2px solid #0E3458;}',
       '.igloo-bot-badge{position:absolute;top:-6px;right:-4px;min-width:19px;height:19px;padding:0 5px;border-radius:9999px;background:#F6851F;color:#FFFFFF;font-size:0.7rem;font-weight:800;display:inline-flex;align-items:center;justify-content:center;border:2px solid #FFFFFF;box-shadow:0 2px 6px rgba(0,0,0,0.2);}',
       '.igloo-bot-badge.hidden{display:none;}',
-      '.igloo-bot-window{position:fixed;left:24px;bottom:84px;width:368px;max-width:calc(100vw - 32px);height:500px;max-height:calc(100dvh - 110px);background:#FFFFFF;border:1px solid #E2E8F0;border-radius:18px;box-shadow:0 22px 55px rgba(10,37,64,0.24);display:flex;flex-direction:column;overflow:hidden;opacity:0;visibility:hidden;pointer-events:none;transform:translateY(14px) scale(0.97);transform-origin:bottom left;transition:opacity 0.22s ease,transform 0.22s ease,visibility 0.22s ease;z-index:991;}',
+      '.igloo-bot-window{position:fixed;right:24px;left:auto;bottom:84px;width:368px;max-width:calc(100vw - 32px);height:500px;max-height:calc(100dvh - 110px);background:#FFFFFF;border:1px solid #E2E8F0;border-radius:18px;box-shadow:0 22px 55px rgba(10,37,64,0.24);display:flex;flex-direction:column;overflow:hidden;opacity:0;visibility:hidden;pointer-events:none;transform:translateY(14px) scale(0.97);transform-origin:bottom right;transition:opacity 0.22s ease,transform 0.22s ease,visibility 0.22s ease;z-index:991;}',
       '.igloo-bot-window.open{opacity:1;visibility:visible;pointer-events:auto;transform:translateY(0) scale(1);}',
       '.igloo-bot-header{background:linear-gradient(135deg,#0A2540 0%,#0E3458 60%,#144A75 100%);color:#FFFFFF;padding:14px 16px;display:flex;align-items:center;justify-content:space-between;gap:10px;flex-shrink:0;}',
       '.igloo-bot-header-left{display:flex;align-items:center;gap:10px;min-width:0;}',
@@ -431,11 +437,14 @@
       '.igloo-bot-footer-note{background:#F8FAFC;border-top:1px solid #F1F5F9;padding:5px 12px;font-size:0.7rem;color:#64748B;text-align:center;flex-shrink:0;}',
       '@keyframes iglooBotFadeIn{from{opacity:0;transform:translateY(5px)}to{opacity:1;transform:translateY(0)}}',
       '@keyframes iglooBotBounce{0%,80%,100%{transform:translateY(0);opacity:0.45}40%{transform:translateY(-4px);opacity:1}}',
+      'body:has(#igloo-bot-root) .back-to-top-btn{left:24px;right:auto;bottom:24px;}',
       '@media (max-width:640px){',
-      '  .igloo-bot-root{left:14px;bottom:16px;}',
-      '  .igloo-bot-launcher{padding:10px;}',
+      '  .igloo-bot-root{right:14px;left:auto;bottom:16px;gap:8px;}',
+      '  .igloo-bot-wa-btn,.igloo-bot-launcher{width:48px;height:48px;padding:0;}',
+      '  .igloo-bot-wa-icon,.igloo-bot-wa-icon svg{width:28px;height:28px;}',
       '  .igloo-bot-launcher-label{display:none;}',
       '  .igloo-bot-window{left:12px;right:12px;bottom:74px;width:auto;max-width:none;height:min(460px,calc(100dvh - 100px));}',
+      '  body:has(#igloo-bot-root) .back-to-top-btn{left:14px;right:auto;bottom:16px;}',
       '}',
       '@media (max-width:768px){',
       '  body:has(.mobile-sticky-booking-bar) .igloo-bot-root,body:has(.mobile-book-cta) .igloo-bot-root,.igloo-bot-root.above-sticky-bar{bottom:calc(78px + env(safe-area-inset-bottom,0px));}',
@@ -455,6 +464,25 @@
     var root = document.createElement('div');
     root.id = 'igloo-bot-root';
     root.className = 'igloo-bot-root';
+
+    var waText = (ctx.isTrek && ctx.title)
+      ? 'Hello Igloo Himalaya Treks, I would like to inquire about ' + ctx.title + '.'
+      : 'Hello Igloo Himalaya Treks, I would like to inquire about a trek in Nepal.';
+
+    var waBtn = document.createElement('a');
+    waBtn.id = 'igloo-bot-wa';
+    waBtn.className = 'igloo-bot-wa-btn';
+    waBtn.href = 'https://wa.me/9779860843980?text=' + encodeURIComponent(waText);
+    waBtn.target = '_blank';
+    waBtn.rel = 'noopener noreferrer';
+    waBtn.setAttribute('aria-label', 'Chat on WhatsApp');
+    waBtn.setAttribute('title', 'Chat on WhatsApp');
+    waBtn.innerHTML =
+      '<span class="igloo-bot-wa-icon" aria-hidden="true">' +
+        '<svg width="31" height="31" viewBox="0 0 24 24" fill="#FFFFFF">' +
+          '<path d="M.057 24l1.687-6.163c-1.041-1.804-1.588-3.849-1.587-5.946.003-6.556 5.338-11.891 11.893-11.891 3.181.001 6.167 1.24 8.413 3.488 2.245 2.248 3.481 5.236 3.48 8.414-.003 6.557-5.338 11.892-11.893 11.892-1.99-.001-3.951-.5-5.688-1.448l-6.305 1.654zm6.597-3.807c1.676.995 3.276 1.591 5.392 1.592 5.448 0 9.886-4.434 9.889-9.885.002-5.462-4.415-9.89-9.881-9.892-5.452 0-9.887 4.434-9.889 9.884-.001 2.225.651 3.891 1.746 5.634l-.999 3.648 3.742-.981zm11.387-5.464c-.074-.124-.272-.198-.57-.347-.297-.149-1.758-.868-2.031-.967-.272-.099-.47-.149-.669.149-.198.297-.768.967-.941 1.165-.173.198-.347.223-.644.074-.297-.149-1.255-.462-2.39-1.475-.883-.788-1.48-1.761-1.653-2.059-.173-.297-.018-.458.13-.606.134-.133.297-.347.446-.521.151-.172.2-.296.3-.495.099-.198.05-.372-.025-.521-.075-.148-.669-1.611-.916-2.206-.242-.579-.487-.501-.669-.51l-.57-.01c-.198 0-.52.074-.792.372s-1.04 1.016-1.04 2.479 1.065 2.876 1.213 3.074c.149.198 2.095 3.2 5.076 4.487.709.306 1.263.489 1.694.626.712.226 1.36.194 1.872.118.571-.085 1.758-.719 2.006-1.413.248-.695.248-1.29.173-1.414z"/>' +
+        '</svg>' +
+      '</span>';
 
     var launcher = document.createElement('button');
     launcher.type = 'button';
@@ -520,6 +548,7 @@
       '</form>' +
       '<div class="igloo-bot-footer-note">Instant offline guide &bull; Live help: WhatsApp +977 9860843980</div>';
 
+    root.appendChild(waBtn);
     root.appendChild(launcher);
     document.body.appendChild(root);
     document.body.appendChild(win);
@@ -678,6 +707,7 @@
     }
 
     function setOpen(open) {
+      root.classList.toggle('chat-open', open);
       win.classList.toggle('open', open);
       win.setAttribute('aria-hidden', open ? 'false' : 'true');
       launcher.setAttribute('aria-expanded', open ? 'true' : 'false');

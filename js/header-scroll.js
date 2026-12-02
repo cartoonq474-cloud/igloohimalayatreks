@@ -331,7 +331,7 @@
     return `${cfg.prefix}${converted.toLocaleString('en-US')}`;
   };
 
-  const PRICE_TOKEN_REGEX = /(\$\s*\d[\d,]*(?:\.\d{1,2})?|USD\s+\d[\d,]*(?:\.\d{1,2})?)/gi;
+  const PRICE_TOKEN_REGEX = /((?:US\s*)?\$\s*\d[\d,]*(?:\.\d{1,2})?|USD\s+\d[\d,]*(?:\.\d{1,2})?)/gi;
 
   function convertAmountToken(match, cfg) {
     const isCodeFormat = /^USD\s+/i.test(match);
@@ -416,6 +416,7 @@
         '.dates-price-card',
         '.pricing-table-card',
         '.exotic-trek-card',
+        '.bestseller-price-box',
         '.you-might-like-section'
       ];
 

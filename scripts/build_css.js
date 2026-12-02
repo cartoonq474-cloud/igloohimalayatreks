@@ -68,6 +68,8 @@ function collectHomeTokens() {
     'js/peak-climbing-carousel.js',
     'js/tour-packages-carousel.js',
     'js/how-it-works-carousel.js',
+    'js/milestones-carousel.js',
+    'js/best-selling-carousel.js',
     'js/trek-gallery-scroll.js',
     'js/video-modal.js',
     'js/footer-interactions.js'
@@ -236,7 +238,7 @@ function buildCssAssets() {
   const critTokens = collectCriticalHomeTokens();
   // Exclude large mega-menu desktop panel styles from critical above-the-fold CSS (still in home.min.css)
   ['mega-menu-dropdown', 'mega-menu-container', 'mega-menu-sidebar', 'mega-sidebar-item', 'mega-menu-content-wrap', 'mega-top-bar', 'mega-talk-pill', 'mega-tab-content', 'mega-content-grid', 'mega-col', 'mega-col-title', 'mega-trek-link', 'mobile-accordion-menu', 'mobile-accordion-overview-link', 'mobile-accordion-group-title', 'nav-dropdown-menu', 'nav-dropdown-link', 'tour-dropdown-menu', 'tour-dropdown-col-title'].forEach(c => critTokens.classes.delete(c));
-  const perfCss = '.summit-milestones-section,#regions,#activity-packages,#popular-treks,#peak-climbing,#tour-packages,#how-it-works,#why-igloo,#reviews-section,#resources-section,.himalayan-ref-footer{content-visibility:auto;contain-intrinsic-size:auto 550px}';
+  const perfCss = '.summit-milestones-section,#best-selling-packages,#activity-packages,#short-treks-packages,#peak-climbing,#tour-packages,#how-it-works,#why-igloo,#reviews-section,#resources-section,.himalayan-ref-footer{content-visibility:auto;contain-intrinsic-size:auto 550px}';
   const criticalMin = filterCssForHome(topNodes, critTokens).join('') + perfCss;
 
   // Update <style id="critical-css"> in index.html if marker exists
