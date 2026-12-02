@@ -431,6 +431,7 @@ function getMailTransportStatus({ siteSetting } = {}) {
     resendConfigured,
     smtpConfigured,
     web3formsConfigured,
+    web3formsAccessKey: web3formsConfigured ? getWeb3FormsAccessKey() : null,
     smtpHost: smtpConfigured ? smtpCfg.host : null,
     smtpPort: smtpConfigured ? smtpCfg.port : null,
     recipientEmail: toAddress,
@@ -467,6 +468,19 @@ async function sendInquiryNotifications(inquiry, options = {}) {
       return { ...result, recipientEmail: toAddress };
     } catch (err) {
       console.warn('[MailService] SMTP failed, trying next transport:', err.message);
+    }
+  }
+
+  if (isWeb3FormsConfigured()) {
+    try {
+      const result = await sendViaWeb3Forms(inquiry, {
+        toAddress,
+        planFields,
+        timeoutMs: Math.min(options.timeoutMs || 10000, 15000)
+      });
+      return { ...result, recipientEmail: toAddress };
+    } catch (err) {
+      console.warn('[MailService] Web3Forms failed, trying FormSubmit fallback:', err.message);
     }
   }
 

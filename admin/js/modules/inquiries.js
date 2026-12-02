@@ -331,6 +331,43 @@ export async function renderInquiriesModule(container, { hasPerm }) {
         resendBtn.disabled = true;
         resendBtn.textContent = 'Sending Email...';
         try {
+          if (state.transport && state.transport.web3formsConfigured && state.transport.web3formsAccessKey && !state.transport.serverEmailConfigured) {
+            const fd = new FormData();
+            fd.append('access_key', state.transport.web3formsAccessKey);
+            fd.append('from_name', 'Igloo Himalaya Treks');
+            fd.append('subject', `[${inq.referenceCode}] ${inq.subject} — ${inq.name}`);
+            fd.append('name', inq.name);
+            fd.append('email', inq.email);
+            fd.append('replyto', inq.email);
+            fd.append('Reference Code', inq.referenceCode || '');
+            fd.append('Source', inq.source || 'WEBSITE');
+            fd.append('Full Name', inq.name);
+            fd.append('Email Address', inq.email);
+            fd.append('WhatsApp / Phone', inq.phone || 'Not provided');
+            fd.append('Travelers', travelersDisplay);
+            fd.append('Target Travel Dates', targetDate);
+            fd.append('Package', pkgTitle);
+            if (cp.country) fd.append('Country', cp.country);
+            if (cp.region) fd.append('Preferred Region', cp.region);
+            if (cp.duration) fd.append('Trip Duration', cp.duration);
+            if (cp.accommodation) fd.append('Accommodation Preference', cp.accommodation);
+            if (cp.helicopter) fd.append('Helicopter Option', cp.helicopter);
+            if (cp.pace) fd.append('Trekking Pace', cp.pace);
+            fd.append('message', inq.message || '');
+            if (inq.sourceUrl) fd.append('Source Page URL', inq.sourceUrl);
+
+            const w3Res = await fetch('https://api.web3forms.com/submit', {
+              method: 'POST',
+              headers: { 'Accept': 'application/json' },
+              body: fd
+            });
+            const w3Data = await w3Res.json().catch(() => null);
+            if (w3Res.ok && w3Data && (w3Data.success === true || w3Data.success === 'true')) {
+              showToast(`Email delivered via Web3Forms (${state.transport.recipientEmail || 'inbox'})`, 'success');
+              return;
+            }
+          }
+
           const res = await apiRequest(`/admin/inquiries/${id}/resend-email`, { method: 'POST' });
           const info = res.emailResult || {};
           showToast(

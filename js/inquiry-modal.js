@@ -1058,6 +1058,9 @@ function createInquiryFormInstance({
             formData.append('email', payload['Email Address']);
             formData.append('replyto', payload['Email Address']);
           }
+          if (payload['Your Message']) {
+            formData.append('message', payload['Your Message']);
+          }
           Object.entries(payload).forEach(([k, v]) => {
             if (k.startsWith('_') || v === undefined || v === null) return;
             formData.append(k, String(v));
@@ -1134,13 +1137,10 @@ function createInquiryFormInstance({
           if (!res.ok || !data || !data.success) {
             throw new Error('Backend API unavailable');
           }
-          const { referenceCode, whatsappUrl, emailSent, emailProvider, web3formsAccessKey } = data.data;
+          const { referenceCode, whatsappUrl, emailSent, web3formsAccessKey } = data.data;
           if (emailSent) {
             renderSuccess(referenceCode, whatsappUrl, 'Email confirmation sent to our team ✓');
             updateEmailStatus('Email confirmation sent to our team ✓', '#059669');
-          } else if (emailProvider === 'formsubmit_background') {
-            renderSuccess(referenceCode, whatsappUrl, 'Email notification dispatching via server relay ✓');
-            updateEmailStatus('Email notification dispatching via server relay ✓', '#0284C7');
           } else {
             renderSuccess(referenceCode, whatsappUrl, 'Sending email copy to our team...');
             sendFormSubmitFallback(referenceCode, 90000, web3formsAccessKey || '').then((relay) => {

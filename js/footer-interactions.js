@@ -48,18 +48,38 @@
         };
 
         try {
-          fetch('https://formsubmit.co/ajax/info@igloohimalayatreks.com', {
-            method: 'POST',
-            headers: {
-              'Content-Type': 'application/json',
-              'Accept': 'application/json'
-            },
-            body: JSON.stringify(emailPayload)
-          }).then(res => res.json()).then(data => {
-            console.log('Newsletter subscription dispatched to info@igloohimalayatreks.com:', data);
-          }).catch(err => {
-            console.warn('FormSubmit background notification:', err);
+          const w3Body = new FormData();
+          w3Body.append('access_key', 'b89a642c-e9fc-44e2-8c4a-1151cab82ce5');
+          w3Body.append('from_name', 'Igloo Himalaya Treks');
+          w3Body.append('subject', emailPayload._subject);
+          w3Body.append('name', 'Newsletter Subscriber');
+          w3Body.append('email', email);
+          w3Body.append('replyto', email);
+          w3Body.append('message', `Newsletter signup from ${email}`);
+          Object.entries(emailPayload).forEach(([k, v]) => {
+            if (!k.startsWith('_') && v !== undefined && v !== null) w3Body.append(k, String(v));
           });
+
+          fetch('https://api.web3forms.com/submit', {
+            method: 'POST',
+            headers: { 'Accept': 'application/json' },
+            body: w3Body
+          })
+            .then((res) => res.json().catch(() => null).then((d) => ({ ok: res.ok, d })))
+            .then(({ ok, d }) => {
+              if (ok && d && (d.success === true || d.success === 'true')) return;
+              return fetch('https://formsubmit.co/ajax/info@igloohimalayatreks.com', {
+                method: 'POST',
+                headers: {
+                  'Content-Type': 'application/json',
+                  'Accept': 'application/json'
+                },
+                body: JSON.stringify(emailPayload)
+              });
+            })
+            .catch((err) => {
+              console.warn('Web3Forms newsletter fallback notice:', err);
+            });
         } catch (err) {
           console.warn('Direct email dispatch notice:', err);
         }

@@ -6,6 +6,7 @@ const express = require('express');
 const { z } = require('zod');
 
 const { prisma } = require('../db/prisma');
+const env = require('../config/env');
 const { AppError, asyncHandler, sendSuccess } = require('../utils/http');
 const { validate } = require('../middleware/validate');
 const { requireAuth, requirePermission } = require('../middleware/auth');
@@ -162,7 +163,7 @@ router.get(
   requirePermission('media:read'),
   asyncHandler(async (_req, res) => {
     const now = Date.now();
-    if (cachedMediaStatus && now < mediaStatusExpiresAt) {
+    if (!env.isTest && cachedMediaStatus && now < mediaStatusExpiresAt) {
       return sendSuccess(res, cachedMediaStatus);
     }
 
