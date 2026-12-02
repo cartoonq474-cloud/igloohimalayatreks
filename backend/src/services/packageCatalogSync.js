@@ -503,11 +503,17 @@ const LISTING_FILE_TARGETS = [
   { pageType: 'tour', relPath: 'nepal-tour-packages.html', prefix: '' }
 ];
 
-function syncPackageListingPagesForPackage(pkg, previousSlug = null) {
+function syncPackageListingPagesForPackage(pkg, options = null) {
   if (!pkg || !pkg.slug) return { syncedFiles: 0, listingPage: null };
   if (String(pkg.title || '').startsWith('Redirecting to')) {
     return { syncedFiles: 0, listingPage: null };
   }
+  const opts = typeof options === 'string'
+    ? { previousSlug: options }
+    : (options && typeof options === 'object' ? options : {});
+  const previousSlug = opts.previousSlug || null;
+  const previousListingPage = opts.previousListingPage || null;
+
   if (env.isVercel) {
     const placement = resolvePackageListingPlacement(pkg);
     return { syncedFiles: 0, listingPage: placement.listingPage };
@@ -525,11 +531,19 @@ function syncPackageListingPagesForPackage(pkg, previousSlug = null) {
   let syncedFiles = 0;
 
   for (const target of LISTING_FILE_TARGETS) {
+    const slugChanged = Boolean(previousSlug && previousSlug !== pkg.slug);
+    if (target.pageType !== placement.listingPage) {
+      // Skip parsing the opposite listing files when the package stayed on the same listing type and slug
+      if (previousListingPage && previousListingPage === placement.listingPage && !slugChanged) {
+        continue;
+      }
+    }
+
     const fullPath = path.join(ROOT_DIR, target.relPath);
     if (!fs.existsSync(fullPath)) continue;
     let raw = fs.readFileSync(fullPath, 'utf8');
 
-    if (previousSlug && previousSlug !== pkg.slug) {
+    if (slugChanged) {
       const cleaned = removePackageCardFromHtml(raw, target.pageType, previousSlug);
       if (cleaned) raw = cleaned;
     }

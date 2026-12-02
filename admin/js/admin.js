@@ -1,13 +1,17 @@
 import { apiRequest, setCsrfToken, showToast } from './api.js';
-import { renderInquiriesModule } from './modules/inquiries.js';
-import { renderMediaModule } from './modules/media.js';
-import { renderSettingsModule } from './modules/settings.js';
-import { renderPackagesModule } from './modules/packages.js';
-import { renderDestinationsModule } from './modules/destinations.js';
-import { renderBlogsModule } from './modules/blogs.js';
-import { renderPagesModule } from './modules/pages.js';
-import { renderReviewsModule } from './modules/reviews.js';
-import { renderSeoModule } from './modules/seo.js';
+
+const MODULE_LOADERS = {
+  inquiries: () => import('./modules/inquiries.js').then((m) => m.renderInquiriesModule),
+  media: () => import('./modules/media.js').then((m) => m.renderMediaModule),
+  settings: () => import('./modules/settings.js').then((m) => m.renderSettingsModule),
+  packages: () => import('./modules/packages.js').then((m) => m.renderPackagesModule),
+  destinations: () => import('./modules/destinations.js').then((m) => m.renderDestinationsModule),
+  blogs: () => import('./modules/blogs.js').then((m) => m.renderBlogsModule),
+  pages: () => import('./modules/pages.js').then((m) => m.renderPagesModule),
+  reviews: () => import('./modules/reviews.js').then((m) => m.renderReviewsModule),
+  seo: () => import('./modules/seo.js').then((m) => m.renderSeoModule)
+};
+let activeRenderToken = 0;
 
 const state = {
   user: null,
@@ -335,20 +339,34 @@ async function renderUsersModule() {
   }
 }
 
-function renderActiveModule() {
+async function renderActiveModule() {
+  const token = ++activeRenderToken;
+  const moduleKey = state.activeModule;
   const container = document.getElementById('cms-content');
-  if (state.activeModule === 'overview') return renderOverviewModule();
-  if (state.activeModule === 'users') return renderUsersModule();
-  if (state.activeModule === 'inquiries') return renderInquiriesModule(container, { hasPerm });
-  if (state.activeModule === 'media') return renderMediaModule(container, { hasPerm });
-  if (state.activeModule === 'settings') return renderSettingsModule(container, { hasPerm });
-  if (state.activeModule === 'packages') return renderPackagesModule(container, { hasPerm });
-  if (state.activeModule === 'destinations') return renderDestinationsModule(container, { hasPerm });
-  if (state.activeModule === 'blogs') return renderBlogsModule(container, { hasPerm });
-  if (state.activeModule === 'pages') return renderPagesModule(container, { hasPerm });
-  if (state.activeModule === 'reviews') return renderReviewsModule(container, { hasPerm });
-  if (state.activeModule === 'seo') return renderSeoModule(container, { hasPerm });
-  const meta = MODULE_META[state.activeModule] || { title: 'Module', phase: 'Upcoming', desc: '' };
+  if (moduleKey === 'overview') return renderOverviewModule();
+  if (moduleKey === 'users') return renderUsersModule();
+
+  const loadModule = MODULE_LOADERS[moduleKey];
+  if (loadModule) {
+    container.innerHTML = `<div class="panel-card">Loading ${escapeHtml((MODULE_META[moduleKey] && MODULE_META[moduleKey].title) || 'module')}...</div>`;
+    try {
+      const renderFn = await loadModule();
+      if (token !== activeRenderToken || state.activeModule !== moduleKey) return;
+      return await renderFn(container, { hasPerm });
+    } catch (err) {
+      if (token !== activeRenderToken) return;
+      container.innerHTML = `
+        <div class="alert alert-error">
+          Failed to load module (${escapeHtml(err && err.message ? err.message : 'network error')}).
+          <button type="button" class="btn btn-outline btn-sm" id="retry-module-btn" style="margin-left:10px;">Retry</button>
+        </div>
+      `;
+      document.getElementById('retry-module-btn')?.addEventListener('click', () => renderActiveModule());
+      return;
+    }
+  }
+
+  const meta = MODULE_META[moduleKey] || { title: 'Module', phase: 'Upcoming', desc: '' };
   container.innerHTML = `
     <div class="panel-card">
       <div class="panel-header">

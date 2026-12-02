@@ -7,7 +7,7 @@ const { z } = require('zod');
 const { prisma } = require('../db/prisma');
 const { AppError, asyncHandler, sendSuccess } = require('../utils/http');
 const { validate } = require('../middleware/validate');
-const { requireAuth, requirePermission } = require('../middleware/auth');
+const { requireAuth, requirePermission, invalidateUserAuthCache, clearAuthCache } = require('../middleware/auth');
 const { requireCsrf } = require('../middleware/csrf');
 const { recordAuditLog } = require('../services/auditService');
 
@@ -160,6 +160,8 @@ router.patch(
       }
     });
 
+    invalidateUserAuthCache(targetId);
+
     await recordAuditLog({
       userId: req.currentUser.id,
       action: 'UPDATE',
@@ -235,6 +237,8 @@ router.patch(
         skipDuplicates: true
       })
     ]);
+
+    clearAuthCache();
 
     await recordAuditLog({
       userId: req.currentUser.id,

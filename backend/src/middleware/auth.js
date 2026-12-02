@@ -3,9 +3,90 @@
 const { prisma } = require('../db/prisma');
 const { AppError } = require('../utils/http');
 
+const AUTH_CACHE_TTL_MS = 15 * 1000;
+const AUTH_CACHE_MAX_SIZE = 200;
+const authUserCache = new Map();
+
+function invalidateUserAuthCache(userId) {
+  if (userId !== undefined && userId !== null) {
+    authUserCache.delete(Number(userId));
+  }
+}
+
+function clearAuthCache() {
+  authUserCache.clear();
+}
+
+async function loadUserAuthRecord(userId) {
+  const key = Number(userId);
+  const now = Date.now();
+  const cached = authUserCache.get(key);
+  if (cached && now < cached.expiresAt) {
+    return cached.value;
+  }
+
+  const user = await prisma.user.findUnique({
+    where: { id: key },
+    select: {
+      id: true,
+      email: true,
+      fullName: true,
+      title: true,
+      phone: true,
+      isActive: true,
+      lastLoginAt: true,
+      role: {
+        select: {
+          id: true,
+          name: true,
+          displayName: true,
+          permissions: {
+            select: {
+              permission: {
+                select: { key: true }
+              }
+            }
+          }
+        }
+      }
+    }
+  });
+
+  if (!user || !user.isActive) {
+    authUserCache.delete(key);
+    return null;
+  }
+
+  const permissionSet = new Set(
+    (user.role && user.role.permissions ? user.role.permissions : []).map((rp) => rp.permission.key)
+  );
+  const value = {
+    id: user.id,
+    email: user.email,
+    fullName: user.fullName,
+    title: user.title,
+    phone: user.phone,
+    lastLoginAt: user.lastLoginAt,
+    role: {
+      id: user.role.id,
+      name: user.role.name,
+      displayName: user.role.displayName
+    },
+    permissionSet,
+    permissions: Array.from(permissionSet)
+  };
+
+  if (authUserCache.size >= AUTH_CACHE_MAX_SIZE) {
+    const oldestKey = authUserCache.keys().next().value;
+    if (oldestKey !== undefined) authUserCache.delete(oldestKey);
+  }
+  authUserCache.set(key, { value, expiresAt: now + AUTH_CACHE_TTL_MS });
+  return value;
+}
+
 /**
- * Loads the authenticated user, role, and permission keys from PostgreSQL
- * on each request so role updates or account deactivation take effect immediately.
+ * Loads the authenticated user, role, and permission keys (with a short 15s TTL cache
+ * invalidated immediately on user/role mutations).
  */
 async function requireAuth(req, res, next) {
   try {
@@ -14,58 +95,24 @@ async function requireAuth(req, res, next) {
       return next(new AppError(401, 'UNAUTHORIZED', 'Authentication required. Please sign in.'));
     }
 
-    const user = await prisma.user.findUnique({
-      where: { id: userId },
-      select: {
-        id: true,
-        email: true,
-        fullName: true,
-        title: true,
-        phone: true,
-        isActive: true,
-        lastLoginAt: true,
-        role: {
-          select: {
-            id: true,
-            name: true,
-            displayName: true,
-            permissions: {
-              select: {
-                permission: {
-                  select: { key: true }
-                }
-              }
-            }
-          }
-        }
-      }
-    });
-
-    if (!user || !user.isActive) {
+    const record = await loadUserAuthRecord(userId);
+    if (!record) {
       if (req.session) {
         req.session.destroy(() => {});
       }
       return next(new AppError(401, 'ACCOUNT_INACTIVE', 'Session expired or account deactivated.'));
     }
 
-    const permissionSet = new Set(
-      (user.role && user.role.permissions ? user.role.permissions : []).map((rp) => rp.permission.key)
-    );
-
     req.currentUser = {
-      id: user.id,
-      email: user.email,
-      fullName: user.fullName,
-      title: user.title,
-      phone: user.phone,
-      lastLoginAt: user.lastLoginAt,
-      role: {
-        id: user.role.id,
-        name: user.role.name,
-        displayName: user.role.displayName
-      },
-      permissions: Array.from(permissionSet),
-      hasPermission: (key) => permissionSet.has(key)
+      id: record.id,
+      email: record.email,
+      fullName: record.fullName,
+      title: record.title,
+      phone: record.phone,
+      lastLoginAt: record.lastLoginAt,
+      role: record.role,
+      permissions: record.permissions,
+      hasPermission: (key) => record.permissionSet.has(key)
     };
 
     return next();
@@ -106,5 +153,7 @@ function requireAnyPermission(permissionKeys) {
 module.exports = {
   requireAuth,
   requirePermission,
-  requireAnyPermission
+  requireAnyPermission,
+  invalidateUserAuthCache,
+  clearAuthCache
 };

@@ -12,10 +12,22 @@ const { requireAuth, requirePermission } = require('../middleware/auth');
 const { requireCsrf } = require('../middleware/csrf');
 const { recordAuditLog } = require('../services/auditService');
 const { sanitizeRichHtml } = require('../utils/sanitize');
-const { publishDestinationToStatic, rebuildSitemapXml, removeStaticDirSafe } = require('../services/publishService');
-const { extractDestinationSections } = require('../services/destinationPageSyncService');
 
 const ROOT_DIR = path.resolve(__dirname, '..', '..', '..');
+const DEST_DEFAULTS_TTL_MS = 60 * 1000;
+const destDefaultsCache = new Map();
+
+function getCachedDestinationSections(slug) {
+  const now = Date.now();
+  const cached = destDefaultsCache.get(slug);
+  if (cached && now < cached.expiresAt) {
+    return cached.data;
+  }
+  const { extractDestinationSections } = require('../services/destinationPageSyncService');
+  const extracted = extractDestinationSections(slug);
+  destDefaultsCache.set(slug, { data: extracted, expiresAt: now + DEST_DEFAULTS_TTL_MS });
+  return extracted;
+}
 
 function hasLiveDestinationHtml(slug) {
   if (!slug) return false;
@@ -33,7 +45,7 @@ function hydrateDestination(dest) {
     return { ...dest, hasLiveHtml };
   }
 
-  const live = hasLiveHtml ? extractDestinationSections(dest.slug) : {};
+  const live = hasLiveHtml ? getCachedDestinationSections(dest.slug) : {};
   const mergedSections = {
     ...live,
     ...(cur || {})
@@ -201,6 +213,7 @@ router.post(
     let staticSynced = false;
     if (created.status === 'PUBLISHED' && req.currentUser.hasPermission('destinations:publish')) {
       try {
+        const { publishDestinationToStatic, rebuildSitemapXml } = require('../services/publishService');
         const pub = await publishDestinationToStatic(created.id);
         if (pub) {
           publishedRoute = pub.route;
@@ -283,11 +296,15 @@ router.patch(
       req
     });
 
+    destDefaultsCache.delete(updated.slug);
+    if (existing.slug !== updated.slug) destDefaultsCache.delete(existing.slug);
+
     let publishedRoute = null;
     let publishWarning = null;
     let staticSynced = false;
     if (updated.status === 'PUBLISHED' && req.currentUser.hasPermission('destinations:publish')) {
       try {
+        const { publishDestinationToStatic, rebuildSitemapXml } = require('../services/publishService');
         const pub = await publishDestinationToStatic(updated.id);
         if (pub) {
           publishedRoute = pub.route;
@@ -325,6 +342,8 @@ router.delete(
     }
     await prisma.destination.delete({ where: { id: existing.id } });
 
+    destDefaultsCache.delete(existing.slug);
+    const { rebuildSitemapXml, removeStaticDirSafe } = require('../services/publishService');
     const targetDir = path.join(ROOT_DIR, existing.slug);
     if (removeStaticDirSafe(targetDir)) {
       await rebuildSitemapXml().catch(() => {});

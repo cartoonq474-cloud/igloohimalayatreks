@@ -201,9 +201,23 @@ export async function renderPagesModule(container, { hasPerm }) {
         `;
         const newBtn = document.getElementById('pg-new-btn');
         if (newBtn) newBtn.addEventListener('click', () => openPageModal(null));
-        bodyEl.querySelectorAll('.pg-edit-btn').forEach((b) => b.addEventListener('click', () => {
-          const found = pages.find((p) => p.slug === b.getAttribute('data-slug'));
-          if (found) openPageModal(found);
+        bodyEl.querySelectorAll('.pg-edit-btn').forEach((b) => b.addEventListener('click', async () => {
+          const slug = b.getAttribute('data-slug');
+          if (!slug) return;
+          const origText = b.textContent;
+          b.disabled = true;
+          b.textContent = 'Loading...';
+          try {
+            const detailRes = await apiRequest(`/admin/pages/${encodeURIComponent(slug)}`);
+            if (detailRes && detailRes.page) {
+              openPageModal(detailRes.page);
+            }
+          } catch (err) {
+            showToast(err.message || 'Failed to load page details.', 'error');
+          } finally {
+            b.disabled = false;
+            b.textContent = origText;
+          }
         }));
         bodyEl.querySelectorAll('.pg-render-btn').forEach((b) => b.addEventListener('click', async () => {
           const slug = b.getAttribute('data-slug');

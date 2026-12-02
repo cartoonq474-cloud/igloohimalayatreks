@@ -1154,7 +1154,12 @@ async function publishPackageToStatic(packageId, options = {}) {
   }
 
   const writeStatus = writeStaticFileSafe(targetFile, html, targetDir);
-  const listingSync = syncPackageListingPagesForPackage(pkg, options.previousSlug || null);
+  const listingSync = options.skipListingSync
+    ? { syncedFiles: 0, listingPage: options.listingPageHint || null }
+    : syncPackageListingPagesForPackage(pkg, {
+        previousSlug: options.previousSlug || null,
+        previousListingPage: options.previousListingPage || null
+      });
 
   return {
     slug: pkg.slug,

@@ -10,55 +10,48 @@ const { requireAuth, requirePermission } = require('../middleware/auth');
 const { requireCsrf } = require('../middleware/csrf');
 const { recordAuditLog } = require('../services/auditService');
 const { sanitizeRichHtml } = require('../utils/sanitize');
-const { publishPageToStatic } = require('../services/publishService');
-const { loadAboutDefaultsFromHtml } = require('../services/aboutPageSync');
-const { loadContactDefaultsFromHtml } = require('../services/contactPageSync');
-const { loadCustomPlanDefaultsFromHtml } = require('../services/customPlanPageSync');
-const { loadEquipmentDefaultsFromHtml } = require('../services/equipmentPageSync');
-const { loadHomeDefaultsFromHtml } = require('../services/homePageSync');
-const { loadLegalDefaultsFromHtml } = require('../services/legalPageSync');
-const { loadPrivacyDefaultsFromHtml } = require('../services/privacyPageSync');
-const { loadReviewsDefaultsFromHtml } = require('../services/reviewsPageSync');
-const { loadTermsDefaultsFromHtml } = require('../services/termsPageSync');
 
 const PAGE_HYDRATORS = {
   'about-us': {
     isHydrated: (sec) => Boolean(sec.hero && sec.story && sec.founder),
-    loadDefaults: loadAboutDefaultsFromHtml
+    loadDefaults: () => require('../services/aboutPageSync').loadAboutDefaultsFromHtml()
   },
   'contact-us': {
     isHydrated: (sec) => Boolean(sec.hero && sec.officeCard && sec.mapSection),
-    loadDefaults: loadContactDefaultsFromHtml
+    loadDefaults: () => require('../services/contactPageSync').loadContactDefaultsFromHtml()
   },
   'custom-plan': {
     isHydrated: (sec) => Boolean(sec.hero && sec.formCard && sec.whyCard),
-    loadDefaults: loadCustomPlanDefaultsFromHtml
+    loadDefaults: () => require('../services/customPlanPageSync').loadCustomPlanDefaultsFromHtml()
   },
   'equipment-checklist': {
     isHydrated: (sec) => Boolean(sec.hero && Array.isArray(sec.categories) && sec.categories.length),
-    loadDefaults: loadEquipmentDefaultsFromHtml
+    loadDefaults: () => require('../services/equipmentPageSync').loadEquipmentDefaultsFromHtml()
   },
   'home': {
     isHydrated: (sec) => Boolean(sec.hero && sec.milestones && sec.whyUs && sec.faqs),
-    loadDefaults: loadHomeDefaultsFromHtml
+    loadDefaults: () => require('../services/homePageSync').loadHomeDefaultsFromHtml()
   },
   'legal-documents': {
     isHydrated: (sec) => Boolean(sec.hero && sec.matrix && sec.gallery),
-    loadDefaults: loadLegalDefaultsFromHtml
+    loadDefaults: () => require('../services/legalPageSync').loadLegalDefaultsFromHtml()
   },
   'privacy-policy': {
     isHydrated: (sec) => Boolean(sec.hero && Array.isArray(sec.cards) && sec.cards.length),
-    loadDefaults: loadPrivacyDefaultsFromHtml
+    loadDefaults: () => require('../services/privacyPageSync').loadPrivacyDefaultsFromHtml()
   },
   'reviews': {
     isHydrated: (sec) => Boolean(sec.hero && sec.platformsSection && sec.leaderboard),
-    loadDefaults: loadReviewsDefaultsFromHtml
+    loadDefaults: () => require('../services/reviewsPageSync').loadReviewsDefaultsFromHtml()
   },
   'terms-and-conditions': {
     isHydrated: (sec) => Boolean(sec.hero && Array.isArray(sec.cards) && sec.cards.length),
-    loadDefaults: loadTermsDefaultsFromHtml
+    loadDefaults: () => require('../services/termsPageSync').loadTermsDefaultsFromHtml()
   }
 };
+
+const PAGE_DEFAULTS_TTL_MS = 60 * 1000;
+const pageDefaultsCache = new Map();
 
 function hydratePageSections(page) {
   if (!page) return page;
@@ -66,7 +59,18 @@ function hydratePageSections(page) {
   if (!spec) return page;
   const sec = page.sectionsJson && typeof page.sectionsJson === 'object' ? page.sectionsJson : {};
   if (spec.isHydrated(sec)) return page;
-  const extracted = spec.loadDefaults();
+
+  const now = Date.now();
+  const cached = pageDefaultsCache.get(page.slug);
+  let extracted;
+  if (cached && now < cached.expiresAt) {
+    extracted = cached.data;
+  } else {
+    extracted = spec.loadDefaults();
+    if (extracted) {
+      pageDefaultsCache.set(page.slug, { data: extracted, expiresAt: now + PAGE_DEFAULTS_TTL_MS });
+    }
+  }
   if (!extracted) return page;
   return {
     ...page,
@@ -112,19 +116,27 @@ const teamMemberSchema = z.object({
   isActive: z.boolean().optional().default(true)
 });
 
-// Pages
+// Pages (list returns lightweight metadata; sectionsJson is hydrated on GET /:slug)
 router.get(
   '/',
   requirePermission('pages:read'),
   asyncHandler(async (_req, res) => {
     const pages = await prisma.page.findMany({
       orderBy: { slug: 'asc' },
-      include: {
+      select: {
+        id: true,
+        slug: true,
+        title: true,
+        templateKey: true,
+        status: true,
+        publishedAt: true,
+        createdAt: true,
+        updatedAt: true,
         seo: true,
         updatedBy: { select: { id: true, fullName: true } }
       }
     });
-    return sendSuccess(res, { pages: pages.map(hydratePageSections) });
+    return sendSuccess(res, { pages });
   })
 );
 
@@ -318,11 +330,14 @@ router.patch(
       req
     });
 
+    pageDefaultsCache.delete(updated.slug);
+
     let publishedRoute = null;
     let publishWarning = null;
     let staticSynced = false;
     if (updated.status === 'PUBLISHED') {
       try {
+        const { publishPageToStatic, rebuildSitemapXml } = require('../services/publishService');
         const pub = await publishPageToStatic(updated.slug);
         if (pub) {
           publishedRoute = pub.route;

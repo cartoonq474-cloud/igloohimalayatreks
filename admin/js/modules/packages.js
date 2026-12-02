@@ -120,16 +120,24 @@ export async function renderPackagesModule(container, { hasPerm }) {
     status: '',
     q: '',
     page: 1,
-    options: { destinations: [], categories: [], packages: [] }
+    options: { destinations: [], categories: [], packages: [] },
+    optionsLoaded: false,
+    optionsStale: true
   };
   const canWrite = hasPerm('packages:write');
   const canPublish = hasPerm('packages:publish');
   const canDelete = hasPerm('packages:delete');
 
-  try {
-    state.options = await apiRequest('/admin/packages/options');
-  } catch (_err) {
-    // fallback empty
+  async function ensureOptionsLoaded() {
+    if (state.optionsLoaded && !state.optionsStale) return state.options;
+    try {
+      state.options = await apiRequest('/admin/packages/options');
+      state.optionsLoaded = true;
+      state.optionsStale = false;
+    } catch (_err) {
+      // keep existing fallback options
+    }
+    return state.options;
   }
 
   async function loadPackages() {
@@ -944,9 +952,12 @@ export async function renderPackagesModule(container, { hasPerm }) {
     const bodyEl = document.getElementById('phase2-modal-body');
 
     let pkg = null;
-    if (pkgId) {
-      const res = await apiRequest(`/admin/packages/${pkgId}`);
-      pkg = res.package;
+    const [pkgRes] = await Promise.all([
+      pkgId ? apiRequest(`/admin/packages/${pkgId}`) : Promise.resolve(null),
+      ensureOptionsLoaded()
+    ]);
+    if (pkgRes) {
+      pkg = pkgRes.package;
     }
 
     if (modalPanel) modalPanel.classList.add('modal-panel-xl');
@@ -966,9 +977,6 @@ export async function renderPackagesModule(container, { hasPerm }) {
     const faqs = normalizeArray(pkg && pkg.faqs);
     const resolvedFaqCats = resolveFaqCatsMeta(tagsMeta.faqCategories);
     const faqCatsState = resolvedFaqCats.map((c) => ({ ...c }));
-    if (!state.options?.packages?.length || state.options.packages[0].type === undefined) {
-      state.options = await apiRequest('/admin/packages/options').catch(() => state.options);
-    }
     const availableRecPackages = (state.options.packages || []).filter((p) => !pkg || p.id !== pkg.id);
     const validRecIdSet = new Set(availableRecPackages.map((p) => p.id));
     let selectedRecIds = normalizeArray(pkg && pkg.recommendations)
@@ -4701,7 +4709,7 @@ export async function renderPackagesModule(container, { hasPerm }) {
           result = await apiRequest('/admin/packages', { method: 'POST', body: payload });
         }
 
-        state.options = await apiRequest('/admin/packages/options').catch(() => state.options);
+        state.optionsStale = true;
         closePkgModal();
         await draw();
         if (result.publishedRoute) {
@@ -4729,6 +4737,7 @@ export async function renderPackagesModule(container, { hasPerm }) {
       delBtn.addEventListener('click', async () => {
         if (!confirm(`Delete "${pkg.title}"?`)) return;
         await apiRequest(`/admin/packages/${pkg.id}`, { method: 'DELETE' });
+        state.optionsStale = true;
         closePkgModal();
         showToast(`Deleted "${pkg.title}"`, 'success');
         await draw();

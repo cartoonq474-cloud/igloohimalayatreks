@@ -14,6 +14,7 @@ export async function renderSeoModule(container, { hasPerm }) {
   const canWrite = hasPerm('seo:write');
   const canPublish = hasPerm('seo:publish');
   let activeTab = 'meta';
+  let cachedSeo = null;
 
   function openSeoModal(rec) {
     const modal = document.getElementById('phase2-modal');
@@ -50,30 +51,28 @@ export async function renderSeoModule(container, { hasPerm }) {
         }
       });
       modal.classList.add('hidden');
-      draw();
+      draw(true);
     });
   }
 
-  async function draw() {
-    container.innerHTML = '<div class="panel-card">Loading SEO &amp; Redirects...</div>';
-    try {
-      const [metaRes, auditRes, redirRes] = await Promise.all([
-        apiRequest('/admin/seo'),
-        apiRequest('/admin/seo/audit'),
-        apiRequest('/admin/seo/redirects')
-      ]);
+  function renderTabs() {
+    if (!cachedSeo) return;
+    const { metaRes, auditRes, redirRes } = cachedSeo;
 
-      container.innerHTML = `
-        <div class="tabs-bar">
-          <button type="button" class="tab-btn ${activeTab === 'meta' ? 'active' : ''}" data-tab="meta">Meta &amp; Schema (${metaRes.records.length})</button>
-          <button type="button" class="tab-btn ${activeTab === 'audit' ? 'active' : ''}" data-tab="audit">SEO Health Audit (${auditRes.issueCount})</button>
-          <button type="button" class="tab-btn ${activeTab === 'redirects' ? 'active' : ''}" data-tab="redirects">301 Redirects (${redirRes.redirects.length})</button>
-        </div>
-        <div id="seo-sub-body"></div>
-      `;
+    container.innerHTML = `
+      <div class="tabs-bar">
+        <button type="button" class="tab-btn ${activeTab === 'meta' ? 'active' : ''}" data-tab="meta">Meta &amp; Schema (${metaRes.records.length})</button>
+        <button type="button" class="tab-btn ${activeTab === 'audit' ? 'active' : ''}" data-tab="audit">SEO Health Audit (${auditRes.issueCount})</button>
+        <button type="button" class="tab-btn ${activeTab === 'redirects' ? 'active' : ''}" data-tab="redirects">301 Redirects (${redirRes.redirects.length})</button>
+      </div>
+      <div id="seo-sub-body"></div>
+    `;
 
-      container.querySelectorAll('.tab-btn').forEach((b) => b.addEventListener('click', () => { activeTab = b.getAttribute('data-tab'); draw(); }));
-      const bodyEl = document.getElementById('seo-sub-body');
+    container.querySelectorAll('.tab-btn').forEach((b) => b.addEventListener('click', () => {
+      activeTab = b.getAttribute('data-tab');
+      renderTabs();
+    }));
+    const bodyEl = document.getElementById('seo-sub-body');
 
       if (activeTab === 'meta') {
         bodyEl.innerHTML = `
@@ -186,12 +185,12 @@ export async function renderSeoModule(container, { hasPerm }) {
                 statusCode: 301
               }
             });
-            draw();
+            draw(true);
           });
         }
         bodyEl.querySelectorAll('.redir-del-btn').forEach((b) => b.addEventListener('click', async () => {
           await apiRequest(`/admin/seo/redirects/${b.getAttribute('data-id')}`, { method: 'DELETE' });
-          draw();
+          draw(true);
         }));
         const syncBtn = document.getElementById('seo-sync-redirects');
         if (syncBtn) {
@@ -211,10 +210,26 @@ export async function renderSeoModule(container, { hasPerm }) {
           });
         }
       }
+  }
+
+  async function draw(forceRefresh = false) {
+    if (!forceRefresh && cachedSeo) {
+      renderTabs();
+      return;
+    }
+    container.innerHTML = '<div class="panel-card">Loading SEO &amp; Redirects...</div>';
+    try {
+      const [metaRes, auditRes, redirRes] = await Promise.all([
+        apiRequest('/admin/seo'),
+        apiRequest('/admin/seo/audit'),
+        apiRequest('/admin/seo/redirects')
+      ]);
+      cachedSeo = { metaRes, auditRes, redirRes };
+      renderTabs();
     } catch (err) {
       container.innerHTML = `<div class="alert alert-error">${escapeHtml(err.message)}</div>`;
     }
   }
 
-  await draw();
+  await draw(true);
 }

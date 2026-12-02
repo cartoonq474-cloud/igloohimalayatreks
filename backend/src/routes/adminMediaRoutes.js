@@ -148,35 +148,72 @@ function buildUnusedWhere() {
   };
 }
 
+const MEDIA_STATUS_TTL_MS = 15 * 1000;
+let cachedMediaStatus = null;
+let mediaStatusExpiresAt = 0;
+
+function invalidateMediaStatusCache() {
+  cachedMediaStatus = null;
+  mediaStatusExpiresAt = 0;
+}
+
 router.get(
   '/status',
   requirePermission('media:read'),
   asyncHandler(async (_req, res) => {
-    const [folders, totalAssets, imageCount, videoCount, sizeAgg, unusedCount] = await Promise.all([
+    const now = Date.now();
+    if (cachedMediaStatus && now < mediaStatusExpiresAt) {
+      return sendSuccess(res, cachedMediaStatus);
+    }
+
+    const [folders, summaryRows] = await Promise.all([
       prisma.mediaAsset.groupBy({
         by: ['folder'],
         _count: { _all: true },
         orderBy: { folder: 'asc' }
       }),
-      prisma.mediaAsset.count(),
-      prisma.mediaAsset.count({ where: { resourceType: 'IMAGE' } }),
-      prisma.mediaAsset.count({ where: { resourceType: 'VIDEO' } }),
-      prisma.mediaAsset.aggregate({ _sum: { bytes: true } }),
-      prisma.mediaAsset.count({ where: buildUnusedWhere() })
+      prisma.$queryRaw`
+        WITH used_ids AS (
+          SELECT "mediaId" AS id FROM package_galleries WHERE "mediaId" IS NOT NULL
+          UNION SELECT "routeMapMediaId" FROM packages WHERE "routeMapMediaId" IS NOT NULL
+          UNION SELECT "mediaId" FROM package_itinerary_days WHERE "mediaId" IS NOT NULL
+          UNION SELECT "heroMediaId" FROM destinations WHERE "heroMediaId" IS NOT NULL
+          UNION SELECT "heroMediaId" FROM blog_posts WHERE "heroMediaId" IS NOT NULL
+          UNION SELECT "avatarMediaId" FROM author_profiles WHERE "avatarMediaId" IS NOT NULL
+          UNION SELECT "avatarMediaId" FROM team_members WHERE "avatarMediaId" IS NOT NULL
+          UNION SELECT "authorAvatarMediaId" FROM reviews WHERE "authorAvatarMediaId" IS NOT NULL
+          UNION SELECT "thumbnailMediaId" FROM reviews WHERE "thumbnailMediaId" IS NOT NULL
+          UNION SELECT "ogImageMediaId" FROM seo_meta WHERE "ogImageMediaId" IS NOT NULL
+        )
+        SELECT
+          COUNT(*)::int AS "totalAssets",
+          COUNT(*) FILTER (WHERE m."resourceType" = 'IMAGE')::int AS "imageCount",
+          COUNT(*) FILTER (WHERE m."resourceType" = 'VIDEO')::int AS "videoCount",
+          COALESCE(SUM(m.bytes), 0)::bigint AS "totalBytes",
+          COUNT(*) FILTER (WHERE u.id IS NULL)::int AS "unusedCount"
+        FROM media_assets m
+        LEFT JOIN used_ids u ON u.id = m.id
+      `
     ]);
 
-    return sendSuccess(res, {
+    const s = summaryRows[0] || {};
+    const totalAssets = Number(s.totalAssets || 0);
+    const unusedCount = Number(s.unusedCount || 0);
+    const payload = {
       cloudinaryConfigured: isCloudinaryConfigured(),
       folders: folders.map((f) => ({ folder: f.folder, count: f._count._all })),
       summary: {
         totalAssets,
-        imageCount,
-        videoCount,
-        totalBytes: Number(sizeAgg._sum.bytes || 0),
+        imageCount: Number(s.imageCount || 0),
+        videoCount: Number(s.videoCount || 0),
+        totalBytes: Number(s.totalBytes || 0),
         unusedCount,
         referencedCount: Math.max(0, totalAssets - unusedCount)
       }
-    });
+    };
+    cachedMediaStatus = payload;
+    mediaStatusExpiresAt = now + MEDIA_STATUS_TTL_MS;
+    return sendSuccess(res, payload);
   })
 );
 
@@ -374,6 +411,8 @@ router.post(
       }
     });
 
+    invalidateMediaStatusCache();
+
     await recordAuditLog({
       userId: req.currentUser.id,
       action: 'CREATE',
@@ -412,6 +451,8 @@ router.post(
       }
     });
 
+    invalidateMediaStatusCache();
+
     await recordAuditLog({
       userId: req.currentUser.id,
       action: 'CREATE',
@@ -436,6 +477,7 @@ router.patch(
       where: { id: { in: req.body.ids } },
       data: { folder: cleanFolder }
     });
+    invalidateMediaStatusCache();
 
     await recordAuditLog({
       userId: req.currentUser.id,
@@ -478,6 +520,7 @@ router.post(
     }
 
     if (deletedIds.length > 0) {
+      invalidateMediaStatusCache();
       await recordAuditLog({
         userId: req.currentUser.id,
         action: 'BULK_DELETE',
@@ -520,6 +563,8 @@ router.patch(
       },
       include: { _count: { select: MEDIA_USAGE_COUNT_SELECT } }
     });
+
+    invalidateMediaStatusCache();
 
     await recordAuditLog({
       userId: req.currentUser.id,
@@ -569,6 +614,7 @@ router.delete(
     });
 
     await prisma.mediaAsset.delete({ where: { id: asset.id } });
+    invalidateMediaStatusCache();
 
     await recordAuditLog({
       userId: req.currentUser.id,

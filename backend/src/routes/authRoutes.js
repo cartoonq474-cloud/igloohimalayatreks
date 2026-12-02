@@ -9,7 +9,7 @@ const { prisma } = require('../db/prisma');
 const env = require('../config/env');
 const { AppError, asyncHandler, sendSuccess } = require('../utils/http');
 const { validate } = require('../middleware/validate');
-const { requireAuth } = require('../middleware/auth');
+const { requireAuth, invalidateUserAuthCache } = require('../middleware/auth');
 const { ensureCsrfToken, requireCsrf } = require('../middleware/csrf');
 const { recordAuditLog } = require('../services/auditService');
 
@@ -199,6 +199,7 @@ router.post(
       where: { id: user.id },
       data: { passwordHash }
     });
+    invalidateUserAuthCache(user.id);
 
     await recordAuditLog({
       userId: user.id,

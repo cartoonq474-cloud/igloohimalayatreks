@@ -15,14 +15,7 @@ const { requireAuth, requirePermission } = require('../middleware/auth');
 const { requireCsrf } = require('../middleware/csrf');
 const { recordAuditLog } = require('../services/auditService');
 const { sanitizeRichHtml } = require('../utils/sanitize');
-const { publishPackageToStatic, rebuildSitemapXml, removeStaticDirSafe } = require('../services/publishService');
 const { extractOverview } = require('../services/packageDomMapper');
-const cheerio = require('cheerio');
-const {
-  BASELINE_PACKAGE_CATEGORIES,
-  resolveCategoryListingMeta,
-  removePackageFromListingPages
-} = require('../services/packageCatalogSync');
 
 const router = express.Router();
 router.use(requireAuth);
@@ -283,6 +276,7 @@ async function resolveGalleryRows(galleries, mediaMap) {
 let baselineCategoriesEnsured = false;
 async function ensureBaselineCategories() {
   if (baselineCategoriesEnsured) return;
+  const { BASELINE_PACKAGE_CATEGORIES } = require('../services/packageCatalogSync');
   const existing = await prisma.packageCategory.findMany({ select: { slug: true } });
   const existingSlugs = new Set(existing.map((c) => c.slug));
   const missing = BASELINE_PACKAGE_CATEGORIES.filter((c) => !existingSlugs.has(c.slug));
@@ -300,6 +294,7 @@ router.get(
   requirePermission('packages:read'),
   asyncHandler(async (_req, res) => {
     await ensureBaselineCategories();
+    const { resolveCategoryListingMeta } = require('../services/packageCatalogSync');
     const [destinations, rawCategories, allPackages] = await Promise.all([
       prisma.destination.findMany({ orderBy: { displayOrder: 'asc' }, select: { id: true, name: true, slug: true } }),
       prisma.packageCategory.findMany({ orderBy: { sortOrder: 'asc' }, select: { id: true, name: true, slug: true } }),
@@ -449,6 +444,7 @@ router.get(
         try {
           const raw = fs.readFileSync(filePath, 'utf8');
           if (/<meta\s+http-equiv=["']refresh["']/i.test(raw)) continue;
+          const cheerio = require('cheerio');
           const extracted = extractOverview(cheerio.load(raw));
           if (extracted && extracted.overviewHtml) {
             pkg.overviewHtml = extracted.overviewHtml;
@@ -646,6 +642,7 @@ router.post(
     let listingPage = null;
     if (created.status === 'PUBLISHED' && req.currentUser.hasPermission('packages:publish')) {
       try {
+        const { publishPackageToStatic, rebuildSitemapXml } = require('../services/publishService');
         const pub = await publishPackageToStatic(created.id);
         publishedRoute = pub.route;
         listingPage = pub.listingPage || null;
@@ -668,7 +665,10 @@ router.patch(
   requirePermission('packages:write'),
   validate({ params: idParamSchema, body: updatePackageSchema }),
   asyncHandler(async (req, res, next) => {
-    const existing = await prisma.package.findUnique({ where: { id: req.params.id } });
+    const existing = await prisma.package.findUnique({
+      where: { id: req.params.id },
+      include: { category: true, destination: true }
+    });
     if (!existing) {
       return next(new AppError(404, 'PACKAGE_NOT_FOUND', 'Package not found.'));
     }
@@ -750,6 +750,9 @@ router.patch(
       req
     });
 
+    const { publishPackageToStatic, rebuildSitemapXml, removeStaticDirSafe } = require('../services/publishService');
+    const { resolvePackageListingPlacement, removePackageFromListingPages } = require('../services/packageCatalogSync');
+
     let publishedRoute = null;
     let publishWarning = null;
     let staticSynced = false;
@@ -760,13 +763,36 @@ router.patch(
           const oldFolder = existing.type === 'TOUR' ? 'tour' : 'trek';
           removeStaticDirSafe(path.join(ROOT_DIR, oldFolder, existing.slug));
         }
+
+        const prevPlacement = resolvePackageListingPlacement(existing);
+        const listingCardChanged =
+          existing.status !== updated.status ||
+          existing.slug !== updated.slug ||
+          existing.type !== updated.type ||
+          existing.title !== updated.title ||
+          existing.durationDays !== updated.durationDays ||
+          Number(existing.startingPriceUsd) !== Number(updated.startingPriceUsd) ||
+          existing.maxAltitudeM !== updated.maxAltitudeM ||
+          existing.difficulty !== updated.difficulty ||
+          existing.destinationId !== updated.destinationId ||
+          existing.categoryId !== updated.categoryId ||
+          existing.heroSummary !== updated.heroSummary ||
+          Array.isArray(galleries);
+
         const pub = await publishPackageToStatic(updated.id, {
-          previousSlug: existing.slug !== updated.slug ? existing.slug : null
+          previousSlug: existing.slug !== updated.slug ? existing.slug : null,
+          previousListingPage: existing.status === 'PUBLISHED' ? prevPlacement.listingPage : null,
+          skipListingSync: existing.status === 'PUBLISHED' && !listingCardChanged,
+          listingPageHint: prevPlacement.listingPage
         });
         publishedRoute = pub.route;
         listingPage = pub.listingPage || null;
         staticSynced = pub.staticSynced !== false;
-        if (staticSynced) {
+        const sitemapRelevantChanged =
+          existing.slug !== updated.slug ||
+          existing.type !== updated.type ||
+          existing.status !== updated.status;
+        if (staticSynced && sitemapRelevantChanged) {
           await rebuildSitemapXml().catch(() => {});
         }
       } catch (err) {
@@ -813,6 +839,9 @@ router.post(
       req
     });
 
+    const { publishPackageToStatic, rebuildSitemapXml } = require('../services/publishService');
+    const { removePackageFromListingPages } = require('../services/packageCatalogSync');
+
     let publishedRoute = null;
     let staticSynced = false;
     let listingPage = null;
@@ -849,6 +878,9 @@ router.delete(
     }
 
     await prisma.package.delete({ where: { id: existing.id } });
+
+    const { rebuildSitemapXml, removeStaticDirSafe } = require('../services/publishService');
+    const { removePackageFromListingPages } = require('../services/packageCatalogSync');
 
     const folder = existing.type === 'TOUR' ? 'tour' : 'trek';
     const targetDir = path.join(ROOT_DIR, folder, existing.slug);

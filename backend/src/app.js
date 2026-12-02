@@ -3,6 +3,7 @@
 const fs = require('fs');
 const path = require('path');
 const express = require('express');
+const compression = require('compression');
 const session = require('express-session');
 const connectPgSimple = require('connect-pg-simple');
 const helmet = require('helmet');
@@ -13,13 +14,14 @@ const { pgPool } = require('./db/prisma');
 const { notFoundHandler, errorHandler } = require('./middleware/errorHandler');
 const { redirectMiddleware } = require('./middleware/redirectMiddleware');
 const { sendPublicHtmlFile, sendPublicHtmlString } = require('./services/liveHtmlService');
-const {
-  renderPublishedPackageHtmlBySlug,
-  renderPublishedBlogHtmlBySlug,
-  renderPublishedDestinationHtmlBySlug,
-  renderPublishedPageHtmlBySlug,
-  buildSitemapXmlContent
-} = require('./services/publishService');
+
+let cachedPublishService = null;
+function getPublishService() {
+  if (!cachedPublishService) {
+    cachedPublishService = require('./services/publishService');
+  }
+  return cachedPublishService;
+}
 
 const ROOT_DIR = path.resolve(__dirname, '..', '..');
 const ADMIN_DIR = path.join(ROOT_DIR, 'admin');
@@ -40,6 +42,8 @@ function createApp() {
   if (env.isProd || env.isVercel) {
     app.set('trust proxy', 1);
   }
+
+  app.use(compression());
 
   // Security headers (disable HTTPS-only HSTS and upgrade-insecure-requests in local HTTP dev)
   app.use(
@@ -161,7 +165,7 @@ function createApp() {
 
       if (decodedPath === '/sitemap.xml') {
         try {
-          const { xml } = await buildSitemapXmlContent();
+          const { xml } = await getPublishService().buildSitemapXmlContent();
           res.setHeader('Content-Type', 'application/xml; charset=utf-8');
           res.setHeader('Cache-Control', 'no-cache');
           return res.status(200).send(xml);
@@ -173,7 +177,7 @@ function createApp() {
       // Live DB-driven SSR for CMS-managed pages so Dashboard edits reflect immediately in production
       try {
         if (decodedPath === '/' || decodedPath === '/index.html') {
-          const renderedHome = await renderPublishedPageHtmlBySlug('home');
+          const renderedHome = await getPublishService().renderPublishedPageHtmlBySlug('home');
           if (renderedHome && renderedHome.html) {
             return await sendPublicHtmlString(res, renderedHome.html);
           }
@@ -181,7 +185,7 @@ function createApp() {
 
         const pkgMatch = decodedPath.match(/^\/(trek|tour)\/([a-z0-9-]+)\/?$/);
         if (pkgMatch) {
-          const renderedPkg = await renderPublishedPackageHtmlBySlug(pkgMatch[2], pkgMatch[1]);
+          const renderedPkg = await getPublishService().renderPublishedPackageHtmlBySlug(pkgMatch[2], pkgMatch[1]);
           if (renderedPkg && renderedPkg.html) {
             return await sendPublicHtmlString(res, renderedPkg.html);
           }
@@ -189,7 +193,7 @@ function createApp() {
 
         const blogMatch = decodedPath.match(/^\/blog\/([a-z0-9-]+)\/?$/);
         if (blogMatch) {
-          const renderedBlog = await renderPublishedBlogHtmlBySlug(blogMatch[1]);
+          const renderedBlog = await getPublishService().renderPublishedBlogHtmlBySlug(blogMatch[1]);
           if (renderedBlog && renderedBlog.html) {
             return await sendPublicHtmlString(res, renderedBlog.html);
           }
@@ -198,11 +202,11 @@ function createApp() {
         const rootSlugMatch = decodedPath.match(/^\/([a-z0-9-]+)(?:\.html|\/)?$/);
         if (rootSlugMatch && rootSlugMatch[1] !== 'index') {
           const slug = rootSlugMatch[1];
-          const renderedDest = await renderPublishedDestinationHtmlBySlug(slug);
+          const renderedDest = await getPublishService().renderPublishedDestinationHtmlBySlug(slug);
           if (renderedDest && renderedDest.html) {
             return await sendPublicHtmlString(res, renderedDest.html);
           }
-          const renderedPage = await renderPublishedPageHtmlBySlug(slug);
+          const renderedPage = await getPublishService().renderPublishedPageHtmlBySlug(slug);
           if (renderedPage && renderedPage.html) {
             return await sendPublicHtmlString(res, renderedPage.html);
           }
