@@ -420,5 +420,35 @@ describe('Phase 4 Publishing Engine & AGENTS.md Quality Validator', () => {
 
     assert.ok(!rerendered.includes('../../../images/'), 'Did not expect ../../../images/ path mangling');
     assert.equal(checkTagBalance(rerendered).length, 0);
+
+    // Ensure <details class="faq-item"> fallback sections auto-upgrade to categorized .faq-layout-container
+    const upgradedFromDetails = renderBlogArticle({
+      slug: 'details-faq-upgrade-test',
+      title: 'Details Upgrade Test',
+      h1: 'Details Upgrade Test',
+      category: 'Trekking Guides',
+      desc: 'Test',
+      lead: 'Lead copy.',
+      heroImg: 'images/hero-himalayas.webp',
+      sections: [
+        { id: 'overview', h2: 'Overview', content: '<p>Trail overview.</p>' },
+        {
+          id: 'frequently-asked-questions',
+          h2: 'Frequently Asked Questions',
+          content: '<details class="faq-item"><summary>Do I need a guide?</summary><p>Yes, recommended.</p></details><details class="faq-item"><summary>How many days?</summary><p>5 days.</p></details>'
+        }
+      ]
+    }, '../../');
+    assert.ok(upgradedFromDetails.includes('class="faq-layout-container"'));
+    assert.ok(!upgradedFromDetails.includes('<details class="faq-item">'));
+    assert.equal(checkTagBalance(upgradedFromDetails).length, 0);
+
+    // Ensure unhydrated DB rows self-heal from bundled articles / static HTML
+    const { enrichBlogPostFromBundle } = require('../src/services/publishService');
+    const healedKathmandu = enrichBlogPostFromBundle({ slug: 'best-hiking-places-near-kathmandu', h1: 'Kathmandu Hikes', faqJson: null });
+    assert.ok(Array.isArray(healedKathmandu.faqJson) && healedKathmandu.faqJson.length >= 4);
+    const healedEbcCost = enrichBlogPostFromBundle({ slug: 'everest-base-camp-trek-cost', h1: 'EBC Cost', sectionsJson: null, faqJson: null });
+    assert.ok(Array.isArray(healedEbcCost.sectionsJson) && healedEbcCost.sectionsJson.length >= 10);
+    assert.ok(Array.isArray(healedEbcCost.faqJson) && healedEbcCost.faqJson.length >= 4);
   });
 });

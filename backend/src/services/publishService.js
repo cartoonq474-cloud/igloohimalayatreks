@@ -25,6 +25,7 @@ const { syncReviewsPageDom } = require('./reviewsPageSync');
 const { syncTermsPageDom } = require('./termsPageSync');
 const { syncDestinationHtml } = require('./destinationPageSyncService');
 const { syncPackageListingPagesForPackage } = require('./packageCatalogSync');
+const { extractBlogArticleFromHtml } = require('./blogContentExtractor');
 const { AppError } = require('../utils/http');
 const env = require('../config/env');
 
@@ -1078,6 +1079,79 @@ async function publishBlogPostToStatic(blogId) {
   };
 }
 
+let bundledBlogMapCache = null;
+
+function getBundledBlogArticleBySlug(slug) {
+  if (!bundledBlogMapCache) {
+    bundledBlogMapCache = new Map();
+    try {
+      const { articles } = require('../../../data/blog/articles');
+      for (const art of articles) {
+        const key = String(art.slug || '').replace(/^\/+|\/+$/g, '');
+        if (key) bundledBlogMapCache.set(key, art);
+      }
+    } catch (_err) {
+      // ignore if data/blog/articles.js is unavailable
+    }
+  }
+  return bundledBlogMapCache.get(slug) || null;
+}
+
+/**
+ * Self-heals unhydrated BlogPost database rows on live SSR using bundled articles.js or static HTML.
+ * Preserves all non-empty DB edits (title, SEO, excerpt, edited sections) while never rendering empty shells or raw <details> FAQs.
+ */
+function enrichBlogPostFromBundle(post) {
+  if (!post) return post;
+  const hasSections = Array.isArray(post.sectionsJson) && post.sectionsJson.length > 0;
+  const hasFaqs = Array.isArray(post.faqJson) && post.faqJson.length > 0;
+  const hasQa = Boolean(post.quickAnswerJson && typeof post.quickAnswerJson === 'object' && (post.quickAnswerJson.content || post.quickAnswerJson.contentHtml));
+  if (hasSections && hasFaqs && hasQa) return post;
+
+  const cloned = { ...post };
+  const art = getBundledBlogArticleBySlug(post.slug);
+  if (art) {
+    if (!hasSections && Array.isArray(art.sections)) cloned.sectionsJson = art.sections;
+    if (!hasFaqs) {
+      const artFaqs = Array.isArray(art.faqs) ? art.faqs : (Array.isArray(art.faq) ? art.faq : []);
+      if (artFaqs.length) cloned.faqJson = artFaqs;
+    }
+    if (!hasQa && (art.quickAnswerTitle || art.quickAnswerContent || art.quickAnswerCtaText)) {
+      cloned.quickAnswerJson = {
+        title: art.quickAnswerTitle || 'Quick Summary & Essential Takeaways',
+        content: art.quickAnswerContent || '',
+        ctaText: art.quickAnswerCtaText || ''
+      };
+    }
+    if (!cloned.lead && art.lead) cloned.lead = art.lead;
+    if (!cloned.heroCaption && art.heroCaption) cloned.heroCaption = art.heroCaption;
+    if (!cloned.heroMedia && art.heroImg) {
+      cloned.heroMedia = { legacyLocalPath: art.heroImg, altText: art.heroAlt || cloned.h1 };
+    }
+    return cloned;
+  }
+
+  const staticPath = path.join(ROOT_DIR, 'blog', post.slug, 'index.html');
+  if (fs.existsSync(staticPath)) {
+    const rawHtml = fs.readFileSync(staticPath, 'utf8');
+    if (!/<meta\s+http-equiv=["']refresh["']/i.test(rawHtml) && !/<title>\s*Redirecting to/i.test(rawHtml)) {
+      const parsed = extractBlogArticleFromHtml(rawHtml, post.slug);
+      if (!hasSections && parsed.sectionsJson.length) cloned.sectionsJson = parsed.sectionsJson;
+      if (!hasFaqs && parsed.faqJson.length) cloned.faqJson = parsed.faqJson;
+      if (!hasQa && parsed.quickAnswerJson) cloned.quickAnswerJson = parsed.quickAnswerJson;
+      if (!cloned.lead && parsed.lead) cloned.lead = parsed.lead;
+      if (!cloned.heroCaption && parsed.heroCaption) cloned.heroCaption = parsed.heroCaption;
+      if ((!cloned.readingMinutes || cloned.readingMinutes < parsed.readingMinutes) && parsed.readingMinutes) {
+        cloned.readingMinutes = parsed.readingMinutes;
+      }
+      if (!cloned.heroMedia && parsed.heroImgRaw) {
+        cloned.heroMedia = { legacyLocalPath: parsed.heroImgRaw, altText: parsed.heroAlt || cloned.h1 };
+      }
+    }
+  }
+  return cloned;
+}
+
 async function renderPublishedBlogHtmlBySlug(slug) {
   const post = await prisma.blogPost.findFirst({
     where: { slug, status: 'PUBLISHED' },
@@ -1087,8 +1161,9 @@ async function renderPublishedBlogHtmlBySlug(slug) {
   if (String(post.title || '').startsWith('Redirecting to')) {
     return null;
   }
-  const html = await buildBlogHtml(post);
-  return { post, html };
+  const hydrated = enrichBlogPostFromBundle(post);
+  const html = await buildBlogHtml(hydrated);
+  return { post: hydrated, html };
 }
 
 async function hydratePackageRecommendations(pkg) {
@@ -1398,6 +1473,7 @@ module.exports = {
   syncExistingPackageDom,
   publishBlogPostToStatic,
   renderPublishedBlogHtmlBySlug,
+  enrichBlogPostFromBundle,
   publishPackageToStatic,
   renderPublishedPackageHtmlBySlug,
   publishDestinationToStatic,

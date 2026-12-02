@@ -199,7 +199,9 @@ function buildCategorizedFaqSection(article, faqId, faqHeading) {
             <div class="faq-item">
               <div class="faq-item-question" role="button" tabindex="0" aria-expanded="false">
                 <span>${faq.q}</span>
-                <span class="faq-toggle-circle">∨</span>
+                <span class="faq-toggle-circle" aria-hidden="true">
+                  <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"></polyline></svg>
+                </span>
               </div>
               <div class="faq-item-answer">
                 ${faq.a}
@@ -269,10 +271,26 @@ function renderBlogArticle(article, relPath = '../../', prevArticle = null, next
   const quickAnswerCtaText = article.quickAnswerCtaText || 'Planning your travel dates or have questions?';
 
   // Sections & FAQ Handling
-  const rawFaqList = article.faqs || article.faq || [];
-  const hasStructuredFaqs = rawFaqList.some(f => f && (f.q || f.question || '').trim() && (f.a || f.answer || f.answerHtml || '').trim());
+  let rawFaqList = article.faqs || article.faq || [];
   let sections = article.sections ? article.sections.map(s => ({ ...s })) : [];
   let faqSecIndex = sections.findIndex(s => s && s.id && (s.id.toLowerCase().includes('faq') || (s.h2 && s.h2.toLowerCase().includes('frequently'))));
+
+  if (!rawFaqList.some(f => f && (f.q || f.question || '').trim() && (f.a || f.answer || f.answerHtml || '').trim()) && faqSecIndex !== -1) {
+    const secHtml = String(sections[faqSecIndex].content || '');
+    const extracted = [];
+    const detailsRegex = /<details\b[^>]*>[\s\S]*?<summary\b[^>]*>([\s\S]*?)<\/summary>([\s\S]*?)<\/details>/gi;
+    let m;
+    while ((m = detailsRegex.exec(secHtml)) !== null) {
+      const qText = m[1].replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
+      const aHtml = m[2].trim();
+      if (qText && aHtml) extracted.push({ q: qText, a: aHtml });
+    }
+    if (extracted.length > 0) {
+      rawFaqList = extracted;
+      sections[faqSecIndex].content = '';
+    }
+  }
+  const hasStructuredFaqs = rawFaqList.some(f => f && (f.q || f.question || '').trim() && (f.a || f.answer || f.answerHtml || '').trim());
 
   let faqHeading = 'Frequently Asked Questions';
   let faqSectionId = 'frequently-asked-questions';
@@ -318,7 +336,7 @@ function renderBlogArticle(article, relPath = '../../', prevArticle = null, next
   // Section Body
   const sectionsHtml = sections.map((sec, i) => {
     if (i === faqSecIndex) {
-      return buildCategorizedFaqSection(article, sec.id, faqHeading);
+      return buildCategorizedFaqSection({ ...article, faqs: rawFaqList }, sec.id, faqHeading);
     }
 
     let content = sec.content || '';
@@ -484,7 +502,7 @@ function renderBlogArticle(article, relPath = '../../', prevArticle = null, next
   ];
 
   // Optional FAQ schema
-  const normalizedFaqs = (article.faqs || article.faq || []).map(faq => ({
+  const normalizedFaqs = rawFaqList.map(faq => ({
     q: (faq.q || faq.question || '').trim(),
     a: (faq.a || faq.answer || faq.answerHtml || '').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim()
   })).filter(faq => faq.q && faq.a);
@@ -546,7 +564,7 @@ function renderBlogArticle(article, relPath = '../../', prevArticle = null, next
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Caveat:wght@600;700&family=Inter:wght@300;400;500;600;700&family=Outfit:wght@400;500;600;700;800;900&family=Plus+Jakarta+Sans:wght@500;600;700&display=swap" media="print" onload="this.media='all'">
   <noscript><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Caveat:wght@600;700&family=Inter:wght@300;400;500;600;700&family=Outfit:wght@400;500;600;700;800;900&family=Plus+Jakarta+Sans:wght@500;600;700&display=swap"></noscript>
-  <link rel="stylesheet" href="${relPath}index.min.css?v=41">
+  <link rel="stylesheet" href="${relPath}index.min.css?v=42">
   <link rel="stylesheet" href="${relPath}footer.min.css?v=4" media="print" onload="this.media='all'">
   <noscript><link rel="stylesheet" href="${relPath}footer.min.css?v=4"></noscript>
 
