@@ -233,4 +233,14 @@ describe('Phase 5 Performance Optimizations & Regression Guardrails', () => {
       }
     }
   });
+
+  it('allows YouTube webinar iframes, thumbnails, and strict-origin-when-cross-origin referrer headers on public HTML', async () => {
+    const res = await request(app).get('/');
+    assert.equal(res.statusCode, 200);
+    const csp = res.headers['content-security-policy'] || '';
+    assert.match(csp, /frame-src[^;]*https:\/\/www\.youtube\.com/);
+    assert.match(csp, /frame-src[^;]*https:\/\/www\.youtube-nocookie\.com/);
+    assert.match(csp, /img-src[^;]*https:\/\/i\.ytimg\.com/);
+    assert.equal(res.headers['referrer-policy'], 'strict-origin-when-cross-origin');
+  });
 });

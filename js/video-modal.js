@@ -62,7 +62,8 @@
             </video>
             <iframe id="video-modal-iframe" style="display: none;"
               allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
-              allowfullscreen loading="lazy"></iframe>
+              referrerpolicy="strict-origin-when-cross-origin"
+              allowfullscreen></iframe>
           </div>
         </div>
       `;
@@ -77,6 +78,7 @@
           'allow',
           'accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share'
         );
+        iframe.setAttribute('referrerpolicy', 'strict-origin-when-cross-origin');
         iframe.setAttribute('allowfullscreen', '');
         wrap.appendChild(iframe);
       }
@@ -228,11 +230,12 @@
           player.style.display = 'none';
         }
         iframe.title = title;
-        iframe.src = 'https://www.youtube.com/embed/' + ytId + '?autoplay=1&rel=0';
+        iframe.setAttribute('referrerpolicy', 'strict-origin-when-cross-origin');
+        iframe.src = 'https://www.youtube.com/embed/' + ytId + '?autoplay=1&rel=0&playsinline=1';
         iframe.style.display = 'block';
       } else if (player) {
         if (iframe) {
-          iframe.src = '';
+          iframe.src = 'about:blank';
           iframe.style.display = 'none';
         }
         player.style.display = 'block';
@@ -311,7 +314,7 @@
       modal.setAttribute('aria-hidden', 'true');
       removeOverlays();
       if (iframe) {
-        iframe.src = '';
+        iframe.src = 'about:blank';
         iframe.style.display = 'none';
       }
       if (player) {

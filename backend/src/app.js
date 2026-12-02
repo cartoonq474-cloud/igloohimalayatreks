@@ -49,6 +49,7 @@ function createApp() {
   app.use(
     helmet({
       hsts: env.isProd,
+      referrerPolicy: { policy: 'strict-origin-when-cross-origin' },
       contentSecurityPolicy: {
         directives: {
           defaultSrc: ["'self'"],
@@ -56,8 +57,22 @@ function createApp() {
           scriptSrcAttr: ["'unsafe-inline'"],
           styleSrc: ["'self'", "'unsafe-inline'", 'https://fonts.googleapis.com'],
           fontSrc: ["'self'", 'https://fonts.gstatic.com', 'data:'],
-          imgSrc: ["'self'", 'data:', 'https://res.cloudinary.com', 'https://www.igloohimalayatreks.com'],
+          imgSrc: [
+            "'self'",
+            'data:',
+            'https://res.cloudinary.com',
+            'https://www.igloohimalayatreks.com',
+            'https://i.ytimg.com',
+            'https://img.youtube.com'
+          ],
           mediaSrc: ["'self'", 'https://res.cloudinary.com', 'data:'],
+          frameSrc: [
+            "'self'",
+            'https://www.youtube.com',
+            'https://www.youtube-nocookie.com',
+            'https://maps.google.com',
+            'https://www.google.com'
+          ],
           connectSrc: env.isProd
             ? ["'self'", 'https://api.cloudinary.com', 'https://formsubmit.co', 'https://api.web3forms.com']
             : ["'self'", 'http://localhost:*', 'http://127.0.0.1:*', 'https://api.cloudinary.com', 'https://formsubmit.co', 'https://api.web3forms.com'],
