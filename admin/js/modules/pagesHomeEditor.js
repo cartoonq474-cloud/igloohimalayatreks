@@ -424,7 +424,10 @@ function attachHomeMediaPicker(bodyEl, targetId, previewId, resourceType = 'IMAG
     },
     onSelect: ({ url }) => {
       const inp = document.getElementById(targetId);
-      if (inp) inp.value = url;
+      if (inp) {
+        inp.value = url;
+        inp.dispatchEvent(new Event('input', { bubbles: true }));
+      }
       if (previewId) {
         const pv = document.getElementById(previewId);
         if (pv) {
@@ -448,6 +451,8 @@ export function openHomePageModal(page, { canPublish, onSaved }) {
   const sec = page.sectionsJson || {};
   const seo = page.seo || {};
   const hero = sec.hero || {};
+  const heroVideoVal = hero.videoUrl !== undefined ? hero.videoUrl : 'video/hero-himalayas-scenic.mp4';
+  const heroBgMode = hero.bgMode || (String(heroVideoVal).trim() === '' ? 'image' : 'video');
   const mil = sec.milestones || {};
   const bestSelling = sec.bestSelling || {};
   const shortTreks = sec.shortTreks || {};
@@ -485,25 +490,45 @@ export function openHomePageModal(page, { canPublish, onSaved }) {
       <!-- TAB 1: Hero & Ticker -->
       <div class="pkg-tab-pane active" data-pane="hero">
         <div class="admin-section-card">
-          <div class="pkg-section-head"><h4>01. Flagship Video/Poster Hero Banner</h4></div>
+          <div class="pkg-section-head">
+            <h4>01. Flagship Video/Poster Hero Banner</h4>
+            <span id="hm-hero-mode-prev" style="font-size:0.75rem; font-weight:700; padding:3px 10px; border-radius:999px; background:${heroBgMode === 'image' ? '#ECFDF5' : '#EFF6FF'}; color:${heroBgMode === 'image' ? '#047857' : '#1D4ED8'}; border:1px solid ${heroBgMode === 'image' ? '#A7F3D0' : '#BFDBFE'};">${heroBgMode === 'image' ? 'Static Photo Background Active' : 'Looping Video + Poster Active'}</span>
+          </div>
           <div id="hm-hero-bg-prev" class="admin-home-hero-preview" style="background-image:url('${escapeHtml(previewUrl(hero.posterUrl || 'images/hero-himalayas.webp'))}');">
             <span style="background:rgba(255,255,255,0.14); border:1px solid rgba(255,255,255,0.28); padding:3px 10px; border-radius:999px; font-size:0.74rem; width:fit-content;">Google <span id="hm-hero-brand-prev">${escapeHtml(hero.ratingBrand || 'Reviews')}</span>: <strong id="hm-hero-rating-prev">${escapeHtml(hero.ratingText || '4.9')}</strong> / 5</span>
             <h3 style="margin:0; font-size:1.35rem; font-weight:800; color:#fff;"><span style="background:#F6851F; padding:2px 8px; border-radius:6px;" id="hm-hero-pill-prev">${escapeHtml(hero.pillHighlight || '')}</span> <span id="hm-hero-title-prev">${escapeHtml(hero.titleMain || '')}</span></h3>
             <p id="hm-hero-intro-prev" style="margin:0; font-size:0.84rem; color:#E2E8F0;">${escapeHtml(hero.introText || '')}</p>
           </div>
 
+          <div class="form-row-2" style="margin-bottom:10px; align-items:end;">
+            <div class="form-field">
+              <label>Hero Background Mode</label>
+              <select id="hm-hero-bg-mode">
+                <option value="video" ${heroBgMode !== 'image' ? 'selected' : ''}>Looping Video + Poster Image Fallback</option>
+                <option value="image" ${heroBgMode === 'image' ? 'selected' : ''}>Static Poster Image Only (Disable Video)</option>
+              </select>
+            </div>
+            <div style="font-size:0.78rem; color:#475569; background:#F8FAFC; border:1px solid #E2E8F0; border-radius:8px; padding:8px 10px; line-height:1.4;">
+              To show your <strong>Desktop Hero Poster</strong> photo instead of the looping video on desktop, switch mode to <strong>Static Poster Image Only</strong> (or clear the video field).
+            </div>
+          </div>
+
           <div class="form-row-3">
             <div class="form-field">
               <label>Desktop Hero Poster</label>
-              ${renderMediaFieldRow({ inputId: 'hm-hero-poster', previewId: 'hm-hero-bg-prev', value: hero.posterUrl || 'images/hero-himalayas.webp', allowPreview: true })}
+              ${renderMediaFieldRow({ inputId: 'hm-hero-poster', previewId: 'hm-hero-poster-prev', value: hero.posterUrl || 'images/hero-himalayas.webp', allowPreview: true })}
             </div>
             <div class="form-field">
               <label>Mobile Hero Poster</label>
               ${renderMediaFieldRow({ inputId: 'hm-hero-mobile-poster', previewId: 'hm-hero-mob-prev', value: hero.mobilePosterUrl || 'images/hero-himalayas-mobile.webp', allowPreview: true })}
             </div>
-            <div class="form-field">
+            <div class="form-field" id="hm-hero-video-field" style="${heroBgMode === 'image' ? 'opacity:0.6;' : ''}">
               <label>Background Video (MP4)</label>
-              ${renderMediaFieldRow({ inputId: 'hm-hero-video', previewId: '', value: hero.videoUrl || 'video/hero-himalayas-scenic.mp4', resourceType: 'VIDEO', allowPreview: false })}
+              <div style="display:flex; gap:6px; align-items:center;">
+                <input id="hm-hero-video" type="text" value="${escapeHtml(heroVideoVal)}" placeholder="Leave blank for photo only" style="flex:1;">
+                <button type="button" class="btn btn-outline btn-sm hm-pick-media" data-target="hm-hero-video" data-resource-type="VIDEO">Video</button>
+                <button type="button" id="hm-hero-video-clear" class="btn btn-outline btn-sm" title="Clear video &amp; use poster image">Clear</button>
+              </div>
             </div>
           </div>
 
@@ -922,6 +947,57 @@ export function openHomePageModal(page, { canPublish, onSaved }) {
   bindLive('hm-hero-title', 'hm-hero-title-prev');
   bindLive('hm-hero-intro', 'hm-hero-intro-prev');
 
+  const posterInp = document.getElementById('hm-hero-poster');
+  const posterMiniPrev = document.getElementById('hm-hero-poster-prev');
+  const heroBgPrev = document.getElementById('hm-hero-bg-prev');
+  if (posterInp) {
+    posterInp.addEventListener('input', () => {
+      const nextPv = previewUrl(posterInp.value.trim() || 'images/hero-himalayas.webp');
+      if (posterMiniPrev) posterMiniPrev.src = nextPv;
+      if (heroBgPrev) heroBgPrev.style.backgroundImage = `url('${nextPv}')`;
+    });
+  }
+  const mobPosterInp = document.getElementById('hm-hero-mobile-poster');
+  const mobPosterPrev = document.getElementById('hm-hero-mob-prev');
+  if (mobPosterInp && mobPosterPrev) {
+    mobPosterInp.addEventListener('input', () => {
+      mobPosterPrev.src = previewUrl(mobPosterInp.value.trim() || 'images/hero-himalayas-mobile.webp');
+    });
+  }
+
+  const bgModeSel = document.getElementById('hm-hero-bg-mode');
+  const videoInp = document.getElementById('hm-hero-video');
+  const videoFieldWrap = document.getElementById('hm-hero-video-field');
+  const modePrevBadge = document.getElementById('hm-hero-mode-prev');
+  const syncHeroBgModeUi = () => {
+    if (!bgModeSel || !videoInp) return;
+    const isImageOnly = bgModeSel.value === 'image' || !videoInp.value.trim();
+    if (videoFieldWrap) videoFieldWrap.style.opacity = isImageOnly ? '0.6' : '1';
+    if (modePrevBadge) {
+      modePrevBadge.textContent = isImageOnly ? 'Static Photo Background Active' : 'Looping Video + Poster Active';
+      modePrevBadge.style.background = isImageOnly ? '#ECFDF5' : '#EFF6FF';
+      modePrevBadge.style.color = isImageOnly ? '#047857' : '#1D4ED8';
+      modePrevBadge.style.borderColor = isImageOnly ? '#A7F3D0' : '#BFDBFE';
+    }
+  };
+  if (bgModeSel) bgModeSel.addEventListener('change', syncHeroBgModeUi);
+  if (videoInp) {
+    videoInp.addEventListener('input', () => {
+      if (bgModeSel) {
+        bgModeSel.value = videoInp.value.trim() ? 'video' : 'image';
+      }
+      syncHeroBgModeUi();
+    });
+  }
+  const clearVideoBtn = document.getElementById('hm-hero-video-clear');
+  if (clearVideoBtn && videoInp) {
+    clearVideoBtn.addEventListener('click', () => {
+      videoInp.value = '';
+      if (bgModeSel) bgModeSel.value = 'image';
+      syncHeroBgModeUi();
+    });
+  }
+
   // Delegated handlers inside modal body (handles Subtabs, Media Picker, Repeaters, Move Up/Down, Package Importer)
   let catalogPackagesCache = null;
   async function loadPublishedPackagesIntoSelects() {
@@ -1131,11 +1207,15 @@ export function openHomePageModal(page, { canPublish, onSaved }) {
       const platTrip = readPlatGroup('tripadvisor');
       const platGoogle = readPlatGroup('google');
 
+      const rawHeroVideo = val('hm-hero-video');
+      const heroBgModeNext = val('hm-hero-bg-mode') === 'image' || !rawHeroVideo ? 'image' : 'video';
+
       const sectionsJson = {
         hero: {
+          bgMode: heroBgModeNext,
           posterUrl: val('hm-hero-poster'),
           mobilePosterUrl: val('hm-hero-mobile-poster'),
-          videoUrl: val('hm-hero-video'),
+          videoUrl: heroBgModeNext === 'image' ? '' : rawHeroVideo,
           ratingBrand: val('hm-hero-brand') || 'Reviews',
           ratingText: val('hm-hero-rating') || '4.9',
           pillHighlight: val('hm-hero-pill'),

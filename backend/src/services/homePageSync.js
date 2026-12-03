@@ -40,6 +40,15 @@ function normalizeRootMediaUrl(raw) {
   return s.replace(/^(\.\.\/)+/, '').replace(/^\.\//, '').replace(/^\/+/, '');
 }
 
+function safeCssUrl(raw) {
+  return String(raw || '').trim().replace(/['"\\]/g, '');
+}
+
+function extractCssVarUrl(styleAttr, varName) {
+  const m = String(styleAttr || '').match(new RegExp(`${varName}\\s*:\\s*url\\(['"]?([^'")]+)['"]?\\)`, 'i'));
+  return m ? m[1] : '';
+}
+
 function extractBgUrl(styleAttr) {
   const m = String(styleAttr || '').match(/url\(['"]?([^'")]+)['"]?\)/i);
   return m ? m[1] : '';
@@ -255,6 +264,14 @@ function extractHomePageSections(rawHtml) {
   const desktopPreload = $('link[rel="preload"][as="image"][media*="min-width"]').first().attr('href');
   const mobilePreload = $('link[rel="preload"][as="image"][media*="max-width"]').first().attr('href');
   const videoEl = $('#hero-bg-video-1');
+  const heroStyleAttr = sHero.attr('style') || '';
+  const desktopVarUrl = extractCssVarUrl(heroStyleAttr, '--hero-bg-desktop');
+  const mobileVarUrl = extractCssVarUrl(heroStyleAttr, '--hero-bg-mobile');
+  const rawVideoAttr = videoEl.attr('data-video-src');
+  const bgModeAttr = (videoEl.attr('data-bg-mode') || '').trim().toLowerCase();
+  const hasExplicitEmptyVideo = rawVideoAttr !== undefined && String(rawVideoAttr).trim() === '';
+  const extractedVideoUrl = rawVideoAttr !== undefined ? cleanText(rawVideoAttr) : 'video/hero-himalayas-scenic.mp4';
+  const extractedBgMode = bgModeAttr === 'image' || hasExplicitEmptyVideo ? 'image' : 'video';
 
   // 2. Summit Milestones (#summit-milestones)
   const sMilestones = $('#summit-milestones');
@@ -415,9 +432,10 @@ function extractHomePageSections(rawHtml) {
 
   return {
     hero: {
-      posterUrl: videoEl.attr('poster') || desktopPreload || 'images/hero-himalayas.webp',
-      mobilePosterUrl: mobilePreload || 'images/hero-himalayas-mobile.webp',
-      videoUrl: videoEl.attr('data-video-src') || 'video/hero-himalayas-scenic.mp4',
+      bgMode: extractedBgMode,
+      posterUrl: videoEl.attr('poster') || desktopVarUrl || desktopPreload || 'images/hero-himalayas.webp',
+      mobilePosterUrl: mobileVarUrl || mobilePreload || 'images/hero-himalayas-mobile.webp',
+      videoUrl: extractedVideoUrl,
       ratingBrand: cleanText(sHero.find('.gr-brand-name').text() || 'Reviews'),
       ratingText: cleanText(sHero.find('.gr-rating-title strong').text() || '4.9'),
       pillHighlight: h1Pill,
@@ -639,28 +657,84 @@ function syncHomePageDom(rawHtml, page) {
     const sHero = $('section.hero-container-light');
     const desktopPoster = normalizeRootMediaUrl(h.posterUrl);
     const mobilePoster = normalizeRootMediaUrl(h.mobilePosterUrl || h.posterUrl);
+    const video1 = $('#hero-bg-video-1');
+    const video2 = $('#hero-bg-video-2');
 
     if (desktopPoster) {
-      $('#hero-bg-video-1').attr('poster', desktopPoster);
+      video1.attr('poster', desktopPoster);
       $('link[rel="preload"][as="image"][media*="min-width"]').first().attr('href', desktopPoster);
-      const critStyle = $('#critical-css');
-      if (critStyle.length) {
-        let css = critStyle.html() || '';
-        css = css.replace(/url\(['"]?images\/hero-himalayas\.webp['"]?\)/g, `url('${desktopPoster}')`);
-        critStyle.html(css);
-      }
     }
     if (mobilePoster) {
       $('link[rel="preload"][as="image"][media*="max-width"]').first().attr('href', mobilePoster);
+    }
+
+    if (desktopPoster || mobilePoster) {
+      const existingHeroStyle = String(sHero.attr('style') || '')
+        .replace(/--hero-bg-desktop\s*:[^;]+;?/gi, '')
+        .replace(/--hero-bg-mobile\s*:[^;]+;?/gi, '')
+        .trim()
+        .replace(/;+$/, '');
+      const varParts = [
+        desktopPoster ? `--hero-bg-desktop: url('${safeCssUrl(desktopPoster)}');` : '',
+        mobilePoster ? `--hero-bg-mobile: url('${safeCssUrl(mobilePoster)}');` : ''
+      ].filter(Boolean);
+      const nextHeroStyle = [existingHeroStyle, ...varParts].filter(Boolean).join('; ').trim();
+      if (nextHeroStyle) sHero.attr('style', nextHeroStyle);
+
       const critStyle = $('#critical-css');
       if (critStyle.length) {
         let css = critStyle.html() || '';
-        css = css.replace(/url\(['"]?images\/hero-himalayas-mobile\.webp['"]?\)/g, `url('${mobilePoster}')`);
+        if (desktopPoster) {
+          css = css
+            .replace(/(--hero-bg-desktop\s*,\s*url\()(['"]?)[^)'"]+\2(\))/gi, `$1'${safeCssUrl(desktopPoster)}'$3`)
+            .replace(/(@media\s*\(\s*min-width\s*:\s*768px\s*\)\s*\{[^}]*\.hero-container-light[^}]*url\()(['"]?)[^)'"]+\2(\))/gi, `$1'${safeCssUrl(desktopPoster)}'$3`);
+        }
+        if (mobilePoster) {
+          css = css
+            .replace(/(--hero-bg-mobile\s*,\s*url\()(['"]?)[^)'"]+\2(\))/gi, `$1'${safeCssUrl(mobilePoster)}'$3`)
+            .replace(/(\.hero-container-light\s*\{[^}]*background\s*:[^}]*url\()(['"]?)[^)'"]+\2(\))/gi, `$1'${safeCssUrl(mobilePoster)}'$3`)
+            .replace(/(@media\s*\(\s*max-width\s*:\s*767px\s*\)\s*\{[^}]*\.hero-container-light[^}]*url\()(['"]?)[^)'"]+\2(\))/gi, `$1'${safeCssUrl(mobilePoster)}'$3`);
+        }
         critStyle.html(css);
       }
+
+      const heroBgRules = [
+        mobilePoster
+          ? `section.hero-container-light{background-image:linear-gradient(180deg,rgba(14,52,88,0.5) 0%,rgba(14,52,88,0.75) 100%),url('${safeCssUrl(mobilePoster)}') !important;}`
+          : '',
+        desktopPoster
+          ? `@media (min-width:768px){section.hero-container-light{background-image:linear-gradient(180deg,rgba(14,52,88,0.5) 0%,rgba(14,52,88,0.75) 100%),url('${safeCssUrl(desktopPoster)}') !important;}}`
+          : ''
+      ].filter(Boolean).join('');
+      if (heroBgRules) {
+        const overrideEl = $('#cms-hero-bg-style');
+        if (overrideEl.length) {
+          overrideEl.text(heroBgRules);
+        } else {
+          $('head').append(`\n  <style id="cms-hero-bg-style">${heroBgRules}</style>`);
+        }
+      }
     }
-    if (h.videoUrl) {
-      $('#hero-bg-video-1').attr('data-video-src', normalizeRootMediaUrl(h.videoUrl));
+
+    const hasVideoField = h.videoUrl !== undefined || h.bgMode !== undefined;
+    if (hasVideoField) {
+      const cleanVideo = normalizeRootMediaUrl(h.videoUrl);
+      const isImageOnly = h.bgMode === 'image' || (h.videoUrl !== undefined && !cleanVideo);
+      if (isImageOnly) {
+        video1.attr('data-bg-mode', 'image');
+        video1.attr('data-video-src', '');
+        video1.removeAttr('src');
+        video1.removeClass('active');
+        video2.removeAttr('src').removeClass('active');
+      } else {
+        video1.attr('data-bg-mode', 'video');
+        if (cleanVideo) {
+          video1.attr('data-video-src', cleanVideo);
+        }
+        if (!video1.hasClass('active')) {
+          video1.addClass('active');
+        }
+      }
     }
     if (h.ratingBrand) sHero.find('.gr-brand-name').text(h.ratingBrand);
     if (h.ratingText) sHero.find('.gr-rating-title strong').text(h.ratingText);

@@ -238,8 +238,9 @@ function buildCssAssets() {
   const critTokens = collectCriticalHomeTokens();
   // Exclude large mega-menu desktop panel styles from critical above-the-fold CSS (still in home.min.css)
   ['mega-menu-dropdown', 'mega-menu-container', 'mega-menu-sidebar', 'mega-sidebar-item', 'mega-menu-content-wrap', 'mega-top-bar', 'mega-talk-pill', 'mega-tab-content', 'mega-content-grid', 'mega-col', 'mega-col-title', 'mega-trek-link', 'mobile-accordion-menu', 'mobile-accordion-overview-link', 'mobile-accordion-group-title', 'nav-dropdown-menu', 'nav-dropdown-link', 'tour-dropdown-menu', 'tour-dropdown-col-title'].forEach(c => critTokens.classes.delete(c));
+  const navHideCss = '.mobile-accordion-menu,.mobile-drawer-footer,.nav-dropdown-menu,.tour-dropdown-menu,.mega-tab-content{display:none}.mega-menu-dropdown{position:absolute;top:calc(100% + 4px);left:0;right:0;opacity:0;visibility:hidden;overflow:hidden;z-index:200}@media (max-width: 1024px){.mega-menu-dropdown{display:none !important}}';
   const perfCss = '.summit-milestones-section,#best-selling-packages,#activity-packages,#short-treks-packages,#peak-climbing,#tour-packages,#how-it-works,#why-igloo,#reviews-section,#resources-section,.himalayan-ref-footer{content-visibility:auto;contain-intrinsic-size:auto 550px}';
-  const criticalMin = filterCssForHome(topNodes, critTokens).join('') + perfCss;
+  const criticalMin = filterCssForHome(topNodes, critTokens).join('') + navHideCss + perfCss;
 
   // Update <style id="critical-css"> in index.html if marker exists
   const indexHtmlPath = path.join(ROOT, 'index.html');

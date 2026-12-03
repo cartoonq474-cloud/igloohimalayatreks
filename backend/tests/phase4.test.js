@@ -579,4 +579,65 @@ describe('Phase 4 Publishing Engine & AGENTS.md Quality Validator', () => {
     assert.ok(synced.includes('data-bg="images/surya-lama-updated.webp"'));
     assert.ok(synced.includes('Igloo Himalaya Treks — Updated Home Test'));
   });
+
+  it('updates homepage hero background (desktop/mobile posters, video mode, and repeated edits) cleanly', () => {
+    const { extractHomePageSections, syncHomePageDom } = require('../src/services/homePageSync');
+    const rawHome = fs.readFileSync(path.join(ROOT_DIR, 'index.html'), 'utf8');
+    const sec = extractHomePageSections(rawHome);
+
+    // 1. Switch to static image background with custom desktop & mobile images
+    const imageModeHtml = syncHomePageDom(rawHome, {
+      slug: 'home',
+      title: 'Igloo Himalaya Treks',
+      sectionsJson: {
+        ...sec,
+        hero: {
+          ...sec.hero,
+          bgMode: 'image',
+          posterUrl: '/images/custom-desktop-bg.webp',
+          mobilePosterUrl: '/images/custom-mobile-bg.webp',
+          videoUrl: ''
+        }
+      }
+    });
+
+    assert.equal(checkTagBalance(imageModeHtml).length, 0);
+    assert.ok(imageModeHtml.includes('id="cms-hero-bg-style"'));
+    assert.ok(imageModeHtml.includes("url('images/custom-desktop-bg.webp') !important"));
+    assert.ok(imageModeHtml.includes("url('images/custom-mobile-bg.webp') !important"));
+    assert.ok(imageModeHtml.includes('--hero-bg-desktop: url(\'images/custom-desktop-bg.webp\')'));
+    assert.ok(imageModeHtml.includes('--hero-bg-mobile: url(\'images/custom-mobile-bg.webp\')'));
+    assert.ok(imageModeHtml.includes('data-bg-mode="image"'));
+    assert.ok(imageModeHtml.includes('data-video-src=""'));
+
+    const reExtracted = extractHomePageSections(imageModeHtml);
+    assert.equal(reExtracted.hero.bgMode, 'image');
+    assert.equal(reExtracted.hero.posterUrl, 'images/custom-desktop-bg.webp');
+    assert.equal(reExtracted.hero.mobilePosterUrl, 'images/custom-mobile-bg.webp');
+    assert.equal(reExtracted.hero.videoUrl, '');
+
+    // 2. Second edit on already-synced HTML -> switch back to video mode with new URLs
+    const secondEditHtml = syncHomePageDom(imageModeHtml, {
+      slug: 'home',
+      title: 'Igloo Himalaya Treks',
+      sectionsJson: {
+        ...reExtracted,
+        hero: {
+          ...reExtracted.hero,
+          bgMode: 'video',
+          posterUrl: 'https://res.cloudinary.com/demo/image/upload/hero2.webp',
+          mobilePosterUrl: 'images/second-mobile-bg.webp',
+          videoUrl: 'https://res.cloudinary.com/demo/video/upload/hero2.mp4'
+        }
+      }
+    });
+
+    assert.equal(checkTagBalance(secondEditHtml).length, 0);
+    assert.ok(!secondEditHtml.includes('custom-desktop-bg.webp'));
+    assert.ok(!secondEditHtml.includes('custom-mobile-bg.webp'));
+    assert.ok(secondEditHtml.includes('https://res.cloudinary.com/demo/image/upload/hero2.webp'));
+    assert.ok(secondEditHtml.includes('images/second-mobile-bg.webp'));
+    assert.ok(secondEditHtml.includes('data-bg-mode="video"'));
+    assert.ok(secondEditHtml.includes('data-video-src="https://res.cloudinary.com/demo/video/upload/hero2.mp4"'));
+  });
 });

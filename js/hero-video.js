@@ -16,7 +16,13 @@
 
     if (!video1 || !video2) return;
 
+    const bgMode = (video1.getAttribute('data-bg-mode') || '').trim().toLowerCase();
     const customVideo = video1.getAttribute('data-video-src');
+    if (bgMode === 'image' || (customVideo !== null && customVideo.trim() === '')) {
+      video1.classList.remove('active');
+      video2.classList.remove('active');
+      return;
+    }
     const rawPlaylist = [
       (customVideo && customVideo.trim()) || 'video/hero-himalayas-scenic.mp4'
     ];

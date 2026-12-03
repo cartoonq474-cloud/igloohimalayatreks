@@ -2430,7 +2430,7 @@ textarea {
    ========================================================================== */
 
 .hero-container-light {
-  background: linear-gradient(180deg, rgba(14, 52, 88, 0.5) 0%, rgba(14, 52, 88, 0.75) 100%), url('images/hero-himalayas-mobile.webp') center/cover no-repeat;
+  background: linear-gradient(180deg, rgba(14, 52, 88, 0.5) 0%, rgba(14, 52, 88, 0.75) 100%), var(--hero-bg-mobile, url('images/hero-himalayas-mobile.webp')) center/cover no-repeat;
   color: var(--color-white);
   padding: 85px 0 110px 0;
   text-align: center;
@@ -2440,7 +2440,7 @@ textarea {
 
 @media (min-width: 768px) {
   .hero-container-light {
-    background-image: linear-gradient(180deg, rgba(14, 52, 88, 0.5) 0%, rgba(14, 52, 88, 0.75) 100%), url('images/hero-himalayas.webp');
+    background-image: linear-gradient(180deg, rgba(14, 52, 88, 0.5) 0%, rgba(14, 52, 88, 0.75) 100%), var(--hero-bg-desktop, url('images/hero-himalayas.webp'));
   }
 }
 
@@ -24814,7 +24814,7 @@ table.rte-table th {
 
 @media (max-width: 767px) {
   .hero-container-light {
-    background-image: linear-gradient(180deg, rgba(14, 52, 88, 0.5) 0%, rgba(14, 52, 88, 0.75) 100%), url('images/hero-himalayas-mobile.webp');
+    background-image: linear-gradient(180deg, rgba(14, 52, 88, 0.5) 0%, rgba(14, 52, 88, 0.75) 100%), var(--hero-bg-mobile, url('images/hero-himalayas-mobile.webp'));
   }
 
   .hero-bg-video {
