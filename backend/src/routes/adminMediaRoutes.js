@@ -86,7 +86,7 @@ const registerMediaSchema = z.object({
 
 const localUploadSchema = z.object({
   filename: z.string().trim().min(1).max(200),
-  dataBase64: z.string().min(4).max(15_000_000),
+  dataBase64: z.string().min(4).max(75_000_000),
   folder: z.string().trim().max(120).optional().default('images/uploads'),
   title: z.string().trim().max(200).optional().nullable(),
   altText: z.string().trim().max(255).optional().nullable(),
@@ -351,8 +351,8 @@ router.post(
 
     const base64Body = String(req.body.dataBase64).replace(/^data:[^;]+;base64,/i, '');
     const buffer = Buffer.from(base64Body, 'base64');
-    if (!buffer.length || buffer.length > 10 * 1024 * 1024) {
-      return next(new AppError(400, 'INVALID_FILE_SIZE', 'Uploaded file must be between 1 byte and 10 MB.'));
+    if (!buffer.length || buffer.length > 50 * 1024 * 1024) {
+      return next(new AppError(400, 'INVALID_FILE_SIZE', 'Uploaded file must be between 1 byte and 50 MB.'));
     }
 
     const safeSubfolder = sanitizeLocalSubfolder(req.body.folder, resourceType);
@@ -547,6 +547,20 @@ router.patch(
       return next(new AppError(404, 'MEDIA_NOT_FOUND', 'Media asset not found.'));
     }
 
+    const mediaUrlPatch = {};
+    if (req.body.secureUrl !== undefined) {
+      const trimmedUrl = String(req.body.secureUrl).trim();
+      const isRemoteOrData = /^https?:\/\//i.test(trimmedUrl) || trimmedUrl.startsWith('data:');
+      if (isRemoteOrData) {
+        mediaUrlPatch.secureUrl = trimmedUrl;
+        mediaUrlPatch.legacyLocalPath = null;
+      } else {
+        const cleanLocal = trimmedUrl.replace(/^(\.\.\/)+/, '').replace(/^\.\//, '').replace(/^\/+/, '');
+        mediaUrlPatch.secureUrl = cleanLocal ? `/${cleanLocal}` : trimmedUrl;
+        mediaUrlPatch.legacyLocalPath = cleanLocal && cleanLocal.length <= 255 ? cleanLocal : null;
+      }
+    }
+
     const updated = await prisma.mediaAsset.update({
       where: { id: req.params.id },
       data: {
@@ -555,7 +569,7 @@ router.patch(
         ...(req.body.altText !== undefined ? { altText: req.body.altText } : {}),
         ...(req.body.caption !== undefined ? { caption: req.body.caption } : {}),
         ...(req.body.tagsJson !== undefined ? { tagsJson: req.body.tagsJson } : {}),
-        ...(req.body.secureUrl !== undefined ? { secureUrl: req.body.secureUrl } : {}),
+        ...mediaUrlPatch,
         ...(req.body.cloudinaryPublicId !== undefined ? { cloudinaryPublicId: req.body.cloudinaryPublicId } : {}),
         ...(req.body.format !== undefined ? { format: req.body.format } : {}),
         ...(req.body.width !== undefined ? { width: req.body.width } : {}),

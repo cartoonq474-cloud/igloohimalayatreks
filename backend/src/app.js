@@ -96,8 +96,8 @@ function createApp() {
     })
   );
 
-  app.use(express.json({ limit: '15mb' }));
-  app.use(express.urlencoded({ extended: false, limit: '15mb' }));
+  app.use(express.json({ limit: '75mb' }));
+  app.use(express.urlencoded({ extended: false, limit: '75mb' }));
 
   // PostgreSQL-backed session store (scoped strictly to /api/v1/admin routes)
   const PgStore = connectPgSimple(session);

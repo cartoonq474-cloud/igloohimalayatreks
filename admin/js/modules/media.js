@@ -922,7 +922,7 @@ export async function renderMediaModule(container, { hasPerm }) {
                                   <span class="media-ext-badge">${escapeHtml(extLabel)}</span>
                                 </div>
                                 ${asset.resourceType === 'VIDEO'
-                                  ? `<video src="${escapeHtml(srcUrl)}#t=0.5" preload="metadata" muted playsinline></video>
+                                  ? `<div style="width:100%;height:100%;background:linear-gradient(135deg,#0F172A 0%,#1E293B 100%);"></div>
                                      <div class="media-video-play-overlay"><span class="media-video-play-circle"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><polygon points="6 3 20 12 6 21 6 3"/></svg></span></div>`
                                   : `<img class="media-asset-img" src="${escapeHtml(srcUrl)}" alt="${escapeHtml(asset.altText || asset.title || '')}" loading="lazy">`}
                               </div>

@@ -587,22 +587,35 @@ function renderCanonicalPackageHtml(pkg, siteSetting) {
   const waPrefill = encodeURIComponent(`Hello Igloo Himalaya Treks, I would like to inquire about ${fullDisplayTitle} starting from USD ${priceNum}.`);
 
   const galleries = Array.isArray(pkg.galleries) ? pkg.galleries : [];
+  const heroSlotNames = new Set(['HERO_MAIN', 'HERO_TILE_1', 'HERO_TILE_2', 'HERO_TILE_3', 'HERO_TILE_4']);
+  const hasNamedHeroSlots = galleries.some((g) => heroSlotNames.has(g.slot));
   const findGal = (slot, fallbackIdx) => (
     galleries.find((g) => g.slot === slot)
-    || (galleries[fallbackIdx] && galleries[fallbackIdx].slot !== 'GALLERY' ? galleries[fallbackIdx] : null)
+    || (!hasNamedHeroSlots && galleries[fallbackIdx] && galleries[fallbackIdx].slot !== 'GALLERY' ? galleries[fallbackIdx] : null)
   );
+  const isGalVideo = (gal) => {
+    if (!gal || !gal.media) return false;
+    if (gal.media.resourceType === 'VIDEO') return true;
+    const raw = gal.media.legacyLocalPath || gal.media.secureUrl || '';
+    return /\.(mp4|webm|mov)(\?|#|$)/i.test(raw);
+  };
   const resolveGalImg = (gal) => {
     const raw = gal && gal.media ? (gal.media.legacyLocalPath || gal.media.secureUrl) : '';
     return raw ? toRelMedia(raw, prefix) : `${prefix}images/hero-himalayas.webp`;
   };
   const mainGal = findGal('HERO_MAIN', 0);
   const heroImgs = [
-    { src: resolveGalImg(mainGal), alt: (mainGal && (mainGal.caption || mainGal.media?.altText)) || `${pkg.title} Panoramic View` },
+    {
+      src: resolveGalImg(mainGal),
+      alt: (mainGal && (mainGal.caption || mainGal.media?.altText)) || `${pkg.title} Panoramic View`,
+      isVideo: isGalVideo(mainGal)
+    },
     ...(['HERO_TILE_1', 'HERO_TILE_2', 'HERO_TILE_3', 'HERO_TILE_4'].map((slot, i) => {
       const g = findGal(slot, i + 1);
       return {
         src: resolveGalImg(g),
-        alt: (g && (g.caption || g.media?.altText)) || `${pkg.title} Trail Highlight ${i + 1}`
+        alt: (g && (g.caption || g.media?.altText)) || `${pkg.title} Trail Highlight ${i + 1}`,
+        isVideo: isGalVideo(g)
       };
     }))
   ];
@@ -613,7 +626,6 @@ function renderCanonicalPackageHtml(pkg, siteSetting) {
       return g && g.media ? (g.media.legacyLocalPath || g.media.secureUrl) : '';
     })
   ].filter(Boolean));
-  const heroSlotNames = new Set(['HERO_MAIN', 'HERO_TILE_1', 'HERO_TILE_2', 'HERO_TILE_3', 'HERO_TILE_4']);
   const extraGalleryImgs = galleries
     .filter((g) => g && g.media && (g.slot === 'GALLERY' || !heroSlotNames.has(g.slot)))
     .filter((g) => {
@@ -622,10 +634,12 @@ function renderCanonicalPackageHtml(pkg, siteSetting) {
     })
     .map((g, idx) => ({
       src: resolveGalImg(g),
-      alt: (g.caption || g.media?.altText) || `${pkg.title} Gallery Photo ${idx + 1}`
+      alt: (g.caption || g.media?.altText) || `${pkg.title} Gallery Media ${idx + 1}`,
+      isVideo: isGalVideo(g)
     }));
 
-  const mainRawImg = mainGal && mainGal.media ? (mainGal.media.legacyLocalPath || mainGal.media.secureUrl) : 'images/hero-himalayas.webp';
+  const ogGal = (mainGal && !isGalVideo(mainGal)) ? mainGal : galleries.find((g) => g && g.media && !isGalVideo(g));
+  const mainRawImg = ogGal && ogGal.media ? (ogGal.media.legacyLocalPath || ogGal.media.secureUrl) : 'images/hero-himalayas.webp';
   const ogImage = mainRawImg.startsWith('http')
     ? mainRawImg
     : `https://www.igloohimalayatreks.com/${mainRawImg.replace(/^\/+/, '')}`;
@@ -1022,9 +1036,11 @@ function renderCanonicalPackageHtml(pkg, siteSetting) {
 
       <!-- Multi-Image Hero Bento Gallery -->
       <div class="container" style="margin-bottom: 24px;">
-        <div class="trek-gallery-collage">
+        <div class="trek-gallery-collage"${extraGalleryImgs.length > 0 || tagsMeta.galleryManaged ? ' data-cms-gallery="managed"' : ''}>
           <div class="trek-gallery-main">
-            <img src="${escapeHtml(heroImgs[0].src)}" alt="${escapeHtml(heroImgs[0].alt)}" loading="eager" fetchpriority="high">
+            ${heroImgs[0].isVideo
+              ? `<video src="${escapeHtml(heroImgs[0].src)}" data-title="${escapeHtml(heroImgs[0].alt)}" autoplay muted loop playsinline preload="metadata" style="width:100%;height:100%;object-fit:cover;display:block;"></video>`
+              : `<img src="${escapeHtml(heroImgs[0].src)}" alt="${escapeHtml(heroImgs[0].alt)}" loading="eager" fetchpriority="high">`}
             <div class="trek-gallery-badge">
               <div class="trek-gallery-badge-icon" style="background: #00af87; display: flex; align-items: center; justify-content: center;">
                 <svg width="20" height="20" viewBox="0 0 24 24" fill="white" stroke="none"><path d="M12 17.27L18.18 21l-1.64-7.03L22 9.24l-7.19-.61L12 2 9.19 8.63 2 9.24l5.46 4.73L5.82 21z"/></svg>
@@ -1040,13 +1056,19 @@ function renderCanonicalPackageHtml(pkg, siteSetting) {
           </div>
           ${heroImgs.slice(1, 5).map((img, i) => `
             <div class="trek-gallery-sub ${i === 1 ? 'trek-gallery-sub-top-right' : (i === 3 ? 'trek-gallery-sub-bottom-right' : '')}">
-              <img src="${escapeHtml(img.src)}" alt="${escapeHtml(img.alt)}" loading="lazy">
+              ${img.isVideo
+                ? `<video src="${escapeHtml(img.src)}" data-title="${escapeHtml(img.alt)}" autoplay muted loop playsinline preload="metadata" style="width:100%;height:100%;object-fit:cover;display:block;"></video>`
+                : `<img src="${escapeHtml(img.src)}" alt="${escapeHtml(img.alt)}" loading="lazy">`}
               ${i === 1 ? `<button class="trek-gallery-see-all-btn" type="button" aria-label="See all photos"><span>See all photos</span></button>` : ''}
             </div>
           `).join('')}
           ${extraGalleryImgs.length > 0 ? `
             <div class="trek-gallery-extra-sources" hidden style="display: none;" aria-hidden="true">
-              ${extraGalleryImgs.map((img) => `<img src="${escapeHtml(img.src)}" alt="${escapeHtml(img.alt)}" loading="lazy">`).join('')}
+              ${extraGalleryImgs.map((img) => (
+                img.isVideo
+                  ? `<video src="${escapeHtml(img.src)}" data-title="${escapeHtml(img.alt)}" preload="metadata" muted playsinline></video>`
+                  : `<img src="${escapeHtml(img.src)}" alt="${escapeHtml(img.alt)}" loading="lazy">`
+              )).join('')}
             </div>
           ` : ''}
         </div>

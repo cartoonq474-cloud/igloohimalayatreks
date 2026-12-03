@@ -1499,13 +1499,13 @@ function setupTrekPhotoGallery() {
   // Determine relative image & video prefix based on existing collage images
   let imgPrefix = '../../images/';
   let rootPrefix = '../../';
-  const firstCollageImg = collage ? collage.querySelector('img') : null;
+  const firstCollageImg = collage ? collage.querySelector('img, video') : null;
   if (firstCollageImg && firstCollageImg.getAttribute('src')) {
     const src = firstCollageImg.getAttribute('src');
-    if (src.startsWith('/images/')) { imgPrefix = '/images/'; rootPrefix = '/'; }
-    else if (src.startsWith('../images/')) { imgPrefix = '../images/'; rootPrefix = '../'; }
-    else if (src.startsWith('../../images/')) { imgPrefix = '../../images/'; rootPrefix = '../../'; }
-    else if (src.startsWith('images/')) { imgPrefix = 'images/'; rootPrefix = ''; }
+    if (src.startsWith('/images/') || src.startsWith('/video/')) { imgPrefix = '/images/'; rootPrefix = '/'; }
+    else if (src.startsWith('../images/') || src.startsWith('../video/')) { imgPrefix = '../images/'; rootPrefix = '../'; }
+    else if (src.startsWith('../../images/') || src.startsWith('../../video/')) { imgPrefix = '../../images/'; rootPrefix = '../../'; }
+    else if (src.startsWith('images/') || src.startsWith('video/')) { imgPrefix = 'images/'; rootPrefix = ''; }
   }
 
   function formatTitle(filename) {
@@ -1568,86 +1568,138 @@ function setupTrekPhotoGallery() {
 
       let activePhotos = [];
       const existingFileNames = new Set();
+      const existingSrcKeys = new Set();
+      const normalizeSrcKey = (raw) => String(raw || '').split('?')[0].replace(/^(\.\.\/)+/, '').replace(/^\.\//, '').replace(/^\/+/, '').toLowerCase();
+      const isSkipDomImg = (fileName) => (
+        !fileName || fileName.endsWith('.svg') || fileName.includes('icon') ||
+        fileName.includes('avatar') || fileName.includes('logo') ||
+        fileName.includes('payment') || fileName.includes('badge')
+      );
+
+      const isVideoSrc = (raw) => /\.(mp4|webm|mov)(\?|#|$)/i.test(String(raw || '').trim());
+      const buildDomMediaItem = (el) => {
+        const src = el.getAttribute('src');
+        if (!src) return null;
+        const cleanFileName = src.split('/').pop().split('?')[0].split('#')[0];
+        const isVideo = el.tagName === 'VIDEO' || isVideoSrc(src);
+        if (!isVideo && isSkipDomImg(cleanFileName)) return null;
+        const alt = (el.getAttribute('data-title') || el.getAttribute('alt') || '').trim();
+        const title = alt && alt.length > 3 ? alt : formatTitle(cleanFileName);
+        const resolvedSrc = src.startsWith('http') || src.startsWith('/') || src.includes('images/') || src.includes('video/')
+          ? src
+          : ((isVideo ? rootPrefix + 'video/' : imgPrefix) + cleanFileName);
+        if (isVideo) {
+          return {
+            src: resolvedSrc,
+            poster: el.getAttribute('poster') || '',
+            type: 'video',
+            title: title,
+            category: 'Videos',
+            cleanFileName,
+            srcKey: normalizeSrcKey(src)
+          };
+        }
+        return {
+          src: resolvedSrc,
+          type: 'image',
+          title: title,
+          category: detectCategory(title + ' ' + cleanFileName),
+          cleanFileName,
+          srcKey: normalizeSrcKey(src)
+        };
+      };
+
+      // 1. Collect Hero Bento Collage tiles first so indices 0..4 match tile click handlers
+      const heroPhotos = [];
+      const heroDomMedia = document.querySelectorAll('.trek-gallery-collage .trek-gallery-main img, .trek-gallery-collage .trek-gallery-main video, .trek-gallery-collage .trek-gallery-sub img, .trek-gallery-collage .trek-gallery-sub video');
+      heroDomMedia.forEach((el) => {
+        const item = buildDomMediaItem(el);
+        if (!item) return;
+        existingFileNames.add(item.cleanFileName);
+        existingSrcKeys.add(item.srcKey);
+        heroPhotos.push(item);
+      });
+
+      // 2. Collect CMS Additional Gallery Photos & Videos (.trek-gallery-extra-sources) and fallback DOM images
+      const extraDomMedia = document.querySelectorAll('.trek-gallery-collage .trek-gallery-extra-sources img, .trek-gallery-collage .trek-gallery-extra-sources video');
+      const extraScopeMedia = (registryItems && registryItems.length > 0) || extraDomMedia.length > 0
+        ? extraDomMedia
+        : document.querySelectorAll('.trek-gallery-collage .trek-gallery-extra-sources img, .trek-gallery-collage .trek-gallery-extra-sources video, #section-itinerary img, #section-overview img, #section-highlights img, #section-details img');
+
+      const extraPagePhotos = [];
+      extraScopeMedia.forEach((el) => {
+        const item = buildDomMediaItem(el);
+        if (!item) return;
+        if (existingSrcKeys.has(item.srcKey) || existingFileNames.has(item.cleanFileName)) return;
+        existingFileNames.add(item.cleanFileName);
+        existingSrcKeys.add(item.srcKey);
+        extraPagePhotos.push(item);
+      });
+
+      // 3. Append any remaining curated items from data/galleries/<key>.json without duplicating CMS media
+      // When CMS has explicitly managed the gallery (data-cms-gallery="managed" or .trek-gallery-extra-sources),
+      // skip legacy static JSON items so admin additions/deletions/replacements take 100% effect.
+      const isCmsManagedGallery = Boolean(
+        collage && (
+          collage.getAttribute('data-cms-gallery') === 'managed' ||
+          collage.querySelector('.trek-gallery-extra-sources')
+        )
+      );
       const registryPhotos = [];
-
-      if (Array.isArray(registryItems) && registryItems.length > 0) {
+      if (!isCmsManagedGallery && Array.isArray(registryItems) && registryItems.length > 0) {
         registryItems.forEach(item => {
-      const fileName = item.file.split('/').pop();
-      if (!existingFileNames.has(fileName)) {
-        existingFileNames.add(fileName);
-        const isVideo = item.type === 'video' || item.file.endsWith('.mp4');
-        const mediaSrc = (item.file.startsWith('video/') || item.file.startsWith('images/'))
-          ? rootPrefix + item.file
-          : imgPrefix + item.file;
+          const isVideo = item.type === 'video' || /\.(mp4|webm|mov)(\?|#|$)/i.test(item.file);
+          const fileName = item.file.split('/').pop().split('?')[0];
+          const itemKey = normalizeSrcKey(item.file);
+          if (existingSrcKeys.has(itemKey) || existingFileNames.has(fileName)) return;
+          existingFileNames.add(fileName);
+          existingSrcKeys.add(itemKey);
+          const mediaSrc = (item.file.startsWith('video/') || item.file.startsWith('images/'))
+            ? rootPrefix + item.file
+            : imgPrefix + item.file;
 
-        let poster = item.poster;
-        if (poster && !poster.startsWith('http') && !poster.startsWith('/') && !poster.startsWith(rootPrefix)) {
-          poster = rootPrefix + poster;
-        }
-        if (isVideo && !poster) {
-          const lowerFile = mediaSrc.toLowerCase();
-          if (lowerFile.includes('everest') || lowerFile.includes('ebc')) {
-            poster = imgPrefix + 'Everest Base Camp Trek.jpg';
-          } else if (lowerFile.includes('manaslu')) {
-            poster = imgPrefix + 'manaslu-circuit-trek.webp';
-          } else if (lowerFile.includes('mardi')) {
-            poster = imgPrefix + 'mardi-himal-trek.webp';
-          } else if (lowerFile.includes('circuit') || lowerFile.includes('annapurna-circuit')) {
-            poster = imgPrefix + 'annapurna-circuit-trek.webp';
-          } else if (lowerFile.includes('ghorepani') || lowerFile.includes('poon')) {
-            poster = imgPrefix + 'abc-poon-hill-golden-sunrise-panorama.webp';
-          } else if (lowerFile.includes('langtang')) {
-            poster = imgPrefix + 'langtang-valley-trek.webp';
-          } else if (lowerFile.includes('mustang')) {
-            poster = imgPrefix + 'upper-mustang-trek.webp';
-          } else if (lowerFile.includes('island-peak')) {
-            poster = imgPrefix + 'island-peak-climbing.webp';
-          } else if (lowerFile.includes('kanchenjunga')) {
-            poster = imgPrefix + 'kanchenjunga-circuit-trek.webp';
-          } else {
-            poster = imgPrefix + 'abc-poon-hill-golden-sunrise-panorama.webp';
+          let poster = item.poster;
+          if (poster && !poster.startsWith('http') && !poster.startsWith('/') && !poster.startsWith(rootPrefix)) {
+            poster = rootPrefix + poster;
           }
-        }
+          if (isVideo && !poster) {
+            const lowerFile = mediaSrc.toLowerCase();
+            if (lowerFile.includes('everest') || lowerFile.includes('ebc')) {
+              poster = imgPrefix + 'Everest Base Camp Trek.jpg';
+            } else if (lowerFile.includes('manaslu')) {
+              poster = imgPrefix + 'manaslu-circuit-trek.webp';
+            } else if (lowerFile.includes('mardi')) {
+              poster = imgPrefix + 'mardi-himal-trek.webp';
+            } else if (lowerFile.includes('circuit') || lowerFile.includes('annapurna-circuit')) {
+              poster = imgPrefix + 'annapurna-circuit-trek.webp';
+            } else if (lowerFile.includes('ghorepani') || lowerFile.includes('poon')) {
+              poster = imgPrefix + 'abc-poon-hill-golden-sunrise-panorama.webp';
+            } else if (lowerFile.includes('langtang')) {
+              poster = imgPrefix + 'langtang-valley-trek.webp';
+            } else if (lowerFile.includes('mustang')) {
+              poster = imgPrefix + 'upper-mustang-trek.webp';
+            } else if (lowerFile.includes('island-peak')) {
+              poster = imgPrefix + 'island-peak-climbing.webp';
+            } else if (lowerFile.includes('kanchenjunga')) {
+              poster = imgPrefix + 'kanchenjunga-circuit-trek.webp';
+            } else {
+              poster = imgPrefix + 'abc-poon-hill-golden-sunrise-panorama.webp';
+            }
+          }
 
-        registryPhotos.push({
-          src: mediaSrc,
-          poster: poster,
-          type: isVideo ? 'video' : 'image',
-          title: item.title,
-          category: isVideo ? 'Videos' : (item.category || detectCategory(item.title + ' ' + item.file))
+          registryPhotos.push({
+            src: mediaSrc,
+            poster: poster,
+            type: isVideo ? 'video' : 'image',
+            title: item.title,
+            category: isVideo ? 'Videos' : (item.category || detectCategory(item.title + ' ' + item.file))
+          });
         });
       }
 
-        });
-      }
-
-      // 2. Next collect any additional authentic photos present on the page DOM
-      const pageDomImgs = (registryItems && registryItems.length > 0)
-        ? document.querySelectorAll('.trek-gallery-collage img')
-        : document.querySelectorAll('.trek-gallery-collage img, #section-itinerary img, #section-overview img, #section-highlights img, #section-details img');
-  const pagePhotos = [];
-  pageDomImgs.forEach((img, idx) => {
-    const src = img.getAttribute('src');
-    if (!src) return;
-    const fileName = src.split('/').pop();
-    if (!fileName || fileName.endsWith('.svg') || fileName.includes('icon') || fileName.includes('avatar') || fileName.includes('logo') || fileName.includes('payment') || fileName.includes('badge')) return;
-    if (existingFileNames.has(fileName)) return;
-
-    existingFileNames.add(fileName);
-    const alt = (img.getAttribute('alt') || '').trim();
-    const title = alt && alt.length > 5 ? alt : formatTitle(fileName);
-    pagePhotos.push({
-      src: src.startsWith('http') || src.startsWith('/') || src.includes('images/') ? src : (imgPrefix + fileName),
-      type: 'image',
-      title: title,
-      category: detectCategory(title + ' ' + fileName)
-    });
-  });
-
-  // Combine videos (top priority) + curated expedition photos + any additional page photos
-  const videoItems = registryPhotos.filter(p => p.type === 'video');
-  const imageItems = [...registryPhotos.filter(p => p.type !== 'video'), ...pagePhotos];
-  activePhotos = [...videoItems, ...imageItems];
+      const videoItems = registryPhotos.filter(p => p.type === 'video');
+      const registryImageItems = registryPhotos.filter(p => p.type !== 'video');
+      activePhotos = [...heroPhotos, ...extraPagePhotos, ...videoItems, ...registryImageItems];
 
   if (activePhotos.length === 0) return null;
 
@@ -1768,11 +1820,13 @@ function setupTrekPhotoGallery() {
     photosGrid.innerHTML = filtered.map(photo => {
       const originalIndex = activePhotos.indexOf(photo);
       if (photo.type === 'video') {
-        const posterSrc = photo.poster || (imgPrefix + 'abc-poon-hill-golden-sunrise-panorama.webp');
+        const thumbHtml = photo.poster
+          ? `<img src="${photo.poster}" alt="${photo.title}" loading="lazy" class="tg-card-video-poster" />`
+          : `<video src="${resolveTrekMediaUrl(photo.src)}" muted playsinline preload="none" class="tg-card-video-poster" style="background:linear-gradient(135deg,#0F172A,#1E293B);"></video>`;
         return `
           <div class="tg-card tg-card-video" data-index="${originalIndex}">
             <div class="tg-card-inner">
-              <img src="${posterSrc}" alt="${photo.title}" loading="lazy" class="tg-card-video-poster" />
+              ${thumbHtml}
               <div class="tg-card-play-icon">
                 <svg width="22" height="22" viewBox="0 0 24 24" fill="#ffffff" stroke="none"><polygon points="6 3 20 12 6 21 6 3"/></svg>
               </div>
@@ -1811,10 +1865,12 @@ function setupTrekPhotoGallery() {
   function renderThumbStrip() {
     thumbStrip.innerHTML = activePhotos.map((photo, idx) => {
       if (photo.type === 'video') {
-        const posterSrc = photo.poster || (imgPrefix + 'abc-poon-hill-golden-sunrise-panorama.webp');
+        const thumbHtml = photo.poster
+          ? `<img src="${photo.poster}" alt="${photo.title}" loading="lazy" style="width:100%; height:100%; object-fit:cover; display:block;" />`
+          : `<video src="${resolveTrekMediaUrl(photo.src)}" muted playsinline preload="none" style="width:100%; height:100%; object-fit:cover; display:block; background:linear-gradient(135deg,#0F172A,#1E293B);"></video>`;
         return `
           <button type="button" class="tg-thumb-btn tg-thumb-item ${idx === currentIndex ? 'active' : ''}" data-index="${idx}" aria-label="Video ${idx + 1}" style="position:relative;">
-            <img src="${posterSrc}" alt="${photo.title}" loading="lazy" style="width:100%; height:100%; object-fit:cover; display:block;" />
+            ${thumbHtml}
             <span class="tg-thumb-video-badge"><svg width="10" height="10" viewBox="0 0 24 24" fill="#ffffff"><polygon points="6 3 20 12 6 21 6 3"/></svg></span>
           </button>
         `;

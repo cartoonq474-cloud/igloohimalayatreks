@@ -208,6 +208,70 @@ describe('Phase 4 Publishing Engine & AGENTS.md Quality Validator', () => {
     const { extractOverview } = require('../src/services/packageDomMapper');
     const jeepOv = extractOverview(cheerio.load(fs.readFileSync(path.join(ROOT_DIR, 'tour', 'upper-mustang-jeep-tour', 'index.html'), 'utf8')));
     assert.ok(jeepOv.overviewHtml && jeepOv.overviewHtml.includes('Upper Mustang Jeep Tour'), 'Expected Upper Mustang Jeep Tour overviewHtml to be extracted');
+
+    // Verify Hero Bento slot mapping + Additional Gallery (.trek-gallery-extra-sources) sync in syncExistingPackageDom
+    const syncedGalleryEbc = syncExistingPackageDom(rawEbc, {
+      slug: 'everest-base-camp-trek',
+      trekKey: 'ebc',
+      type: 'TREK',
+      title: 'Everest Base Camp Trek',
+      durationDays: 14,
+      startingPriceUsd: 1499,
+      galleries: [
+        { slot: 'HERO_MAIN', caption: 'Custom Main Caption', media: { legacyLocalPath: 'images/custom-main.webp', altText: 'Old Main Alt' } },
+        { slot: 'HERO_TILE_2', caption: 'Custom Tile 2', media: { secureUrl: 'https://res.cloudinary.com/demo/image/upload/tile2.webp', altText: 'Tile 2 Alt' } },
+        { slot: 'GALLERY', caption: 'Extra Glacier Photo', media: { legacyLocalPath: 'images/extra-glacier.webp', altText: 'Glacier Alt' } }
+      ]
+    });
+    const $gal = cheerio.load(syncedGalleryEbc);
+    assert.equal($gal('.trek-gallery-main img').first().attr('src'), '../../images/custom-main.webp');
+    assert.equal($gal('.trek-gallery-main img').first().attr('alt'), 'Custom Main Caption');
+    assert.equal($gal('.trek-gallery-sub img').eq(1).attr('src'), 'https://res.cloudinary.com/demo/image/upload/tile2.webp');
+    assert.notEqual($gal('.trek-gallery-sub img').eq(0).attr('src'), 'https://res.cloudinary.com/demo/image/upload/tile2.webp');
+    assert.equal($gal('.trek-gallery-extra-sources img').length, 1);
+    assert.equal($gal('.trek-gallery-extra-sources img').first().attr('src'), '../../images/extra-glacier.webp');
+    assert.equal(checkTagBalance(syncedGalleryEbc).length, 0);
+
+    // Verify removing extra gallery photos removes .trek-gallery-extra-sources cleanly
+    const syncedClearedExtra = syncExistingPackageDom(syncedGalleryEbc, {
+      slug: 'everest-base-camp-trek',
+      trekKey: 'ebc',
+      type: 'TREK',
+      title: 'Everest Base Camp Trek',
+      durationDays: 14,
+      startingPriceUsd: 1499,
+      tagsJson: { galleryManaged: true },
+      galleries: [
+        { slot: 'HERO_MAIN', caption: 'Custom Main Caption', media: { legacyLocalPath: 'images/custom-main.webp' } }
+      ]
+    });
+    const $cleared = cheerio.load(syncedClearedExtra);
+    assert.equal($cleared('.trek-gallery-extra-sources').length, 0);
+    assert.equal($cleared('.trek-gallery-collage').attr('data-cms-gallery'), 'managed');
+
+    // Verify Hero & Additional Gallery video items render cleanly as <video> elements
+    const syncedVideoEbc = syncExistingPackageDom(rawEbc, {
+      slug: 'everest-base-camp-trek',
+      trekKey: 'ebc',
+      type: 'TREK',
+      title: 'Everest Base Camp Trek',
+      durationDays: 14,
+      startingPriceUsd: 1499,
+      tagsJson: { galleryManaged: true },
+      galleries: [
+        { slot: 'HERO_MAIN', caption: 'Main Summit Clip', media: { resourceType: 'VIDEO', legacyLocalPath: 'video/hero-himalayas-scenic.mp4' } },
+        { slot: 'HERO_TILE_1', caption: 'Tile 1 Image', media: { resourceType: 'IMAGE', legacyLocalPath: 'images/custom-tile1.webp' } },
+        { slot: 'GALLERY', caption: 'Extra Trail Video', media: { resourceType: 'VIDEO', secureUrl: 'https://res.cloudinary.com/demo/video/upload/trail.mp4' } }
+      ]
+    });
+    const $vid = cheerio.load(syncedVideoEbc);
+    assert.equal($vid('.trek-gallery-main video').length, 1);
+    assert.equal($vid('.trek-gallery-main video').attr('src'), '../../video/hero-himalayas-scenic.mp4');
+    assert.equal($vid('.trek-gallery-sub').eq(0).find('img').attr('src'), '../../images/custom-tile1.webp');
+    assert.equal($vid('.trek-gallery-extra-sources video').length, 1);
+    assert.equal($vid('.trek-gallery-extra-sources video').attr('src'), 'https://res.cloudinary.com/demo/video/upload/trail.mp4');
+    assert.equal($vid('meta[property="og:image"]').attr('content'), 'https://www.igloohimalayatreks.com/images/custom-tile1.webp');
+    assert.equal(checkTagBalance(syncedVideoEbc).length, 0);
     const manasluOv = extractOverview(cheerio.load(fs.readFileSync(path.join(ROOT_DIR, 'trek', 'manaslu-circuit-trek', 'index.html'), 'utf8')));
     assert.ok(manasluOv.overviewHtml && manasluOv.overviewHtml.includes('Budhi Gandaki'), 'Expected Manaslu overviewHtml to be extracted');
   });

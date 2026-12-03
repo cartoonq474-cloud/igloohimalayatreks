@@ -82,9 +82,18 @@ export function mountMediaPicker(hostEl, options = {}) {
     onClose = null
   } = options;
 
+  const isAllTypes = resourceType === 'ALL';
+  const acceptAttr = isAllTypes
+    ? 'image/*,video/mp4,video/webm,video/quicktime,video/*'
+    : (resourceType === 'VIDEO' ? 'video/mp4,video/webm,video/quicktime,video/*' : 'image/*');
+  const uploadBtnLabel = isAllTypes
+    ? (multiple ? '+ Upload Photos / Videos' : '+ Upload Photo / Video')
+    : (resourceType === 'VIDEO' ? (multiple ? '+ Upload Videos' : '+ Upload Video') : (multiple ? '+ Upload Photos' : '+ Upload Photo'));
+
   const state = {
     q: '',
     folder: defaultFolder,
+    typeFilter: isAllTypes ? '' : resourceType,
     sort: 'newest',
     page: 1,
     total: 0,
@@ -107,12 +116,15 @@ export function mountMediaPicker(hostEl, options = {}) {
 
   const formatItem = (asset, fallbackAlt = '') => {
     const url = asset.legacyLocalPath || asset.secureUrl || '';
-    const titleText = asset.title || url.split('/').pop() || 'Image';
+    const isVideo = asset.resourceType === 'VIDEO' || /\.(mp4|webm|mov)(\?|$)/i.test(url);
+    const titleText = asset.title || url.split('/').pop() || (isVideo ? 'Video' : 'Image');
     return {
       id: asset.id,
       url,
       preview: resolveMediaUrl(url),
       alt: asset.altText || fallbackAlt || titleText,
+      resourceType: isVideo ? 'VIDEO' : 'IMAGE',
+      isVideo,
       asset
     };
   };
@@ -127,17 +139,17 @@ export function mountMediaPicker(hostEl, options = {}) {
           <span class="mp-count-badge" data-mp-count>...</span>
         </div>
         <div class="mp-head-actions">
-          <button type="button" class="btn btn-primary btn-sm" data-mp-toggle-upload>${multiple ? '+ Upload Photos' : '+ Upload Photo'}</button>
+          <button type="button" class="btn btn-primary btn-sm" data-mp-toggle-upload>${escapeHtml(uploadBtnLabel)}</button>
           <button type="button" class="btn btn-outline btn-sm" data-mp-close>Close</button>
         </div>
       </div>
 
       <div class="mp-upload-drawer hidden" data-mp-upload-drawer>
         <div class="mp-upload-row">
-          <input type="file" accept="image/*" ${multiple ? 'multiple' : ''} data-mp-up-file style="flex:1; min-width:180px;">
-          <input type="text" data-mp-up-folder list="mp-folder-datalist" value="images/uploads" placeholder="Folder (e.g. images/uploads)" style="width:175px;">
+          <input type="file" accept="${acceptAttr}" ${multiple ? 'multiple' : ''} data-mp-up-file style="flex:1; min-width:180px;">
+          <input type="text" data-mp-up-folder list="mp-folder-datalist" value="${resourceType === 'VIDEO' ? 'video/uploads' : 'images/uploads'}" placeholder="Folder (e.g. images/uploads or video/uploads)" style="width:185px;">
           <datalist id="mp-folder-datalist"></datalist>
-          <input type="text" data-mp-up-alt placeholder="${multiple ? 'Shared alt prefix (optional)' : 'Alt text (optional)'}" style="width:190px;">
+          <input type="text" data-mp-up-alt placeholder="${multiple ? 'Shared title / alt prefix (optional)' : 'Title / alt text (optional)'}" style="width:190px;">
           <button type="button" class="btn btn-primary btn-sm" data-mp-up-submit>${multiple ? 'Upload All &amp; Add' : 'Upload &amp; Select'}</button>
         </div>
         <div class="alert alert-error hidden" data-mp-up-err style="margin-top:8px; margin-bottom:0;"></div>
@@ -148,10 +160,17 @@ export function mountMediaPicker(hostEl, options = {}) {
           <input type="search" data-mp-search placeholder="Search filename, alt text, or folder..." value="">
           <button type="button" class="btn btn-outline btn-sm" data-mp-search-btn>Search</button>
         </div>
+        ${isAllTypes ? `
+          <select data-mp-type aria-label="Filter by media type">
+            <option value="">All Media</option>
+            <option value="IMAGE">Images</option>
+            <option value="VIDEO">Videos</option>
+          </select>
+        ` : ''}
         <select data-mp-folder aria-label="Filter by folder">
           <option value="">All Folders</option>
         </select>
-        <select data-mp-sort aria-label="Sort images">
+        <select data-mp-sort aria-label="Sort media">
           <option value="newest">Newest First</option>
           <option value="name_asc">Name A–Z</option>
           <option value="largest">Largest File</option>
@@ -164,7 +183,7 @@ export function mountMediaPicker(hostEl, options = {}) {
         <div class="mp-multi-bar">
           <div class="mp-multi-left">
             <span class="mp-selected-pill" data-mp-sel-count>0 selected</span>
-            <span class="metric-sub">Click photos in the order you want them added${maxSelect > 0 ? ` (max ${maxSelect})` : ''}.</span>
+            <span class="metric-sub">Click items in the order you want them added${maxSelect > 0 ? ` (max ${maxSelect})` : ''}.</span>
           </div>
           <div class="mp-multi-actions">
             <button type="button" class="btn btn-outline btn-sm" data-mp-select-page>Select Page</button>
@@ -175,7 +194,7 @@ export function mountMediaPicker(hostEl, options = {}) {
       ` : ''}
 
       <div class="mp-grid" data-mp-grid>
-        <div class="mp-loading">Loading images from Media Library...</div>
+        <div class="mp-loading">Loading media from Media Library...</div>
       </div>
 
       <div class="mp-footer">
@@ -192,6 +211,7 @@ export function mountMediaPicker(hostEl, options = {}) {
   const gridEl = hostEl.querySelector('[data-mp-grid]');
   const countBadge = hostEl.querySelector('[data-mp-count]');
   const searchInp = hostEl.querySelector('[data-mp-search]');
+  const typeSel = hostEl.querySelector('[data-mp-type]');
   const folderSel = hostEl.querySelector('[data-mp-folder]');
   const sortSel = hostEl.querySelector('[data-mp-sort]');
   const resetBtn = hostEl.querySelector('[data-mp-reset]');
@@ -217,7 +237,7 @@ export function mountMediaPicker(hostEl, options = {}) {
   uploadToggleBtn.addEventListener('click', () => {
     state.uploadOpen = !state.uploadOpen;
     uploadDrawer.classList.toggle('hidden', !state.uploadOpen);
-    uploadToggleBtn.textContent = state.uploadOpen ? 'Hide Upload' : (multiple ? '+ Upload Photos' : '+ Upload Photo');
+    uploadToggleBtn.textContent = state.uploadOpen ? 'Hide Upload' : uploadBtnLabel;
   });
 
   function syncMultiUi() {
@@ -289,7 +309,7 @@ export function mountMediaPicker(hostEl, options = {}) {
   }
 
   function syncResetVisibility() {
-    const active = Boolean(state.q || state.folder || state.sort !== 'newest');
+    const active = Boolean(state.q || state.folder || state.sort !== 'newest' || (isAllTypes && state.typeFilter));
     resetBtn.classList.toggle('hidden', !active);
   }
 
@@ -300,9 +320,9 @@ export function mountMediaPicker(hostEl, options = {}) {
       state.folders = Array.isArray(status.folders) ? status.folders : [];
       folderSel.innerHTML = `<option value="">All Folders (${state.folders.reduce((s, f) => s + Number(f.count || 0), 0).toLocaleString()})</option>` +
         state.folders.map((f) => `<option value="${escapeHtml(f.folder)}" ${state.folder === f.folder ? 'selected' : ''}>${escapeHtml(f.folder)} (${f.count})</option>`).join('');
-      const dlSet = new Set(['images/uploads', 'packages', 'images/maps', ...state.folders.map((f) => f.folder)]);
+      const dlSet = new Set(['images/uploads', 'video/uploads', 'packages', 'images/maps', ...state.folders.map((f) => f.folder)]);
       folderDatalist.innerHTML = Array.from(dlSet).sort().map((f) => `<option value="${escapeHtml(f)}">`).join('');
-      if (state.cloudinaryConfigured && upFolderInp.value === 'images/uploads') {
+      if (state.cloudinaryConfigured && (upFolderInp.value === 'images/uploads' || upFolderInp.value === 'video/uploads')) {
         upFolderInp.value = 'igloo-cms/treks';
       }
     } catch (_err) {
@@ -313,22 +333,22 @@ export function mountMediaPicker(hostEl, options = {}) {
   async function loadGrid() {
     if (!gridEl) return;
     syncResetVisibility();
-    gridEl.innerHTML = '<div class="mp-loading">Loading images...</div>';
+    gridEl.innerHTML = '<div class="mp-loading">Loading media...</div>';
 
     try {
       const params = new URLSearchParams({
-        resourceType,
         page: String(state.page),
         limit: String(limit),
         sort: state.sort
       });
+      if (state.typeFilter) params.set('resourceType', state.typeFilter);
       if (state.q) params.set('q', state.q);
       if (state.folder) params.set('folder', state.folder);
 
       const res = await fetch(`/api/v1/admin/media?${params.toString()}`, { credentials: 'same-origin' });
-      const json = await parseJsonResponse(res, 'Failed to load images.');
+      const json = await parseJsonResponse(res, 'Failed to load media.');
       if (!res.ok || !json.success) {
-        throw new Error((json.error && json.error.message) || 'Failed to load images.');
+        throw new Error((json.error && json.error.message) || 'Failed to load media.');
       }
 
       const assets = (json.data && json.data.assets) || [];
@@ -337,7 +357,12 @@ export function mountMediaPicker(hostEl, options = {}) {
       state.total = meta.total;
       state.totalPages = meta.totalPages;
 
-      countBadge.textContent = `${meta.total.toLocaleString()} ${meta.total === 1 ? 'image' : 'images'}`;
+      const unitLabel = state.typeFilter === 'VIDEO'
+        ? (meta.total === 1 ? 'video' : 'videos')
+        : (state.typeFilter === 'IMAGE'
+          ? (meta.total === 1 ? 'image' : 'images')
+          : (meta.total === 1 ? 'item' : 'items'));
+      countBadge.textContent = `${meta.total.toLocaleString()} ${unitLabel}`;
       const start = meta.total === 0 ? 0 : (meta.page - 1) * meta.limit + 1;
       const end = Math.min(meta.page * meta.limit, meta.total);
       pageInfoEl.textContent = `Showing ${start}–${end} of ${meta.total.toLocaleString()} (Page ${meta.page} of ${meta.totalPages})`;
@@ -345,25 +370,34 @@ export function mountMediaPicker(hostEl, options = {}) {
       nextBtn.disabled = meta.page >= meta.totalPages;
 
       if (!assets.length) {
-        gridEl.innerHTML = '<div class="mp-loading">No matching images found. Try another keyword or folder.</div>';
+        gridEl.innerHTML = '<div class="mp-loading">No matching media found. Try another keyword, type, or folder.</div>';
         return;
       }
 
       gridEl.innerHTML = assets.map((a) => {
         const url = a.legacyLocalPath || a.secureUrl || '';
-        const ext = (a.format || url.split('.').pop() || 'img').split('?')[0].slice(0, 6).toUpperCase();
-        const titleText = a.title || url.split('/').pop() || 'Image';
+        const isVideo = a.resourceType === 'VIDEO' || /\.(mp4|webm|mov)(\?|$)/i.test(url);
+        const ext = (a.format || url.split('.').pop() || (isVideo ? 'mp4' : 'img')).split('?')[0].slice(0, 6).toUpperCase();
+        const titleText = a.title || url.split('/').pop() || (isVideo ? 'Video' : 'Image');
         const altText = a.altText || titleText;
+        const resolvedUrl = resolveMediaUrl(url);
         return `
           <button type="button" class="mp-card" data-id="${a.id}" data-url="${escapeHtml(url)}" data-alt="${escapeHtml(altText)}" title="${escapeHtml(titleText)}" ${multiple ? 'aria-pressed="false"' : ''}>
             <div class="mp-thumb">
               ${multiple ? '<span class="mp-select-check" aria-hidden="true"></span>' : ''}
-              <span class="mp-ext-badge">${escapeHtml(ext)}</span>
-              <img class="mp-img" src="${escapeHtml(resolveMediaUrl(url))}" alt="${escapeHtml(altText)}" loading="lazy">
+              <span class="mp-ext-badge">${isVideo ? `VID &bull; ${escapeHtml(ext)}` : escapeHtml(ext)}</span>
+              ${isVideo
+                ? `<div class="mp-img mp-video-tile" style="width:100%;height:100%;background:linear-gradient(135deg,#0F172A 0%,#1E293B 100%);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;color:#F8FAFC;">
+                    <span style="width:36px;height:36px;border-radius:999px;background:rgba(255,255,255,0.16);border:1px solid rgba(255,255,255,0.28);display:flex;align-items:center;justify-content:center;">
+                      <svg width="15" height="15" viewBox="0 0 24 24" fill="currentColor" style="margin-left:2px;"><polygon points="6 3 20 12 6 21 6 3"/></svg>
+                    </span>
+                    <span style="font-size:0.68rem;font-weight:700;letter-spacing:0.06em;text-transform:uppercase;color:#93C5FD;">Video</span>
+                  </div>`
+                : `<img class="mp-img" src="${escapeHtml(resolvedUrl)}" alt="${escapeHtml(altText)}" loading="lazy">`}
             </div>
             <div class="mp-card-body">
               <div class="mp-card-title">${escapeHtml(titleText)}</div>
-              <div class="mp-card-meta">${escapeHtml(a.folder || 'images')}${a.width && a.height ? ` • ${a.width}×${a.height}` : ''}</div>
+              <div class="mp-card-meta">${escapeHtml(a.folder || (isVideo ? 'video' : 'images'))}${a.width && a.height ? ` • ${a.width}×${a.height}` : ''}</div>
             </div>
           </button>`;
       }).join('');
@@ -393,11 +427,13 @@ export function mountMediaPicker(hostEl, options = {}) {
   async function uploadSingleFile(file, folder, altPrefix) {
     const cleanStem = file.name.replace(/\.[^.]+$/, '').replace(/[-_]+/g, ' ').trim();
     const altText = altPrefix ? (multiple && upFileInp.files.length > 1 ? `${altPrefix} — ${cleanStem}` : altPrefix) : cleanStem;
+    const isVideo = String(file.type || '').startsWith('video/') || /\.(mp4|webm|mov)$/i.test(file.name);
+    const targetFolder = !state.cloudinaryConfigured && isVideo && folder === 'images/uploads' ? 'video/uploads' : folder;
 
     if (state.cloudinaryConfigured) {
       const signed = await apiRequest('/admin/media/signature', {
         method: 'POST',
-        body: { folder, resourceType: 'image' }
+        body: { folder: targetFolder, resourceType: isVideo ? 'video' : 'image' }
       });
       const fd = new FormData();
       fd.append('file', file);
@@ -416,7 +452,7 @@ export function mountMediaPicker(hostEl, options = {}) {
         method: 'POST',
         body: {
           cloudinaryPublicId: cloudData.public_id,
-          resourceType: 'IMAGE',
+          resourceType: isVideo ? 'VIDEO' : 'IMAGE',
           secureUrl: cloudData.secure_url,
           format: cloudData.format || null,
           width: cloudData.width || null,
@@ -432,14 +468,14 @@ export function mountMediaPicker(hostEl, options = {}) {
 
     const [dataBase64, dims] = await Promise.all([
       readFileAsBase64(file),
-      readImageDimensions(file)
+      isVideo ? Promise.resolve({ width: null, height: null }) : readImageDimensions(file)
     ]);
     const upRes = await apiRequest('/admin/media/upload-local', {
       method: 'POST',
       body: {
         filename: file.name,
         dataBase64,
-        folder,
+        folder: targetFolder,
         title: file.name,
         altText,
         width: dims.width,
@@ -453,7 +489,7 @@ export function mountMediaPicker(hostEl, options = {}) {
     upErrEl.classList.add('hidden');
     const files = Array.from(upFileInp.files || []);
     if (!files.length) {
-      upErrEl.textContent = multiple ? 'Choose one or more image files first.' : 'Choose an image file first.';
+      upErrEl.textContent = multiple ? 'Choose one or more image/video files first.' : 'Choose an image or video file first.';
       upErrEl.classList.remove('hidden');
       return;
     }
@@ -484,10 +520,10 @@ export function mountMediaPicker(hostEl, options = {}) {
       }
 
       if (multiple) {
-        showToast(`${uploadedItems.length} photo${uploadedItems.length === 1 ? '' : 's'} uploaded & added!`, 'success');
+        showToast(`${uploadedItems.length} file${uploadedItems.length === 1 ? '' : 's'} uploaded & added!`, 'success');
         commitMultiSelection(Array.from(selectedMap.values()));
       } else {
-        showToast('Photo uploaded & selected!', 'success');
+        showToast('Media uploaded & selected!', 'success');
         onSelect(uploadedItems[0]);
         closePicker();
       }
@@ -524,6 +560,13 @@ export function mountMediaPicker(hostEl, options = {}) {
   });
   hostEl.querySelector('[data-mp-search-btn]').addEventListener('click', triggerSearch);
 
+  if (typeSel) {
+    typeSel.addEventListener('change', () => {
+      state.typeFilter = typeSel.value;
+      state.page = 1;
+      loadGrid();
+    });
+  }
   folderSel.addEventListener('change', () => {
     state.folder = folderSel.value;
     state.page = 1;
@@ -537,9 +580,11 @@ export function mountMediaPicker(hostEl, options = {}) {
   resetBtn.addEventListener('click', () => {
     state.q = '';
     state.folder = '';
+    if (isAllTypes) state.typeFilter = '';
     state.sort = 'newest';
     state.page = 1;
     searchInp.value = '';
+    if (typeSel) typeSel.value = '';
     folderSel.value = '';
     sortSel.value = 'newest';
     loadGrid();

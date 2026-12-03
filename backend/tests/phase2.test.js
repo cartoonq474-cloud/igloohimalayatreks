@@ -4,6 +4,8 @@ process.env.NODE_ENV = 'test';
 
 const { describe, it, before, after } = require('node:test');
 const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
 const request = require('supertest');
 
 const { createApp } = require('../src/app');
@@ -113,9 +115,14 @@ describe('Phase 2 Modules: Inquiries CRM, Media Library & Website Settings', () 
     const patchRes = await adminAgent
       .patch(`/api/v1/admin/media/${createdMediaId}`)
       .set('X-CSRF-Token', adminCsrf)
-      .send({ altText: 'Updated Himalayan panorama alt text' });
+      .send({
+        altText: 'Updated Himalayan panorama alt text',
+        secureUrl: 'https://res.cloudinary.com/demo/image/upload/updated-hero.webp'
+      });
     assert.equal(patchRes.statusCode, 200);
     assert.equal(patchRes.body.data.asset.altText, 'Updated Himalayan panorama alt text');
+    assert.equal(patchRes.body.data.asset.secureUrl, 'https://res.cloudinary.com/demo/image/upload/updated-hero.webp');
+    assert.equal(patchRes.body.data.asset.legacyLocalPath, null);
 
     const delRes = await adminAgent
       .delete(`/api/v1/admin/media/${createdMediaId}`)
@@ -293,6 +300,49 @@ describe('Phase 2 Modules: Inquiries CRM, Media Library & Website Settings', () 
       assert.equal(missingRes.statusCode, 404);
     } finally {
       await prisma.inquiry.deleteMany({ where: { id: tempId } });
+    }
+  });
+
+  it('uploads a local .mp4 video via POST /api/v1/admin/media/upload-local as VIDEO in video/uploads', async () => {
+    const fakeMp4 = Buffer.from([
+      0x00, 0x00, 0x00, 0x18, 0x66, 0x74, 0x79, 0x70,
+      0x6d, 0x70, 0x34, 0x32, 0x00, 0x00, 0x00, 0x00,
+      0x6d, 0x70, 0x34, 0x32, 0x69, 0x73, 0x6f, 0x6d
+    ]);
+    const dataUri = `data:video/mp4;base64,${fakeMp4.toString('base64')}`;
+    const filename = `phase2-test-clip-${Date.now()}.mp4`;
+
+    let uploadedId = null;
+    let uploadedDiskPath = null;
+    try {
+      const uploadRes = await adminAgent
+        .post('/api/v1/admin/media/upload-local')
+        .set('X-CSRF-Token', adminCsrf)
+        .send({
+          filename,
+          dataBase64: dataUri,
+          folder: 'video/uploads',
+          title: 'Phase Two Test Video',
+          altText: 'Himalayan ridge drone clip'
+        });
+
+      assert.equal(uploadRes.statusCode, 201);
+      const asset = uploadRes.body.data.asset;
+      uploadedId = asset.id;
+      assert.equal(asset.resourceType, 'VIDEO');
+      assert.equal(asset.folder, 'video/uploads');
+      assert.equal(asset.format, 'mp4');
+      assert.match(asset.legacyLocalPath, /^video\/uploads\/phase2-test-clip-.*\.mp4$/);
+
+      uploadedDiskPath = path.resolve(__dirname, '..', '..', asset.legacyLocalPath);
+      assert.equal(fs.existsSync(uploadedDiskPath), true);
+    } finally {
+      if (uploadedId) {
+        await prisma.mediaAsset.deleteMany({ where: { id: uploadedId } });
+      }
+      if (uploadedDiskPath && fs.existsSync(uploadedDiskPath)) {
+        fs.rmSync(uploadedDiskPath, { force: true });
+      }
     }
   });
 });

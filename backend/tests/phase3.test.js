@@ -507,4 +507,50 @@ describe('Phase 3 CMS Content Modules: Packages, Destinations, Blogs, Pages, Rev
       removeStaticDirSafe(staleDir);
     }
   });
+
+  it('hydrates legacy data/galleries JSON in GET /admin/packages/:id and locks galleryManaged on save', async () => {
+    const createRes = await adminAgent
+      .post('/api/v1/admin/packages')
+      .set('X-CSRF-Token', adminCsrf)
+      .send({
+        slug: `legacy-gal-${suffix}`,
+        trekKey: 'ebc-chola-pass-gokyo-trek',
+        type: 'TREK',
+        title: `Legacy Gallery Hydrate ${suffix}`,
+        durationDays: 17,
+        startingPriceUsd: 1450,
+        status: 'DRAFT'
+      });
+    assert.equal(createRes.statusCode, 201);
+    const pkgId = createRes.body.data.package.id;
+
+    try {
+      // Unmanaged package should hydrate legacy data/galleries/ebc-chola-pass-gokyo-trek.json photos
+      const getBefore = await adminAgent.get(`/api/v1/admin/packages/${pkgId}`);
+      assert.equal(getBefore.statusCode, 200);
+      const hydrated = getBefore.body.data.package.galleries || [];
+      assert.ok(hydrated.length >= 90, `Expected 90+ hydrated gallery items, got ${hydrated.length}`);
+      assert.ok(hydrated.every((g) => g.slot === 'GALLERY' && g.media && g.media.legacyLocalPath));
+
+      // Saving explicit galleries (including video) sets tagsJson.galleryManaged = true so clearing extras persists
+      const patchRes = await adminAgent
+        .patch(`/api/v1/admin/packages/${pkgId}`)
+        .set('X-CSRF-Token', adminCsrf)
+        .send({
+          galleries: [
+            { slot: 'HERO_MAIN', sortOrder: 0, imageUrl: 'video/hero-himalayas-scenic.mp4', altText: 'Hero Video' },
+            { slot: 'HERO_TILE_1', sortOrder: 1, imageUrl: 'images/hero-himalayas.webp', altText: 'Tile 1 Image' }
+          ]
+        });
+      assert.equal(patchRes.statusCode, 200);
+      assert.equal(patchRes.body.data.package.tagsJson.galleryManaged, true);
+
+      const getAfter = await adminAgent.get(`/api/v1/admin/packages/${pkgId}`);
+      assert.equal(getAfter.statusCode, 200);
+      assert.equal(getAfter.body.data.package.galleries.length, 2);
+      assert.equal(getAfter.body.data.package.galleries[0].media.resourceType, 'VIDEO');
+    } finally {
+      await prisma.package.deleteMany({ where: { id: pkgId } });
+    }
+  });
 });

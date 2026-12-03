@@ -190,14 +190,15 @@ async function resolveMediaBatch(items) {
     const slugPart = entry.noLeadingSlash.replace(/[^a-z0-9/_-]+/gi, '-').slice(0, 180) || 'asset';
     const publicId = `cms/${slugPart}-${Date.now()}-${crypto.randomBytes(4).toString('hex')}`;
     const rawTitle = entry.noLeadingSlash.split('/').pop() || 'media';
+    const isVideo = /\.(mp4|webm|mov)(\?|#|$)/i.test(entry.cleanUrl) || entry.noLeadingSlash.startsWith('video/');
     try {
       const created = await prisma.mediaAsset.create({
         data: {
           cloudinaryPublicId: publicId,
-          resourceType: 'IMAGE',
+          resourceType: isVideo ? 'VIDEO' : 'IMAGE',
           secureUrl: entry.secureUrl,
           legacyLocalPath: entry.legacyLocalPath,
-          folder: 'packages',
+          folder: isVideo ? 'video/packages' : 'packages',
           title: rawTitle.slice(0, 200),
           altText: entry.altText
         },
@@ -225,6 +226,72 @@ async function resolveMediaBatch(items) {
   }
 
   return resolvedMap;
+}
+
+function hydrateLegacyPackageGalleries(pkg) {
+  if (!pkg) return;
+  const tagsMeta = pkg.tagsJson && typeof pkg.tagsJson === 'object' && !Array.isArray(pkg.tagsJson) ? pkg.tagsJson : {};
+  const existingGalleries = Array.isArray(pkg.galleries) ? pkg.galleries : [];
+  if (tagsMeta.galleryManaged || existingGalleries.some((g) => g.slot === 'GALLERY')) {
+    return;
+  }
+
+  const candidateKeys = [pkg.trekKey, pkg.slug]
+    .map((k) => String(k || '').trim().replace(/[^a-z0-9_-]/gi, ''))
+    .filter(Boolean);
+  let registryItems = null;
+  for (const key of candidateKeys) {
+    const filePath = path.join(ROOT_DIR, 'data', 'galleries', `${key}.json`);
+    if (!fs.existsSync(filePath)) continue;
+    try {
+      const parsed = JSON.parse(fs.readFileSync(filePath, 'utf8'));
+      if (Array.isArray(parsed) && parsed.length > 0) {
+        registryItems = parsed;
+        break;
+      }
+    } catch (_err) {
+      // ignore malformed legacy gallery JSON
+    }
+  }
+  if (!registryItems) return;
+
+  const seenPaths = new Set();
+  for (const g of existingGalleries) {
+    const raw = g && g.media ? (g.media.legacyLocalPath || g.media.secureUrl) : '';
+    const ref = normalizeMediaRef(raw);
+    if (ref) seenPaths.add(ref.noLeadingSlash.toLowerCase());
+  }
+
+  const hydratedExtra = [];
+  let sortIdx = existingGalleries.length;
+  for (const item of registryItems) {
+    if (!item || !item.file) continue;
+    const isVideo = item.type === 'video' || /\.(mp4|webm|mov)(\?|#|$)/i.test(item.file);
+    const rawFile = String(item.file).trim().replace(/^\/+/, '');
+    const localPath = rawFile.startsWith('images/') || rawFile.startsWith('video/')
+      ? rawFile
+      : `${isVideo ? 'video' : 'images'}/${rawFile}`;
+    const key = localPath.toLowerCase();
+    if (seenPaths.has(key)) continue;
+    seenPaths.add(key);
+
+    const alt = item.title ? String(item.title).trim().slice(0, 255) : null;
+    hydratedExtra.push({
+      slot: 'GALLERY',
+      sortOrder: sortIdx++,
+      caption: alt,
+      media: {
+        resourceType: isVideo ? 'VIDEO' : 'IMAGE',
+        legacyLocalPath: localPath,
+        secureUrl: `/${localPath}`,
+        altText: alt
+      }
+    });
+  }
+
+  if (hydratedExtra.length > 0) {
+    pkg.galleries = [...existingGalleries, ...hydratedExtra];
+  }
 }
 
 function assertUniqueItineraryDays(itineraryDays) {
@@ -456,6 +523,8 @@ router.get(
       }
     }
 
+    hydrateLegacyPackageGalleries(pkg);
+
     return sendSuccess(res, { package: pkg });
   })
 );
@@ -591,6 +660,12 @@ router.post(
     if (routeMapUrl !== undefined && !fields.routeMapMediaId) {
       fields.routeMapMediaId = resolvedRouteMapMediaId;
     }
+    if (Array.isArray(galleries)) {
+      const baseTags = fields.tagsJson && typeof fields.tagsJson === 'object' && !Array.isArray(fields.tagsJson)
+        ? fields.tagsJson
+        : {};
+      fields.tagsJson = { ...baseTags, galleryManaged: true };
+    }
 
     const created = await prisma.$transaction(async (tx) => {
       let seoId = null;
@@ -691,6 +766,12 @@ router.patch(
     });
     if (routeMapUrl !== undefined && !fields.routeMapMediaId) {
       fields.routeMapMediaId = resolvedRouteMapMediaId;
+    }
+    if (Array.isArray(galleries)) {
+      const baseTags = fields.tagsJson !== undefined
+        ? (fields.tagsJson && typeof fields.tagsJson === 'object' && !Array.isArray(fields.tagsJson) ? fields.tagsJson : {})
+        : (existing.tagsJson && typeof existing.tagsJson === 'object' && !Array.isArray(existing.tagsJson) ? existing.tagsJson : {});
+      fields.tagsJson = { ...baseTags, galleryManaged: true };
     }
 
     const updated = await prisma.$transaction(async (tx) => {

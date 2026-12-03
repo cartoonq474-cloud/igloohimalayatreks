@@ -19,6 +19,46 @@ function previewUrl(raw) {
   return `/${s.replace(/^(\.\.\/)+/, '').replace(/^\.\//, '')}`;
 }
 
+function isVideoMediaUrl(raw) {
+  return /\.(mp4|webm|mov)(\?|#|$)/i.test(String(raw || '').trim());
+}
+
+function syncMediaPreviewElement(previewId, url, alt = '') {
+  const existing = document.getElementById(previewId);
+  if (!existing) return;
+  const wantVideo = Boolean(url && isVideoMediaUrl(url));
+  const isCurrentlyVideo = existing.tagName === 'VIDEO';
+  const nextSrc = url ? previewUrl(url) : '';
+
+  if (wantVideo !== isCurrentlyVideo) {
+    let el;
+    if (wantVideo) {
+      el = document.createElement('video');
+      el.src = nextSrc;
+      el.muted = true;
+      el.loop = true;
+      el.autoplay = true;
+      el.playsInline = true;
+      el.preload = 'metadata';
+    } else {
+      el = document.createElement('img');
+      if (nextSrc) el.src = nextSrc;
+      el.alt = alt || existing.getAttribute('alt') || '';
+      el.loading = 'lazy';
+    }
+    el.id = previewId;
+    existing.replaceWith(el);
+    return;
+  }
+  if (nextSrc) {
+    if (existing.getAttribute('src') !== nextSrc) {
+      existing.src = nextSrc;
+    }
+  } else {
+    existing.removeAttribute('src');
+  }
+}
+
 function normalizeArray(val) {
   return Array.isArray(val) ? val : [];
 }
@@ -903,8 +943,10 @@ export async function renderPackagesModule(container, { hasPerm }) {
   function attachMediaPicker(targetInputId, targetPreviewId = null) {
     const pickerHost = document.getElementById('pkg-media-picker-box');
     if (!pickerHost) return;
+    const isRouteMap = targetInputId === 'pkg-map-url';
     mountMediaPicker(pickerHost, {
-      title: 'Pick Image from Media Library',
+      title: isRouteMap ? 'Pick Route Map Image from Media Library' : 'Pick or Upload Photo / Video from Media Library',
+      resourceType: isRouteMap ? 'IMAGE' : 'ALL',
       onSelect: ({ url, alt }) => {
         const input = document.getElementById(targetInputId);
         if (input) {
@@ -917,8 +959,7 @@ export async function renderPackagesModule(container, { hasPerm }) {
           input.dispatchEvent(new Event('change', { bubbles: true }));
         }
         if (targetPreviewId) {
-          const img = document.getElementById(targetPreviewId);
-          if (img) img.src = previewUrl(url);
+          syncMediaPreviewElement(targetPreviewId, url, alt);
         }
       }
     });
@@ -930,17 +971,20 @@ export async function renderPackagesModule(container, { hasPerm }) {
     const uid = `extra-${++extraGalSeq}`;
     const imgVal = g.imageUrl || (g.media ? (g.media.legacyLocalPath || g.media.secureUrl || '') : '') || '';
     const altVal = g.caption || g.altText || (g.media && g.media.altText) || '';
+    const isVid = (g.media && g.media.resourceType === 'VIDEO') || isVideoMediaUrl(imgVal);
     return `
       <div class="admin-extra-gal-card" data-extra-gal-row>
         <div class="admin-extra-gal-thumb">
-          <img id="extra-prev-${uid}" src="${escapeHtml(previewUrl(imgVal))}" alt="${escapeHtml(altVal || 'Gallery Photo')}">
-          <span class="admin-extra-gal-order">#${idx + 1}</span>
-          <button type="button" class="admin-extra-gal-remove" title="Remove photo">&times;</button>
+          ${isVid
+            ? `<video id="extra-prev-${uid}" src="${escapeHtml(previewUrl(imgVal))}" muted playsinline preload="none" style="background:linear-gradient(135deg,#0F172A,#1E293B);"></video>`
+            : `<img id="extra-prev-${uid}" src="${escapeHtml(previewUrl(imgVal))}" alt="${escapeHtml(altVal || 'Gallery Media')}" loading="lazy">`}
+          <span class="admin-extra-gal-order">#${idx + 1}${isVid ? ' &bull; VIDEO' : ''}</span>
+          <button type="button" class="admin-extra-gal-remove" title="Remove item">&times;</button>
         </div>
         <div class="admin-extra-gal-body">
-          <input id="extra-img-${uid}" type="text" data-k="imageUrl" value="${escapeHtml(imgVal)}" placeholder="images/gallery/...">
+          <input id="extra-img-${uid}" type="text" data-k="imageUrl" value="${escapeHtml(imgVal)}" placeholder="images/gallery/... or video/...">
           <input id="extra-alt-${uid}" type="text" data-k="altText" value="${escapeHtml(altVal)}" placeholder="Caption / alt text">
-          <button type="button" class="btn btn-outline btn-sm pkg-pick-media" data-target="extra-img-${uid}" data-preview="extra-prev-${uid}" style="width:100%;">Replace Photo</button>
+          <button type="button" class="btn btn-outline btn-sm pkg-pick-media" data-target="extra-img-${uid}" data-preview="extra-prev-${uid}" style="width:100%;">Replace Media</button>
         </div>
       </div>`;
   }
@@ -992,15 +1036,16 @@ export async function renderPackagesModule(container, { hasPerm }) {
       { slot: 'HERO_TILE_4', label: 'Tile 5 — Bottom Right', badge: 'Sub-Tile 4', hint: 'Cultural heritage, passes, or alpine highlights' }
     ];
     const rawGalleries = normalizeArray(pkg && pkg.galleries);
+    const heroSlotNameSet = new Set(heroSlots.map((hs) => hs.slot));
+    const hasNamedHeroSlots = rawGalleries.some((g) => heroSlotNameSet.has(g.slot));
     const usedHeroGalIds = new Set();
     const heroMatchedGals = heroSlots.map((hs, idx) => {
       const m = rawGalleries.find((g) => g.slot === hs.slot)
-        || (rawGalleries[idx] && rawGalleries[idx].slot !== 'GALLERY' ? rawGalleries[idx] : null);
+        || (!hasNamedHeroSlots && rawGalleries[idx] && rawGalleries[idx].slot !== 'GALLERY' ? rawGalleries[idx] : null);
       if (m && m.id !== undefined) usedHeroGalIds.add(m.id);
       return m;
     });
     const galleryBySlot = (_slot, idx) => heroMatchedGals[idx] || null;
-    const heroSlotNameSet = new Set(heroSlots.map((hs) => hs.slot));
     const initialExtraGalleries = rawGalleries.filter((g) => (
       (g.id === undefined || !usedHeroGalIds.has(g.id)) &&
       (g.slot === 'GALLERY' || !heroSlotNameSet.has(g.slot))
@@ -1046,7 +1091,7 @@ export async function renderPackagesModule(container, { hasPerm }) {
 
         <div class="pkg-editor-tabs" role="tablist">
           <button type="button" class="pkg-tab-btn active" data-tab="basic">Basic &amp; Sidebar</button>
-          <button type="button" class="pkg-tab-btn" data-tab="hero">Hero &amp; Gallery <span class="pkg-tab-badge" id="tab-badge-hero">${normalizeArray(pkg && pkg.galleries).length}/5</span></button>
+          <button type="button" class="pkg-tab-btn" data-tab="hero">Hero &amp; Gallery <span class="pkg-tab-badge" id="tab-badge-hero">${initialExtraGalleries.length > 0 ? `${initialHeroCount}/5+${initialExtraGalleries.length}` : `${initialHeroCount}/5`}</span></button>
           <button type="button" class="pkg-tab-btn" data-tab="overview">Facts &amp; Overview <span class="pkg-tab-badge" id="tab-badge-facts">${tripFacts.length}</span></button>
           <button type="button" class="pkg-tab-btn" data-tab="itinerary">Itinerary <span class="pkg-tab-badge" id="tab-badge-days">${itineraryDays.length}</span></button>
           <button type="button" class="pkg-tab-btn" data-tab="includes">Includes &amp; Excludes <span class="pkg-tab-badge" id="tab-badge-inc">${inclusions.length}/${exclusions.length}</span></button>
@@ -1262,7 +1307,7 @@ export async function renderPackagesModule(container, { hasPerm }) {
               </div>
               <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap;">
                 <span class="admin-hero-og-pill">Tile 1 feeds og:image &amp; twitter:image</span>
-                <button type="button" id="pkg-hero-pick-multi" class="btn btn-primary btn-sm">+ Add Multiple Images</button>
+                <button type="button" id="pkg-hero-pick-multi" class="btn btn-primary btn-sm">+ Add Multiple Images / Videos</button>
               </div>
             </div>
 
@@ -1301,14 +1346,17 @@ export async function renderPackagesModule(container, { hasPerm }) {
                 ${heroSlots.map((hs, idx) => {
                   const g = galleryBySlot(hs.slot, idx);
                   const imgVal = g && g.media ? (g.media.legacyLocalPath || g.media.secureUrl || '') : '';
+                  const isVid = (g && g.media && g.media.resourceType === 'VIDEO') || isVideoMediaUrl(imgVal);
                   const tileMods = idx === 0
                     ? 'admin-hero-bento-tile--main'
                     : (idx === 2 ? 'admin-hero-bento-tile--top-right' : (idx === 4 ? 'admin-hero-bento-tile--bottom-right' : ''));
                   return `
                     <div class="admin-hero-bento-tile ${tileMods} ${imgVal ? 'has-img' : ''}" data-bento-idx="${idx}">
-                      <img id="hero-prev-${idx}" ${imgVal ? `src="${escapeHtml(previewUrl(imgVal))}"` : ''} alt="${escapeHtml(hs.label)}">
-                      <span class="admin-hero-bento-chip">${idx === 0 ? 'Tile 1 &bull; Main' : `Tile ${idx + 1}`}</span>
-                      <button type="button" class="admin-hero-bento-pick pkg-pick-media" data-target="hero-img-${idx}" data-preview="hero-prev-${idx}">Choose Photo</button>
+                      ${isVid
+                        ? `<video id="hero-prev-${idx}" src="${escapeHtml(previewUrl(imgVal))}" muted loop autoplay playsinline preload="metadata"></video>`
+                        : `<img id="hero-prev-${idx}" ${imgVal ? `src="${escapeHtml(previewUrl(imgVal))}"` : ''} alt="${escapeHtml(hs.label)}">`}
+                      <span class="admin-hero-bento-chip">${idx === 0 ? 'Tile 1 &bull; Main' : `Tile ${idx + 1}`}${isVid ? ' &bull; Video' : ''}</span>
+                      <button type="button" class="admin-hero-bento-pick pkg-pick-media" data-target="hero-img-${idx}" data-preview="hero-prev-${idx}">Choose Media</button>
                       <div class="admin-hero-bento-empty">
                         <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#94A3B8" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><polyline points="21 15 16 10 5 21"/></svg>
                         <span>${escapeHtml(hs.label)}</span>
@@ -1358,21 +1406,21 @@ export async function renderPackagesModule(container, { hasPerm }) {
               }).join('')}
             </div>
 
-            <!-- Additional Gallery Photos (Extra GALLERY slots for See All Photos Lightbox) -->
+            <!-- Additional Gallery Media (Extra GALLERY slots for See All Photos Lightbox) -->
             <div class="admin-extra-gal-wrap">
               <div class="pkg-section-head" style="margin-bottom: 6px;">
                 <div class="admin-itin-title-wrap">
                   <h4 style="font-size:0.95rem; margin:0;">
-                    Additional Gallery Photos (&ldquo;See all photos&rdquo; Lightbox)
-                    <span class="admin-itin-count-pill" id="pkg-extra-gal-count-pill">${initialExtraGalleries.length} ${initialExtraGalleries.length === 1 ? 'Photo' : 'Photos'}</span>
+                    Additional Gallery Photos &amp; Videos (&ldquo;See all photos&rdquo; Lightbox)
+                    <span class="admin-itin-count-pill" id="pkg-extra-gal-count-pill">${initialExtraGalleries.length} ${initialExtraGalleries.length === 1 ? 'Item' : 'Items'}</span>
                   </h4>
                 </div>
                 <div style="display:flex; gap:8px; flex-wrap:wrap;">
-                  <button type="button" id="pkg-extra-pick-multi" class="btn btn-outline btn-sm">+ Add Multiple Photos</button>
+                  <button type="button" id="pkg-extra-pick-multi" class="btn btn-outline btn-sm">+ Add Multiple Photos / Videos</button>
                   <button type="button" id="pkg-extra-clear" class="btn btn-outline btn-sm">Clear Extra</button>
                 </div>
               </div>
-              <small class="metric-sub" style="display:block; margin-bottom:4px;">Extra expedition images stored on this trek beyond the 5 Hero Bento tiles. When adding multiple images from the top button, empty Hero tiles fill first and any overflow goes here automatically.</small>
+              <small class="metric-sub" style="display:block; margin-bottom:4px;">Extra expedition images &amp; videos stored on this trek beyond the 5 Hero Bento tiles. When adding multiple files from the top button, empty Hero tiles fill first and any overflow goes here automatically.</small>
               <div id="pkg-extra-gallery-grid" class="admin-extra-gal-grid">
                 ${initialExtraGalleries.length
                   ? initialExtraGalleries.map((g, idx) => renderExtraGalleryCardHtml(g, idx)).join('')
@@ -2206,7 +2254,8 @@ export async function renderPackagesModule(container, { hasPerm }) {
         });
       });
     };
-    mountCompactEditors(bodyEl);
+    const activeInitialPane = bodyEl.querySelector('.pkg-tab-pane.active');
+    if (activeInitialPane) mountCompactEditors(activeInitialPane);
 
     const setTxt = (id, txt) => { const el = document.getElementById(id); if (el) el.textContent = txt; };
 
@@ -2689,7 +2738,11 @@ export async function renderPackagesModule(container, { hasPerm }) {
       btn.addEventListener('click', () => {
         const target = btn.getAttribute('data-tab');
         tabs.forEach((b) => b.classList.toggle('active', b === btn));
-        panes.forEach((p) => p.classList.toggle('active', p.getAttribute('data-pane') === target));
+        panes.forEach((p) => {
+          const isMatch = p.getAttribute('data-pane') === target;
+          p.classList.toggle('active', isMatch);
+          if (isMatch) mountCompactEditors(p);
+        });
       });
     });
 
@@ -3028,8 +3081,7 @@ export async function renderPackagesModule(container, { hasPerm }) {
         } else {
           const slotCard = inp.closest('[data-hero-slot]');
           const idx = slotCard ? slotCard.getAttribute('data-sort') : null;
-          const bentoImg = idx !== null ? document.getElementById(`hero-prev-${idx}`) : null;
-          if (bentoImg) bentoImg.src = previewUrl(inp.value);
+          if (idx !== null) syncMediaPreviewElement(`hero-prev-${idx}`, inp.value.trim());
         }
         refreshTabBadges();
         bodyEl.dispatchEvent(new CustomEvent('pkg:hero-refresh'));
@@ -3063,13 +3115,13 @@ export async function renderPackagesModule(container, { hasPerm }) {
       bodyEl.querySelectorAll('.admin-hero-bento-tile[data-bento-idx]').forEach((tile) => {
         const idx = tile.getAttribute('data-bento-idx');
         const urlInput = document.getElementById(`hero-img-${idx}`);
-        const imgEl = document.getElementById(`hero-prev-${idx}`);
         const val = (urlInput && urlInput.value.trim()) || '';
         tile.classList.toggle('has-img', Boolean(val));
-        if (imgEl && val && imgEl.getAttribute('src') !== previewUrl(val)) {
-          imgEl.src = previewUrl(val);
-        } else if (imgEl && !val) {
-          imgEl.removeAttribute('src');
+        syncMediaPreviewElement(`hero-prev-${idx}`, val);
+        const chip = tile.querySelector('.admin-hero-bento-chip');
+        if (chip) {
+          const baseLabel = Number(idx) === 0 ? 'Tile 1 • Main' : `Tile ${Number(idx) + 1}`;
+          chip.textContent = val && isVideoMediaUrl(val) ? `${baseLabel} • Video` : baseLabel;
         }
       });
 
@@ -3142,10 +3194,11 @@ export async function renderPackagesModule(container, { hasPerm }) {
       const rows = Array.from(grid.querySelectorAll('[data-extra-gal-row]'));
       rows.forEach((row, i) => {
         const ord = row.querySelector('.admin-extra-gal-order');
-        if (ord) ord.textContent = `#${i + 1}`;
+        const urlVal = row.querySelector('input[data-k="imageUrl"]')?.value.trim() || '';
+        if (ord) ord.textContent = isVideoMediaUrl(urlVal) ? `#${i + 1} • VIDEO` : `#${i + 1}`;
       });
       if (rows.length === 0 && !grid.querySelector('.admin-extra-gal-empty')) {
-        grid.innerHTML = '<div class="admin-extra-gal-empty">No extra gallery photos yet. Click <strong>+ Add Multiple Photos</strong> (or <strong>+ Add Multiple Images</strong> above) to select or upload a batch of images at once.</div>';
+        grid.innerHTML = '<div class="admin-extra-gal-empty">No extra gallery items yet. Click <strong>+ Add Multiple Photos / Videos</strong> (or <strong>+ Add Multiple Images / Videos</strong> above) to select or upload a batch at once.</div>';
       }
       refreshTabBadges();
     };
@@ -3157,7 +3210,11 @@ export async function renderPackagesModule(container, { hasPerm }) {
       if (emptyEl) emptyEl.remove();
       let startIdx = grid.querySelectorAll('[data-extra-gal-row]').length;
       items.forEach((item) => {
-        grid.insertAdjacentHTML('beforeend', renderExtraGalleryCardHtml({ imageUrl: item.url, altText: item.alt }, startIdx++));
+        grid.insertAdjacentHTML('beforeend', renderExtraGalleryCardHtml({
+          imageUrl: item.url,
+          altText: item.alt,
+          media: item.isVideo ? { resourceType: 'VIDEO' } : undefined
+        }, startIdx++));
       });
       syncExtraGalleryUi();
       return items.length;
@@ -3167,9 +3224,10 @@ export async function renderPackagesModule(container, { hasPerm }) {
       const pickerHost = document.getElementById('pkg-media-picker-box');
       if (!pickerHost) return;
       mountMediaPicker(pickerHost, {
-        title: mode === 'extra' ? 'Select Multiple Photos for Additional Gallery' : 'Select or Upload Multiple Gallery Images',
+        title: mode === 'extra' ? 'Select or Upload Photos & Videos for Additional Gallery' : 'Select or Upload Multiple Photos & Videos',
+        resourceType: 'ALL',
         multiple: true,
-        confirmLabel: 'Add Selected Images',
+        confirmLabel: 'Add Selected Media',
         onSelectMultiple: (items) => {
           if (!items || !items.length) return;
           let filledHero = 0;
@@ -3230,16 +3288,17 @@ export async function renderPackagesModule(container, { hasPerm }) {
         const inp = e.target.closest('input[data-k="imageUrl"]');
         if (!inp) return;
         const card = inp.closest('[data-extra-gal-row]');
-        const prev = card?.querySelector('.admin-extra-gal-thumb img');
-        if (prev) prev.src = previewUrl(inp.value.trim());
-        refreshTabBadges();
+        const prev = card?.querySelector('.admin-extra-gal-thumb img, .admin-extra-gal-thumb video');
+        if (prev && prev.id) syncMediaPreviewElement(prev.id, inp.value.trim());
+        syncExtraGalleryUi();
       });
       extraGalGridEl.addEventListener('input', (e) => {
         const inp = e.target.closest('input[data-k="imageUrl"]');
         if (!inp) return;
         const card = inp.closest('[data-extra-gal-row]');
-        const prev = card?.querySelector('.admin-extra-gal-thumb img');
-        if (prev) prev.src = previewUrl(inp.value.trim());
+        const prev = card?.querySelector('.admin-extra-gal-thumb img, .admin-extra-gal-thumb video');
+        if (prev && prev.id) syncMediaPreviewElement(prev.id, inp.value.trim());
+        syncExtraGalleryUi();
       });
     }
 
@@ -4688,7 +4747,8 @@ export async function renderPackagesModule(container, { hasPerm }) {
               subtitle: getVal('pkg-map-sub').trim() || null,
               imageUrl: routeMapUrlVal || null
             },
-            faqCategories: faqCatsState.map((c) => ({ enumKey: c.enumKey, domKey: c.domKey, label: c.label }))
+            faqCategories: faqCatsState.map((c) => ({ enumKey: c.enumKey, domKey: c.domKey, label: c.label })),
+            galleryManaged: true
           },
           galleries: galleriesPayload,
           itineraryDays: itineraryPayload,

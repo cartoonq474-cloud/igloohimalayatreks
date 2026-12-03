@@ -161,24 +161,105 @@ function syncHeroAndSeo($, pkg, fullDisplayTitle, metaTitle, metaDesc, canonical
     }
   }
 
-  // Sync 5 Hero Bento Collage images if PackageGallery items exist
-  if (Array.isArray(pkg.galleries) && pkg.galleries.length > 0) {
+  // Sync 5 Hero Bento Collage images/videos & Additional Gallery Media (.trek-gallery-extra-sources)
+  const isVideoGalleryItem = (g) => {
+    if (!g || !g.media) return false;
+    if (g.media.resourceType === 'VIDEO') return true;
+    const raw = g.media.legacyLocalPath || g.media.secureUrl || '';
+    return /\.(mp4|webm|mov)(\?|#|$)/i.test(raw);
+  };
+  const collage = $('.trek-gallery-collage').first();
+  const tagsMeta = pkg.tagsJson && typeof pkg.tagsJson === 'object' && !Array.isArray(pkg.tagsJson) ? pkg.tagsJson : null;
+  if (collage.length && Array.isArray(pkg.galleries) && pkg.galleries.length > 0) {
     const heroSlots = ['HERO_MAIN', 'HERO_TILE_1', 'HERO_TILE_2', 'HERO_TILE_3', 'HERO_TILE_4'];
-    const imgs = $('.trek-gallery-collage img');
-    if (imgs.length > 0) {
-      const sorted = [];
-      for (const slot of heroSlots) {
-        const match = pkg.galleries.find((g) => g.slot === slot);
-        if (match && match.media) sorted.push(match);
+    const heroSlotSet = new Set(heroSlots);
+    const hasNamedHeroSlots = pkg.galleries.some((g) => heroSlotSet.has(g.slot));
+    const mainWrap = collage.find('.trek-gallery-main').first();
+    const subWraps = collage.find('.trek-gallery-sub');
+    const heroTargetWraps = [mainWrap, subWraps.eq(0), subWraps.eq(1), subWraps.eq(2), subWraps.eq(3)];
+
+    const heroMatches = heroSlots.map((slot, idx) => {
+      const match = pkg.galleries.find((g) => g.slot === slot)
+        || (!hasNamedHeroSlots && pkg.galleries[idx] && pkg.galleries[idx].slot !== 'GALLERY' ? pkg.galleries[idx] : null);
+      return match && match.media ? match : null;
+    });
+
+    heroMatches.forEach((g, idx) => {
+      const wrapEl = heroTargetWraps[idx];
+      if (!wrapEl || !wrapEl.length || !g || !g.media) return;
+      const rawSrc = g.media.legacyLocalPath || g.media.secureUrl;
+      if (!rawSrc) return;
+      const relSrc = toRelativeMediaSrc(rawSrc);
+      const titleAlt = g.caption || g.media.altText || `${pkg.title} Media ${idx + 1}`;
+      const existingMedia = wrapEl.children('img, video').first();
+      const isVid = isVideoGalleryItem(g);
+
+      if (isVid) {
+        const vidHtml = `<video src="${escapeHtml(relSrc)}" data-title="${escapeHtml(titleAlt)}" autoplay muted loop playsinline preload="metadata" style="width:100%;height:100%;object-fit:cover;display:block;"></video>`;
+        if (existingMedia.length) {
+          existingMedia.replaceWith(vidHtml);
+        } else {
+          wrapEl.prepend(vidHtml);
+        }
+      } else if (existingMedia.length && existingMedia.is('img')) {
+        existingMedia.attr('src', relSrc);
+        if (g.caption || g.media.altText) existingMedia.attr('alt', titleAlt);
+      } else {
+        const loadingAttr = idx === 0 ? 'loading="eager" fetchpriority="high"' : 'loading="lazy"';
+        const imgHtml = `<img src="${escapeHtml(relSrc)}" alt="${escapeHtml(titleAlt)}" ${loadingAttr}>`;
+        if (existingMedia.length) {
+          existingMedia.replaceWith(imgHtml);
+        } else {
+          wrapEl.prepend(imgHtml);
+        }
       }
-      const list = sorted.length > 0 ? sorted : pkg.galleries;
-      list.forEach((g, idx) => {
-        const imgEl = imgs.eq(idx);
-        if (!imgEl.length || !g.media) return;
-        const rawSrc = g.media.legacyLocalPath || g.media.secureUrl;
-        if (rawSrc) imgEl.attr('src', toRelativeMediaSrc(rawSrc));
-        if (g.caption || g.media.altText) imgEl.attr('alt', g.media.altText || g.caption);
-      });
+    });
+
+    const heroRawSet = new Set(
+      heroMatches
+        .filter(Boolean)
+        .map((g) => g.media.legacyLocalPath || g.media.secureUrl || '')
+        .filter(Boolean)
+    );
+    const extraGalleries = pkg.galleries.filter((g) => {
+      if (!g || !g.media) return false;
+      if (g.slot !== 'GALLERY' && heroSlotSet.has(g.slot)) return false;
+      const raw = g.media.legacyLocalPath || g.media.secureUrl || '';
+      return Boolean(raw) && !heroRawSet.has(raw);
+    });
+
+    const extraContainer = collage.find('.trek-gallery-extra-sources').first();
+    if (extraGalleries.length > 0) {
+      const extraHtml = extraGalleries
+        .map((g, idx) => {
+          const rawSrc = g.media.legacyLocalPath || g.media.secureUrl;
+          const src = toRelativeMediaSrc(rawSrc);
+          const alt = g.caption || g.media.altText || `${pkg.title} Gallery Media ${idx + 1}`;
+          if (isVideoGalleryItem(g)) {
+            return `<video src="${escapeHtml(src)}" data-title="${escapeHtml(alt)}" preload="metadata" muted playsinline></video>`;
+          }
+          return `<img src="${escapeHtml(src)}" alt="${escapeHtml(alt)}" loading="lazy">`;
+        })
+        .join('');
+      if (extraContainer.length) {
+        extraContainer.html(extraHtml);
+      } else {
+        collage.append(`\n          <div class="trek-gallery-extra-sources" hidden style="display: none;" aria-hidden="true">${extraHtml}</div>`);
+      }
+    } else if (extraContainer.length) {
+      extraContainer.remove();
+    }
+    if (extraGalleries.length > 0 || (tagsMeta && tagsMeta.galleryManaged)) {
+      collage.attr('data-cms-gallery', 'managed');
+    } else {
+      collage.removeAttr('data-cms-gallery');
+    }
+  } else if (collage.length && Array.isArray(pkg.galleries) && pkg.galleries.length === 0) {
+    collage.find('.trek-gallery-extra-sources').remove();
+    if (tagsMeta && tagsMeta.galleryManaged) {
+      collage.attr('data-cms-gallery', 'managed');
+    } else {
+      collage.removeAttr('data-cms-gallery');
     }
   }
 }
@@ -948,7 +1029,15 @@ function syncExistingPackageDom(rawHtml, pkg) {
   const canonical = (pkg.seo && pkg.seo.canonicalUrl) || `${BASE_URL}/${folder}/${pkg.slug}`;
   const priceNum = Number(pkg.startingPriceUsd || 0);
   const priceText = `$${priceNum.toLocaleString()}`;
-  const mainGal = Array.isArray(pkg.galleries) ? (pkg.galleries.find((g) => g.slot === 'HERO_MAIN') || pkg.galleries[0]) : null;
+  const isImgGal = (g) => {
+    if (!g || !g.media) return false;
+    if (g.media.resourceType === 'VIDEO') return false;
+    const raw = g.media.legacyLocalPath || g.media.secureUrl || '';
+    return Boolean(raw) && !/\.(mp4|webm|mov)(\?|#|$)/i.test(raw);
+  };
+  const mainGal = Array.isArray(pkg.galleries)
+    ? (pkg.galleries.find((g) => g.slot === 'HERO_MAIN' && isImgGal(g)) || pkg.galleries.find((g) => isImgGal(g)))
+    : null;
   const ogImage = mainGal && mainGal.media ? (mainGal.media.legacyLocalPath || mainGal.media.secureUrl) : null;
   const tagsMeta = pkg.tagsJson && typeof pkg.tagsJson === 'object' && !Array.isArray(pkg.tagsJson) ? pkg.tagsJson : null;
 
@@ -1332,7 +1421,11 @@ function buildPageHtml(page) {
     slug === 'home' ? path.join(ROOT_DIR, 'index.html') : path.join(ROOT_DIR, slug, 'index.html'),
     path.join(ROOT_DIR, `${slug}.html`)
   ];
-  const targetFile = candidates.find((p) => fs.existsSync(p));
+  const targetFile = candidates.find((p) => {
+    if (!fs.existsSync(p)) return false;
+    const raw = fs.readFileSync(p, 'utf8');
+    return !/<meta\s+http-equiv=["']refresh["']/i.test(raw);
+  }) || candidates.find((p) => fs.existsSync(p));
   if (!targetFile) return null;
 
   const resolvedRoute = slug === 'home'
