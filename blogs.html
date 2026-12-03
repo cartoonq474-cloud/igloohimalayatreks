@@ -133,6 +133,97 @@
       background: #f1f5f9 !important;
       border-color: #cbd5e1 !important;
     }
+    .featured-post-section {
+      padding-bottom: 40px;
+    }
+    .featured-post-card {
+      display: grid;
+      grid-template-columns: 1.2fr 1fr;
+      gap: 30px;
+      overflow: hidden;
+      padding: 0;
+    }
+    .featured-post-media {
+      height: 100%;
+      min-height: 320px;
+      overflow: hidden;
+      background: #f1f5f9;
+    }
+    .featured-post-media img {
+      display: block;
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+    }
+    .featured-post-body {
+      padding: 36px 36px 36px 0;
+      display: flex;
+      flex-direction: column;
+      justify-content: center;
+      min-width: 0;
+    }
+    .featured-post-pill {
+      width: fit-content;
+      margin-bottom: 10px;
+    }
+    .featured-post-title {
+      font-size: 1.8rem;
+      line-height: 1.25;
+      margin: 0 0 12px 0;
+      color: var(--color-primary-navy);
+    }
+    .featured-post-desc {
+      color: var(--color-neutral-600);
+      font-size: 0.95rem;
+      line-height: 1.6;
+      margin: 0 0 20px 0;
+    }
+    .featured-post-cta {
+      padding: 10px 22px;
+    }
+    @media (max-width: 900px) {
+      .featured-post-card {
+        grid-template-columns: 1fr;
+        gap: 0;
+      }
+      .featured-post-media {
+        height: 260px;
+        min-height: 0;
+      }
+      .featured-post-body {
+        padding: 26px;
+      }
+      .featured-post-title {
+        font-size: 1.5rem;
+      }
+    }
+    @media (max-width: 640px) {
+      .featured-post-section {
+        padding-top: 32px;
+        padding-bottom: 24px;
+      }
+      .featured-post-media {
+        height: 210px;
+      }
+      .featured-post-body {
+        padding: 20px;
+      }
+      .featured-post-title {
+        font-size: 1.35rem;
+        line-height: 1.3;
+        margin-bottom: 10px;
+      }
+      .featured-post-desc {
+        font-size: 0.92rem;
+        margin-bottom: 18px;
+      }
+      .featured-post-cta {
+        display: flex;
+        width: 100%;
+        justify-content: center;
+        text-align: center;
+      }
+    }
   </style>
 </head>
 <body>
@@ -578,22 +669,22 @@
     </section>
 
     <!-- Featured Post -->
-    <section class="section-padding" style="padding-bottom: 40px;">
+    <section class="section-padding featured-post-section">
       <div class="container">
-        <div class="card" style="display: grid; grid-template-columns: 1.2fr 1fr; gap: 30px; overflow: hidden; padding: 0;">
-          <div style="height: 100%; min-height: 320px;">
-            <img src="images/everest-base-camp-vs-annapurna-circuit-hero.webp" alt="Everest Base Camp vs Annapurna Circuit" style="width:100%; height:100%; object-fit:cover;" loading="lazy" decoding="async">
+        <div class="card featured-post-card">
+          <div class="featured-post-media">
+            <img src="images/everest-base-camp-vs-annapurna-circuit-hero.webp" alt="Everest Base Camp vs Annapurna Circuit" loading="lazy" decoding="async">
           </div>
-          <div style="padding: 36px 36px 36px 0; display: flex; flex-direction: column; justify-content: center;">
-            <span class="pill pill-copper" style="width: fit-content; margin-bottom: 10px;">Featured Comparison</span>
-            <h2 style="font-size: 1.8rem; margin-bottom: 12px; color: var(--color-primary-navy);">
+          <div class="featured-post-body">
+            <span class="pill pill-copper featured-post-pill">Featured Comparison</span>
+            <h2 class="featured-post-title">
               Everest Base Camp vs. Annapurna Circuit: Which Trek Should You Choose?
             </h2>
-            <p style="color: var(--color-neutral-600); font-size: 0.95rem; margin-bottom: 20px;">
+            <p class="featured-post-desc">
               Comparing scenery, altitude challenges, teahouse comfort, cost, and difficulty between Nepal's two legendary high-altitude trekking routes.
             </p>
-            <div>
-              <a href="blog/everest-base-camp-vs-annapurna-circuit/" class="btn btn-primary" style="padding: 10px 22px;">Read Full Guide →</a>
+            <div class="featured-post-actions">
+              <a href="blog/everest-base-camp-vs-annapurna-circuit/" class="btn btn-primary featured-post-cta">Read Full Guide →</a>
             </div>
           </div>
         </div>

@@ -234,4 +234,34 @@ describe('Phase 6 SEO Management Hardening, Audit & Redirect Safety', () => {
       }
     }
   });
+
+  it('prevents ERR_TOO_MANY_REDIRECTS when a legacy trailing-slash self-loop rule exists in DB', async () => {
+    const { invalidateRedirectCache } = require('../src/middleware/redirectMiddleware');
+    const suffix = Date.now();
+    const created = await prisma.redirectRule.create({
+      data: {
+        fromPath: `/trek/gosaikunda-trek`,
+        toPath: `/trek/gosaikunda-trek/`,
+        statusCode: 301,
+        isActive: true,
+        note: `Test self-loop guard ${suffix}`
+      }
+    }).catch(async () => {
+      // If a rule with fromPath already existed, skip creating duplicate
+      return null;
+    });
+    invalidateRedirectCache();
+
+    try {
+      const resWithSlash = await request(app).get('/trek/gosaikunda-trek/');
+      assert.equal(resWithSlash.statusCode, 200);
+      const resNoSlash = await request(app).get('/trek/gosaikunda-trek');
+      assert.equal(resNoSlash.statusCode, 200);
+    } finally {
+      if (created) {
+        await prisma.redirectRule.deleteMany({ where: { id: created.id } });
+      }
+      invalidateRedirectCache();
+    }
+  });
 });

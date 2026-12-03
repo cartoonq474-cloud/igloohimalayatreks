@@ -727,6 +727,10 @@ async function importPagesTeamAndRedirects() {
       if (parts.length >= 2) {
         const fromPath = parts[0];
         const toPath = parts[1];
+        const norm = (p) => String(p || '').trim().replace(/\/+$/, '') || '/';
+        if (!/^https?:\/\//i.test(toPath) && norm(fromPath) === norm(toPath)) {
+          continue;
+        }
         const statusCode = parts[2] && parts[2].includes('302') ? 302 : 301;
         redirectCount++;
         if (!existingFromSet.has(fromPath)) {
