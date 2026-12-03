@@ -177,6 +177,7 @@ export function getPackageOptionsHtml() {
                 <div class="inq-opt-item" data-value="Inquiry: 7-Day Rara Lake Overland 4WD Jeep Tour" data-slug="rara-lake-jeep-tour">7-Day Rara Lake Overland 4WD Jeep Tour</div>
                 <div class="inq-opt-item" data-value="Inquiry: Upper Mustang 4WD Jeep Overland Tour — 12 Days" data-slug="upper-mustang-jeep-tour">Upper Mustang 4WD Jeep Overland Tour (12 Days)</div>
                 <div class="inq-opt-item" data-value="Inquiry: Upper Mustang Tiji Festival Cultural Tour — 14 Days" data-slug="upper-mustang-tiji-festival">Upper Mustang Tiji Festival Cultural Tour (14 Days)</div>
+                <div class="inq-opt-item" data-value="Inquiry: Kailash Mansarovar Yatra — 14 Days" data-slug="kailash-mansarovar-yatra">Kailash Mansarovar Yatra (14 Days)</div>
                 <div class="inq-opt-item" data-value="Inquiry: Kathmandu Valley Mountain Biking Tour" data-slug="kathmandu-mountain-biking">Kathmandu Valley Mountain Biking Tour</div>
                 <div class="inq-opt-item" data-value="Inquiry: Jamacho Peak Day Hike (2,128m)" data-slug="jamacho-peak-hike">Jamacho Peak Day Hike (2,128m)</div>
 

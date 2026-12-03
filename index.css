@@ -4931,6 +4931,11 @@ textarea {
   scroll-margin-top: 84px;
 }
 
+.summit-milestones-section > .container {
+  width: 94%;
+  max-width: 1400px;
+}
+
 .summit-milestones-section .section-header {
   margin-bottom: 0;
 }
@@ -4943,17 +4948,18 @@ textarea {
   position: relative;
   width: 100%;
   margin-top: 22px;
+  padding: 0 24px;
 }
 
 .milestones-grid {
   display: flex;
-  gap: 24px;
+  gap: 28px;
   overflow-x: auto;
   scroll-snap-type: x mandatory;
   scroll-behavior: smooth;
   -webkit-overflow-scrolling: touch;
-  padding: 10px 4px 16px 4px;
-  margin: -10px -4px 0 -4px;
+  padding: 10px 10px 18px 10px;
+  margin: -10px 0 0 0;
   scrollbar-width: thin;
   scrollbar-color: #1A96C8 #E2E8F0;
   cursor: grab;
@@ -4987,27 +4993,27 @@ textarea {
 
 .milestone-card {
   position: relative;
-  flex: 0 0 calc((100% - 48px) / 3);
-  width: calc((100% - 48px) / 3);
+  flex: 0 0 calc((100% - 56px) / 3);
+  width: calc((100% - 56px) / 3);
   min-width: 0;
   scroll-snap-align: start;
-  border-radius: 18px;
+  border-radius: 16px;
   overflow: hidden;
   aspect-ratio: 4 / 3;
   background: #0E3458;
-  box-shadow: 0 10px 24px rgba(14, 52, 88, 0.1);
+  box-shadow: 0 10px 26px rgba(14, 52, 88, 0.14);
   transition: transform 0.35s cubic-bezier(0.25, 1, 0.5, 1), box-shadow 0.35s cubic-bezier(0.25, 1, 0.5, 1), border-color 0.35s ease;
   text-decoration: none;
   display: flex;
   flex-direction: column;
   justify-content: space-between;
-  border: 1px solid rgba(14, 52, 88, 0.08);
+  border: 1px solid rgba(14, 52, 88, 0.1);
   -webkit-user-drag: none;
 }
 
 .milestone-card:hover {
-  transform: translateY(-6px);
-  box-shadow: 0 18px 36px rgba(14, 52, 88, 0.18);
+  transform: translateY(-4px);
+  box-shadow: 0 14px 32px rgba(14, 52, 88, 0.2);
   border-color: #1A96C8;
 }
 
@@ -5023,7 +5029,7 @@ textarea {
 }
 
 .milestone-card:hover .milestone-img {
-  transform: scale(1.06);
+  transform: scale(1.05);
 }
 
 .milestone-top-bar {
@@ -5038,10 +5044,10 @@ textarea {
 .milestone-alt-pill {
   background: rgba(14, 52, 88, 0.88);
   color: #FFFFFF;
-  font-size: 0.76rem;
+  font-size: 0.78rem;
   font-weight: 800;
   letter-spacing: 0.05em;
-  padding: 5px 11px;
+  padding: 5px 12px;
   border-radius: 9999px;
   backdrop-filter: blur(4px);
   border: 1px solid rgba(255, 255, 255, 0.22);
@@ -5053,8 +5059,8 @@ textarea {
 .milestone-badge-verified {
   background: #10B981;
   color: #FFFFFF;
-  width: 26px;
-  height: 26px;
+  width: 28px;
+  height: 28px;
   border-radius: 50%;
   display: flex;
   align-items: center;
@@ -5071,7 +5077,7 @@ textarea {
 }
 
 .milestone-tag {
-  font-size: 0.72rem;
+  font-size: 0.74rem;
   font-weight: 800;
   text-transform: uppercase;
   letter-spacing: 0.1em;
@@ -5081,7 +5087,7 @@ textarea {
 }
 
 .milestone-title {
-  font-size: 1.18rem;
+  font-size: 1.22rem;
   font-weight: 700;
   color: #FFFFFF;
   margin: 0 0 4px 0;
@@ -5089,7 +5095,7 @@ textarea {
 }
 
 .milestone-sub {
-  font-size: 0.84rem;
+  font-size: 0.86rem;
   color: rgba(255, 255, 255, 0.86);
   margin: 0;
   display: flex;
@@ -5100,7 +5106,7 @@ textarea {
 .milestone-link-arrow {
   color: #F6851F;
   font-weight: 800;
-  font-size: 1.05rem;
+  font-size: 1.08rem;
   transition: transform 0.25s ease;
 }
 
@@ -5108,36 +5114,54 @@ textarea {
   transform: translateX(4px);
 }
 
-.milestones-carousel-arrow {
+.peak-carousel-arrow.milestones-carousel-arrow {
   top: calc(50% - 8px);
+  width: 46px;
+  height: 46px;
 }
 
-.milestones-carousel-arrow:hover {
+.peak-carousel-arrow.milestones-carousel-arrow.arrow-left {
+  left: 0;
+}
+
+.peak-carousel-arrow.milestones-carousel-arrow.arrow-right {
+  right: 0;
+}
+
+.peak-carousel-arrow.milestones-carousel-arrow:hover {
   background: #FFFFFF;
   border-color: #1A96C8;
   color: #1A96C8;
   box-shadow: 0 12px 28px rgba(26, 150, 200, 0.22);
 }
 
-.milestones-carousel-arrow.is-disabled {
+.peak-carousel-arrow.milestones-carousel-arrow.is-disabled {
   opacity: 0.35;
   cursor: default;
 }
 
-.milestones-carousel-arrow.is-disabled:hover {
+.peak-carousel-arrow.milestones-carousel-arrow.is-disabled:hover {
   border-color: #E2E8F0;
   color: #0E3458;
   box-shadow: 0 8px 24px rgba(14, 52, 88, 0.12);
 }
 
 @media (max-width: 1024px) {
+  .milestones-carousel-wrapper {
+    padding: 0 22px;
+  }
+
   .milestones-grid {
-    gap: 18px;
+    gap: 22px;
   }
 
   .milestone-card {
-    flex: 0 0 calc((100% - 18px) / 2);
-    width: calc((100% - 18px) / 2);
+    flex: 0 0 calc((100% - 22px) / 2);
+    width: calc((100% - 22px) / 2);
+  }
+
+  .milestone-title {
+    font-size: 1.14rem;
   }
 }
 
@@ -5146,14 +5170,19 @@ textarea {
     padding: 28px 0 34px 0;
   }
 
+  .summit-milestones-section > .container {
+    width: 92%;
+  }
+
   .milestones-carousel-wrapper {
     margin-top: 18px;
+    padding: 0;
   }
 
   .milestones-grid {
-    gap: 14px;
-    padding: 8px 16px 14px;
-    margin: -8px -16px 0 -16px;
+    gap: 16px;
+    padding: 8px 0 14px;
+    margin: 0;
   }
 
   .milestones-grid::-webkit-scrollbar {
@@ -5161,34 +5190,35 @@ textarea {
   }
 
   .milestone-card {
-    flex: 0 0 270px;
-    width: 270px;
-    aspect-ratio: 5 / 4;
+    flex: 0 0 100%;
+    width: 100%;
+    aspect-ratio: 4 / 3;
   }
 
   .milestone-top-bar {
-    padding: 12px 12px 0 12px;
+    padding: 14px 14px 0 14px;
   }
 
   .milestone-overlay {
-    padding: 20px 14px 14px;
+    padding: 20px 16px 14px;
   }
 
   .milestone-title {
-    font-size: 1.05rem;
+    font-size: 1.14rem;
   }
 
-  .milestones-carousel-arrow {
-    width: 36px;
-    height: 36px;
+  .peak-carousel-arrow.milestones-carousel-arrow {
+    width: 38px;
+    height: 38px;
+    top: 38%;
   }
 
-  .milestones-carousel-arrow.arrow-left {
-    left: 6px;
+  .peak-carousel-arrow.milestones-carousel-arrow.arrow-left {
+    left: 8px;
   }
 
-  .milestones-carousel-arrow.arrow-right {
-    right: 6px;
+  .peak-carousel-arrow.milestones-carousel-arrow.arrow-right {
+    right: 8px;
   }
 }
 
@@ -20572,9 +20602,10 @@ textarea {
 .article-hero-media {
   width: 100%;
   height: auto;
-  aspect-ratio: 16 / 8;
-  max-height: 600px;
+  aspect-ratio: 16 / 9;
+  max-height: 460px;
   object-fit: cover;
+  object-position: center 30%;
   display: block;
 }
 
@@ -20935,8 +20966,10 @@ textarea {
 .article-figure-img {
   width: 100%;
   height: auto;
+  max-height: 360px;
   display: block;
   object-fit: cover;
+  object-position: center 30%;
 }
 
 .article-figure-caption {
@@ -21533,6 +21566,10 @@ textarea {
     grid-template-columns: 1.5fr 1fr 1fr;
     font-size: 0.85rem;
     padding: 10px 8px;
+  }
+
+  .article-figure-img {
+    max-height: 220px;
   }
 }
 
@@ -24327,6 +24364,11 @@ table.rte-table th {
   border-bottom: 0;
 }
 
+.best-selling-section > .container {
+  width: 94%;
+  max-width: 1400px;
+}
+
 .bestseller-section-header {
   margin-bottom: 36px;
 }
@@ -24345,17 +24387,17 @@ table.rte-table th {
 .bestseller-carousel-wrapper {
   position: relative;
   width: 100%;
-  padding: 0 54px;
+  padding: 0 24px;
 }
 
 .bestseller-carousel-track {
   display: flex;
-  gap: 24px;
+  gap: 28px;
   overflow-x: auto;
   scroll-snap-type: x mandatory;
   scroll-behavior: smooth;
   -webkit-overflow-scrolling: touch;
-  padding: 18px 8px 14px 8px;
+  padding: 20px 10px 18px 10px;
   scrollbar-width: none;
   -ms-overflow-style: none;
   cursor: grab;
@@ -24374,8 +24416,8 @@ table.rte-table th {
 
 .bestseller-card {
   position: relative;
-  flex: 0 0 calc((100% - 48px) / 3);
-  width: calc((100% - 48px) / 3);
+  flex: 0 0 calc((100% - 56px) / 3);
+  width: calc((100% - 56px) / 3);
   min-width: 0;
   scroll-snap-align: start;
   display: flex;
@@ -24394,7 +24436,7 @@ table.rte-table th {
 .bestseller-card-media {
   position: relative;
   width: 100%;
-  aspect-ratio: 16 / 10;
+  aspect-ratio: 4 / 3;
   overflow: visible;
 }
 
@@ -24402,8 +24444,8 @@ table.rte-table th {
   position: relative;
   width: 100%;
   height: 100%;
-  aspect-ratio: 16 / 10;
-  border-radius: 14px;
+  aspect-ratio: 4 / 3;
+  border-radius: 16px;
   overflow: hidden;
   background: var(--color-bg-light, #F2F4F6);
   border: 1px solid rgba(14, 52, 88, 0.1);
@@ -24433,8 +24475,8 @@ table.rte-table th {
 
 .bestseller-badge {
   position: absolute;
-  top: -12px;
-  left: 14px;
+  top: -13px;
+  left: 16px;
   z-index: 4;
   display: inline-flex;
   align-items: center;
@@ -24442,11 +24484,11 @@ table.rte-table th {
   background: linear-gradient(135deg, var(--color-accent, #F6851F) 0%, var(--color-adventure-orange-hover, #E07412) 100%);
   color: var(--color-white, #FFFFFF);
   font-family: var(--font-heading, 'Outfit', sans-serif);
-  font-size: 0.72rem;
+  font-size: 0.76rem;
   font-weight: 800;
   letter-spacing: 0.04em;
   text-transform: uppercase;
-  padding: 5px 12px;
+  padding: 6px 14px;
   border-radius: 9999px;
   box-shadow: 0 4px 12px rgba(246, 133, 31, 0.34);
   line-height: 1.1;
@@ -24458,8 +24500,8 @@ table.rte-table th {
 
 .bestseller-rating-pill {
   position: absolute;
-  bottom: 10px;
-  left: 10px;
+  bottom: 12px;
+  left: 12px;
   z-index: 3;
   display: inline-flex;
   align-items: center;
@@ -24469,9 +24511,9 @@ table.rte-table th {
   -webkit-backdrop-filter: blur(6px);
   border: 1px solid rgba(255, 255, 255, 0.22);
   border-radius: 9999px;
-  padding: 5px 12px;
+  padding: 6px 13px;
   color: var(--color-white, #FFFFFF);
-  font-size: 0.78rem;
+  font-size: 0.84rem;
   font-weight: 700;
   line-height: 1.2;
 }
@@ -24488,8 +24530,8 @@ table.rte-table th {
   background: linear-gradient(135deg, var(--color-primary, #1A96C8) 0%, var(--color-primary-dark, #0E3458) 100%);
   color: var(--color-white, #FFFFFF);
   border: 1px solid rgba(255, 255, 255, 0.22);
-  border-radius: 10px;
-  padding: 7px 14px 8px 14px;
+  border-radius: 12px;
+  padding: 9px 16px 10px 16px;
   box-shadow: 0 8px 20px rgba(14, 52, 88, 0.24);
   text-align: right;
   line-height: 1.15;
@@ -24497,7 +24539,7 @@ table.rte-table th {
 
 .bestseller-price-from {
   display: block;
-  font-size: 0.72rem;
+  font-size: 0.76rem;
   font-weight: 500;
   color: rgba(255, 255, 255, 0.88);
   margin-bottom: 2px;
@@ -24517,12 +24559,12 @@ table.rte-table th {
   color: var(--color-white, #FFFFFF);
   font-family: var(--font-heading, 'Outfit', sans-serif);
   font-weight: 800;
-  font-size: 1.06rem;
+  font-size: 1.18rem;
   letter-spacing: -0.01em;
 }
 
 .bestseller-price-pp {
-  font-size: 0.58rem;
+  font-size: 0.62rem;
   font-weight: 800;
   margin-left: 2px;
   line-height: 1;
@@ -24530,9 +24572,9 @@ table.rte-table th {
 }
 
 .bestseller-card-title {
-  margin: 18px 0 0 0;
+  margin: 20px 0 0 0;
   font-family: var(--font-heading, 'Outfit', sans-serif);
-  font-size: 1.1rem;
+  font-size: 1.22rem;
   font-weight: 700;
   color: #0E3458;
   line-height: 1.35;
@@ -24545,11 +24587,11 @@ table.rte-table th {
 
 .bestseller-scroll-btn {
   position: absolute;
-  top: 40%;
+  top: 42%;
   transform: translateY(-50%);
   z-index: 10;
-  width: 42px;
-  height: 42px;
+  width: 46px;
+  height: 46px;
   border-radius: 50%;
   background: #FFFFFF;
   border: 1.5px solid #CBD5E1;
@@ -24588,18 +24630,30 @@ table.rte-table th {
 
 @media (max-width: 1024px) {
   .bestseller-carousel-wrapper {
-    padding: 0 46px;
+    padding: 0 22px;
+  }
+
+  .bestseller-carousel-track {
+    gap: 22px;
   }
 
   .bestseller-card {
-    flex: 0 0 calc((100% - 24px) / 2);
-    width: calc((100% - 24px) / 2);
+    flex: 0 0 calc((100% - 22px) / 2);
+    width: calc((100% - 22px) / 2);
+  }
+
+  .bestseller-card-title {
+    font-size: 1.14rem;
   }
 }
 
 @media (max-width: 768px) {
   .best-selling-section {
     padding: 48px 0 56px 0;
+  }
+
+  .best-selling-section > .container {
+    width: 92%;
   }
 
   .bestseller-section-header {
@@ -24616,9 +24670,9 @@ table.rte-table th {
   }
 
   .bestseller-scroll-btn {
-    width: 36px;
-    height: 36px;
-    top: 38%;
+    width: 38px;
+    height: 38px;
+    top: 40%;
     background: rgba(255, 255, 255, 0.94);
     border-color: #CBD5E1;
     color: #0E3458;
@@ -24640,11 +24694,15 @@ table.rte-table th {
   .bestseller-price-box {
     right: 8px;
     bottom: -4px;
-    padding: 6px 12px;
+    padding: 8px 14px;
+  }
+
+  .bestseller-price-main {
+    font-size: 1.12rem;
   }
 
   .bestseller-card-title {
-    font-size: 1.05rem;
+    font-size: 1.14rem;
   }
 }
 

@@ -1166,6 +1166,40 @@ WEATHER_PROFILES["one-day-kathmandu-city-tour"] = WEATHER_PROFILES["kathmandu_da
 WEATHER_PROFILES["honeymoon-tour-in-nepal"] = WEATHER_PROFILES["honeymoon_tour"];
 WEATHER_PROFILES["chisapani-nagarkot-trek"] = WEATHER_PROFILES["chisapani_nagarkot"];
 WEATHER_PROFILES["khopra-ridge-trek"] = WEATHER_PROFILES["khopra_ridge"];
+WEATHER_PROFILES["kailash-mansarovar-yatra"] = {
+  regionTitle: "Western Tibet Plateau & Mount Kailash (Ngari) Climate",
+  monthData: [
+    { name: "January", min: -20, max: -2 },
+    { name: "February", min: -18, max: 1 },
+    { name: "March", min: -13, max: 4 },
+    { name: "April", min: -8, max: 8 },
+    { name: "May", min: -3, max: 12 },
+    { name: "June", min: 2, max: 15 },
+    { name: "July", min: 4, max: 16 },
+    { name: "August", min: 3, max: 15 },
+    { name: "September", min: 0, max: 12 },
+    { name: "October", min: -8, max: 7 },
+    { name: "November", min: -15, max: 2 },
+    { name: "December", min: -19, max: -1 }
+  ],
+  baseDailyData: [
+    { label: "Day 1 (1,400 m / 4,593 ft)", min: 4, max: 19 },
+    { label: "Day 2 (1,400 m / 4,593 ft)", min: 4, max: 19 },
+    { label: "Day 3 (1,750 m / 5,741 ft)", min: 2, max: 16 },
+    { label: "Day 4 (2,700 m / 8,858 ft)", min: -3, max: 11 },
+    { label: "Day 5 (4,600 m / 15,092 ft)", min: -15, max: 1 },
+    { label: "Day 6 (4,600 m / 15,092 ft)", min: -15, max: 1 },
+    { label: "Day 7 (4,590 m / 15,059 ft)", min: -15, max: 1 },
+    { label: "Day 8 (4,575 m / 15,010 ft)", min: -15, max: 1 },
+    { label: "Day 9 (4,900 m / 16,076 ft)", min: -17, max: -1 },
+    { label: "Day 10 (5,630 m / 18,471 ft)", min: -22, max: -5 },
+    { label: "Day 11 (4,600 m / 15,092 ft)", min: -15, max: 1 },
+    { label: "Day 12 (2,700 m / 8,858 ft)", min: -3, max: 11 },
+    { label: "Day 13 (1,400 m / 4,593 ft)", min: 4, max: 19 },
+    { label: "Day 14 (Departure)", min: 4, max: 19 }
+  ]
+};
+WEATHER_PROFILES["kailash_14"] = WEATHER_PROFILES["kailash-mansarovar-yatra"];
 
 const monthOffsets = {
   "January": 0,
