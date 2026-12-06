@@ -36,6 +36,7 @@ const PAGE_HYDRATORS = {
       sec.shortTreks &&
       sec.peakClimbing &&
       sec.tourPackages &&
+      sec.reviews && Array.isArray(sec.reviews.videoReviews) &&
       sec.howItWorks && Array.isArray(sec.howItWorks.steps) && sec.howItWorks.steps.length > 0 &&
       sec.resources && Array.isArray(sec.resources.webinars) &&
       sec.whyUs &&

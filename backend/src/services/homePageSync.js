@@ -28,9 +28,19 @@ function escapeHtml(str) {
 function sanitizeHref(href) {
   const s = String(href || '').trim();
   if (!s) return '#';
+  if (/^(javascript|data|vbscript):/i.test(s) || /[\x00-\x1f\x7f<>]/.test(s)) return '#';
   if (/^(https?:|mailto:|tel:|#|\/|\.\.\/|\.)/i.test(s)) return s;
-  if (/^[a-z0-9_-]+(\/|[a-z0-9_.-]*\.html)?$/i.test(s)) return s;
+  if (!/^[a-z][a-z0-9+.-]*:/i.test(s)) return s;
   return '#';
+}
+
+function sanitizeMediaSrc(src) {
+  const s = String(src || '').trim();
+  if (!s || s === '#') return '';
+  if (/^(javascript|data|vbscript):/i.test(s) || /[\x00-\x1f\x7f<>]/.test(s)) return '';
+  if (/^https?:\/\//i.test(s)) return s;
+  if (!/^[a-z][a-z0-9+.-]*:/i.test(s)) return normalizeRootMediaUrl(s);
+  return '';
 }
 
 function normalizeRootMediaUrl(raw) {
@@ -542,8 +552,9 @@ function extractHomePageSections(rawHtml) {
 
 function renderVideoReviewCardHtml(c, isDup) {
   const thumb = normalizeRootMediaUrl(c.thumbUrl || 'images/video-thumb-review-1.webp');
+  const videoSrc = sanitizeMediaSrc(c.videoSrc || '');
   return `
-                <div class="video-card play-video-trigger"${isDup ? ' aria-hidden="true"' : ''} data-video-src="${escapeHtml(sanitizeHref(c.videoSrc || ''))}"
+                <div class="video-card play-video-trigger"${isDup ? ' aria-hidden="true"' : ''} data-video-src="${escapeHtml(videoSrc)}"
                   data-video-title="${escapeHtml(c.videoTitle || `${c.name}'s Experience`)}" data-video-sub="${escapeHtml(c.videoSub || c.tripLabel || '')}" style="background-image: url('${escapeHtml(thumb)}');">
                   <div class="video-card-overlay">
                     <div class="video-top-badges">
@@ -980,7 +991,7 @@ function syncHomePageDom(rawHtml, page) {
           track.empty();
           validWebs.forEach((w) => {
             const $w = cheerio.load(`<div class="_wrap">${tmplHtml}</div>`, { decodeEntities: false })('.resource-card').first();
-            $w.attr('data-video-src', sanitizeHref(w.videoSrc || ''));
+            $w.attr('data-video-src', sanitizeMediaSrc(w.videoSrc || ''));
             $w.attr('data-video-title', w.videoTitle || w.title || '');
             $w.attr('data-video-sub', w.videoSub || 'Igloo Himalaya Treks · YouTube');
             const $thumb = $w.find('.resource-thumb-wrapper').first();

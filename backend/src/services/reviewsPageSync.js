@@ -30,8 +30,9 @@ function normalizeRootMediaUrl(raw) {
 function sanitizeHref(href) {
   const s = String(href || '').trim();
   if (!s) return '#';
+  if (/^(javascript|data|vbscript):/i.test(s) || /[\x00-\x1f\x7f<>]/.test(s)) return '#';
   if (/^(https?:|mailto:|tel:|#|\/|\.\.\/|\.)/i.test(s)) return s;
-  if (/^[a-z0-9_-]+(\/|[a-z0-9_.-]*\.html)?$/i.test(s)) return s;
+  if (!/^[a-z][a-z0-9+.-]*:/i.test(s)) return s;
   return '#';
 }
 

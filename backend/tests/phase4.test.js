@@ -640,4 +640,51 @@ describe('Phase 4 Publishing Engine & AGENTS.md Quality Validator', () => {
     assert.ok(secondEditHtml.includes('data-bg-mode="video"'));
     assert.ok(secondEditHtml.includes('data-video-src="https://res.cloudinary.com/demo/video/upload/hero2.mp4"'));
   });
+
+  it('preserves homepage review video sources and multi-segment relative links on syncHomePageDom', () => {
+    const { extractHomePageSections, syncHomePageDom } = require('../src/services/homePageSync');
+    const rawHome = fs.readFileSync(path.join(ROOT_DIR, 'index.html'), 'utf8');
+    const sec = extractHomePageSections(rawHome);
+
+    const synced = syncHomePageDom(rawHome, {
+      slug: 'home',
+      title: 'Igloo Himalaya Treks',
+      sectionsJson: {
+        ...sec,
+        bestSelling: {
+          ...sec.bestSelling,
+          cards: [
+            { ...sec.bestSelling.cards[0], href: 'trek/everest-base-camp-trek/' },
+            ...sec.bestSelling.cards.slice(1)
+          ]
+        },
+        reviews: {
+          ...sec.reviews,
+          ctaHref: 'reviews.html#verified-reviews',
+          videoReviews: [
+            {
+              ...sec.reviews.videoReviews[0],
+              videoSrc: '/video/uploads/custom-trekker-review.mp4'
+            },
+            {
+              ...sec.reviews.videoReviews[1],
+              videoSrc: 'https://res.cloudinary.com/demo/video/upload/trekker2.mp4'
+            },
+            {
+              ...sec.reviews.videoReviews[2],
+              videoSrc: 'javascript:alert(1)'
+            },
+            ...sec.reviews.videoReviews.slice(3)
+          ]
+        }
+      }
+    });
+
+    assert.equal(checkTagBalance(synced).length, 0);
+    assert.ok(synced.includes('data-video-src="video/uploads/custom-trekker-review.mp4"'));
+    assert.ok(synced.includes('data-video-src="https://res.cloudinary.com/demo/video/upload/trekker2.mp4"'));
+    assert.ok(!synced.includes('javascript:alert(1)'));
+    assert.ok(synced.includes('href="trek/everest-base-camp-trek/"'));
+    assert.ok(synced.includes('href="reviews.html#verified-reviews"'));
+  });
 });
