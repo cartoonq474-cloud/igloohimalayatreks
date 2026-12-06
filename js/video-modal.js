@@ -166,6 +166,9 @@
     function openModalWithVideo(trigger) {
       // 1. Determine Video Source
       let rawSrc = trigger.getAttribute('data-video-src') || trigger.getAttribute('data-video-url');
+      if (rawSrc && rawSrc.trim() === '#') {
+        rawSrc = '';
+      }
 
       if (!rawSrc) {
         // Fallback deduction based on text/context
